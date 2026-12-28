@@ -144,9 +144,9 @@ const samePositions = (a: Span, b: Span) => a.positions.length === b.positions.l
  * whole sentence, show whole numbers, keep leading-point decimals together, and give other uncovered tokens a row,
  * except punctuation and whitespace.
  */
-export function rowSpans(spans: Span[], tokens: SentenceToken[] = [], lang = "ja"): Span[] {
+export function rowSpans(spans: Span[], tokens: SentenceToken[] = [], lang = "ja", keepWordRows = false): Span[] {
   const points = spans.filter((sp) => sp.node.kind === "grammar");
-  const rows = spans.filter((sp) => !folded(sp) || !points.some((g) => samePositions(g, sp)));
+  const rows = spans.filter((sp) => keepWordRows || !folded(sp) || !points.some((g) => samePositions(g, sp)));
   const covered = new Set(rows.flatMap((sp) => sp.positions));
   const unmatched: Span[] = [];
   if (lang === "ja") {
@@ -727,7 +727,7 @@ export function SentenceOutline({
   beyond,
   compact = false,
   includeUnmatched = false,
-  linked = false,
+  keepWordRows = false,
   here,
   without,
   heading = "h1",
@@ -752,8 +752,8 @@ export function SentenceOutline({
   compact?: boolean;
   /** Show every non-punctuation token, including ones without a word or grammar point. */
   includeUnmatched?: boolean;
-  /** Link headline chunks to the nodes they spell. */
-  linked?: boolean;
+  /** A word's parts keep their own links even when a grammar point covers the same tokens. */
+  keepWordRows?: boolean;
   /** The page's own node, as its path: its row is no link. */
   here?: string;
   /** A node's path the outline leaves out. */
@@ -769,7 +769,7 @@ export function SentenceOutline({
   const scope = `study${useId().replace(/[^\w-]/g, "")}`;
   const key = sentenceKey(tokens, words, grammar, lang);
   const spans = sentenceSpans(words, grammar, tokens, lang);
-  const rows = rowSpans(spans, includeUnmatched ? tokens : [], lang);
+  const rows = rowSpans(spans, includeUnmatched ? tokens : [], lang, keepWordRows);
   const narrowedPick = `[data-study="${scope}"]:is([data-selected],:has([data-key][aria-pressed="true"])) [data-outline][data-narrowed]`;
   const style = [
     sentenceLinkStyle(scope, words.length, grammar.length, mark),
@@ -799,7 +799,7 @@ export function SentenceOutline({
             {text}
           </span>
         ) : (
-          <OutlinedSentence tokens={tokens} words={words} grammar={grammar} characters={characters} scope={scope} lang={lang} linked={linked} className={cn(compact && "text-lg", className)} {...(picked && { picked })} />
+          <OutlinedSentence tokens={tokens} words={words} grammar={grammar} characters={characters} scope={scope} lang={lang} className={cn(compact && "text-lg", className)} {...(picked && { picked })} />
         )}
       </Heading>
       {children}

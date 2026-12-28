@@ -10,9 +10,12 @@ const url = process.env.DATABASE_URL;
 if (!url) throw new Error("Set DATABASE_URL to a database with a loaded dataset.");
 const assetRoot = fileURLToPath(new URL("../client/", import.meta.url));
 const shell = await readFile(new URL("../client/index.html", import.meta.url), "utf8");
-const database = openDictionary(url, process.env.JARGON_DATASET_ID);
+const open = () => openDictionary(url, process.env.JARGON_DATASET_ID);
+let database = open();
+let retry: NodeJS.Timeout | undefined;
+let stopping = false;
 const app = createApp({
-  dictionary: database.current,
+  dictionary: () => database.current(),
   render: (view) => render(view, shell),
   assetRoot: relative(process.cwd(), assetRoot),
 });
@@ -23,13 +26,23 @@ const server = serve({
 });
 
 function stop() {
+  stopping = true;
+  clearTimeout(retry);
   server.close(() => {
     void database.close();
   });
 }
 
+function retryStartup() {
+  void database.startup.catch((error: unknown) => {
+    if (stopping) return;
+    console.error("Dictionary startup failed", error);
+    retry = setTimeout(() => {
+      database = open();
+      retryStartup();
+    }, 5_000);
+  });
+}
+
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, stop);
-void database.startup.catch((error: unknown) => {
-  // Keep probes available when the database has no readable dataset.
-  console.error("Dictionary startup failed", error);
-});
+retryStartup();

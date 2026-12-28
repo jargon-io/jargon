@@ -58,7 +58,6 @@ schema=$(docker run --rm "$image" dataset:load --schema-version)
 
 start_web
 check_health 503
-docker rm -f "$web" >/dev/null
 
 DATABASE_URL="postgres://postgres:jargon@$(docker port "$postgres" 5432/tcp)/jargon" \
   node --input-type=module -e '
@@ -68,6 +67,8 @@ DATABASE_URL="postgres://postgres:jargon@$(docker port "$postgres" 5432/tcp)/jar
 docker run --rm --network "$network" -e DATABASE_URL="$database_url" \
   --mount "type=bind,source=$work/pack,target=/pack,readonly" "$image" dataset:load /pack
 
+wait_for_http /readyz 200
+docker rm -f "$web" >/dev/null
 start_web
 wait_for_http /readyz 200
 check_health 200

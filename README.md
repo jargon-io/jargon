@@ -46,8 +46,8 @@ after an unclean Postgres restart.
 
 `GET /healthz` reports `commit` and `schemaVersion` as JSON. It returns `200`
 after the dictionary warms up and `503` when it cannot serve a dataset.
-If dictionary startup fails, check the server logs and restart the server
-after the database and a compatible dataset are ready.
+If dictionary startup fails, the server logs the error and retries every
+5 seconds.
 
 ## Development
 

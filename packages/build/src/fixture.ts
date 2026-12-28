@@ -1,11 +1,10 @@
-import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { connect, schemaVersion } from "@jargon/db";
-import { copyColumns, createDatasetSchema, deferConstraints, ensureVector, tables } from "@jargon/db/build";
-import { writePack, type PackManifest, type PackMetadata } from "./pack.ts";
+import { schemaVersion } from "@jargon/db";
+import { copyColumns, tables } from "@jargon/db/build";
+import { buildPack, type PackManifest, type PackMetadata } from "./pack.ts";
 
 async function readMetadata(directory: string): Promise<PackMetadata> {
   const path = join(directory, "pack.json");
@@ -40,25 +39,12 @@ export async function buildFixture(url: string, directory: string, output: strin
   }
   if (!files.size) throw new Error(`No fixture COPY files in ${input}`);
 
-  const sql = connect(url);
-  try {
-    await ensureVector(sql);
-    return await sql.begin(async (db) => {
-      const schema = `jargon_pack_${randomUUID().replaceAll("-", "")}`;
-      await createDatasetSchema(db, schema);
-      const restore = await deferConstraints(db);
-      for (const [table, file] of files) {
-        const columns = await copyColumns(db, table);
-        const names = columns.map(({ sqlName }) => sqlName);
-        const sink = await db.unsafe(`COPY ${table} (${names.join(", ")}) FROM STDIN`).writable();
-        await pipeline(createReadStream(file), sink);
-      }
-      await restore();
-      const manifest = await writePack(db, output, metadata);
-      await db`DROP SCHEMA ${db(schema)} CASCADE`;
-      return manifest;
-    });
-  } finally {
-    await sql.end();
-  }
+  return buildPack(url, output, metadata, async (db) => {
+    for (const [table, file] of files) {
+      const columns = await copyColumns(db, table);
+      const names = columns.map(({ sqlName }) => sqlName);
+      const sink = await db.unsafe(`COPY ${table} (${names.join(", ")}) FROM STDIN`).writable();
+      await pipeline(createReadStream(file), sink);
+    }
+  });
 }

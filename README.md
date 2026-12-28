@@ -101,7 +101,8 @@ Build the Japanese sentences and their direct English translations with the same
 in `JARGON_SOURCE_DIR`, or serve its original gzip bytes from `JARGON_SOURCE_MIRROR`
 at `sha256/<digest>`. The build verifies the gzip's SHA-256. The snapshot bundles
 one week's Japanese and English detailed sentences, direct links and CC0 lists.
-The [weekly exports](https://tatoeba.org/en/downloads) are replaced in place.
+The source file lists the five export digests from the snapshot's metadata. Tatoeba
+replaces the [weekly exports](https://tatoeba.org/en/downloads) in place.
 
 ```sh
 pnpm pack:tatoeba ./pack-tatoeba

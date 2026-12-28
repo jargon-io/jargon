@@ -24,7 +24,7 @@ async function download(url: string, pin: SourcePin): Promise<Buffer> {
   return verify(Buffer.from(await response.arrayBuffer()), pin, url);
 }
 
-/** Reads a local source directory, or fetches the publisher's bytes with an optional mirror fallback. */
+/** Uses a configured directory, otherwise tries the publisher URL if present and falls back to the mirror. */
 export async function fetchPinned(pin: SourcePin, options: { directory?: string; mirror?: string } = {}): Promise<Buffer> {
   if (options.directory) {
     const file = join(options.directory, pin.filename);

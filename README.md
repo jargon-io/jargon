@@ -110,9 +110,11 @@ pnpm --filter @jargon/db dataset:load ./pack-ja ./pack-tatoeba
 pnpm --filter @jargon/web dev
 ```
 
-The build keeps `CC-BY-2.0-FR` sentences with a recorded contributor and `CC0-1.0`
-sentences even when the contributor is absent. It skips sentences with a missing
-or unrecognized license. It removes links to skipped sentences and includes an
+The build keeps `CC-BY-2.0-FR` and `CC0-1.0` sentences, including those with no
+contributor on record. CC BY 2.0 requires the author's name when one is supplied.
+If the contributor is absent, the page credits Tatoeba with a link to the
+sentence and shows the license. The build skips sentences with a missing or
+unrecognized license. It removes links to skipped sentences and includes an
 English sentence only when it translates an included Japanese sentence. A
 Japanese sentence can have zero English translations.
 

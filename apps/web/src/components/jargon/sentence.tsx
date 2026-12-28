@@ -4,7 +4,7 @@ import { Furigana, alignFurigana } from "./furigana.tsx";
 import { standingClass, tagRole } from "./roles.tsx";
 import { Link } from "../ui/link.tsx";
 import { isCut, isWhole } from "../../bounds.ts";
-import { entryPath, grammarPath, listHref, sourcePath } from "../../links.ts";
+import { entryPath, grammarPath, listHref, sentenceCreditHref } from "../../links.ts";
 
 function SentenceCredit({ sentence, sources }: { sentence: Sentence; sources: Source[] }) {
   const source = sources.find(({ id }) => id === sentence.sourceId);
@@ -12,7 +12,7 @@ function SentenceCredit({ sentence, sources }: { sentence: Sentence; sources: So
   return (
     <span className="block text-xs text-muted-foreground wrap-anywhere">
       {sentence.author && <>{sentence.author} · </>}
-      {source && <><Link href={sourcePath(source.id)}>{source.name}</Link> · </>}
+      {source && <><Link href={sentenceCreditHref(source, sentence.ref)}>{source.name}</Link> · </>}
       {licenseUrl ? <Link href={licenseUrl}>{sentence.license}</Link> : sentence.license}
     </span>
   );

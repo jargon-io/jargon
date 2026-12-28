@@ -27,7 +27,7 @@ function contributor(sentence: SnapshotSentence): string | null {
 }
 
 function allowed(sentence: SnapshotSentence): boolean {
-  return sentence.license === cc0 || (sentence.license === license && contributor(sentence) !== null);
+  return sentence.license === cc0 || sentence.license === license;
 }
 
 // JSONL uses LF as its delimiter. Sentence text can contain Unicode line separators.

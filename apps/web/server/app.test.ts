@@ -262,10 +262,12 @@ describe("crawler rules and request logs", () => {
         return dictionary.home(...args);
       });
       const search = vi.fn(dictionary.search);
-      const app = createApp({ dictionary: () => ({ ...dictionary, home, search }), render: (view) => view.title });
+      const currentDictionary = vi.fn((): PageDictionary | undefined => ({ ...dictionary, home, search }));
+      const app = createApp({ dictionary: currentDictionary, render: (view) => view.title });
       const requests = slots.map(() => app.request("/"));
       return {
         app,
+        currentDictionary,
         home,
         search,
         releaseOne: slots[0]!.resolve,
@@ -329,6 +331,22 @@ describe("crawler rules and request logs", () => {
       }
     });
 
+    test("returns the startup page immediately while all six slots are occupied", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const { app, currentDictionary, releaseAll } = saturate();
+      try {
+        currentDictionary.mockReturnValueOnce(undefined);
+        const response = await app.request("/search?q=starting");
+        expect(response.status).toBe(503);
+        expect(response.headers.get("Retry-After")).toBe("5");
+        expect(await response.text()).toBe("Jargon is starting");
+        expect(searchLogs()).toMatchObject([{ status: 503, waitMs: 0 }]);
+      } finally {
+        await releaseAll();
+        vi.useRealTimers();
+      }
+    });
+
     test("rejects requests immediately when all 24 waiting places are occupied", async () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
       const { app, search, releaseAll } = saturate();
@@ -349,6 +367,7 @@ describe("crawler rules and request logs", () => {
     });
 
     test("removes a disconnected HTTP client from the queue without serving it", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
       const { app, search, releaseOne, releaseAll } = saturate();
       const arrived = deferred<void>();
       const handled = deferred<Response>();
@@ -372,6 +391,7 @@ describe("crawler rules and request logs", () => {
         await arrived.promise;
         const queued = Array.from({ length: 23 }, (_, index) => app.request(`/search?q=${index}`));
         expect((await app.request("/search?q=queue-full")).status).toBe(503);
+        await vi.advanceTimersByTimeAsync(100);
         controller.abort();
         await rejected;
         expect((await handled.promise).status).toBe(499);
@@ -379,11 +399,12 @@ describe("crawler rules and request logs", () => {
         releaseOne();
         for (const response of await Promise.all([...queued, replacement])) expect(response.status).toBe(200);
         expect(search.mock.calls.map(([query]) => query)).not.toContain("disconnect");
-        expect(searchLogs()).toContainEqual(expect.objectContaining({ status: 499, waitMs: expect.any(Number) }));
+        expect(searchLogs()).toContainEqual(expect.objectContaining({ status: 499, waitMs: 100 }));
       } finally {
         controller.abort();
         await releaseAll();
         await new Promise<void>((resolve) => server.close(() => resolve()));
+        vi.useRealTimers();
       }
     });
   });

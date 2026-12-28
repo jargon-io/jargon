@@ -5,8 +5,8 @@ import { Controller } from "@hotwired/stimulus";
 // while a selection in the sentence stands, the outline shows only the rows of the nodes over its tokens,
 // by the rule `SpanOutline` narrows by (`narrow.ts`), and clearing the selection shows what the server sent: every row,
 // or, for a long outline, the part it starts narrowed to (`data-focused`), its tokens marked. A click on a token of the
-// sentence or keyboard focus on a chunk moves that part to the token and what's round it (`outlineFocusAt`), and a press on a name in the colour
-// key picks every token in that role or band, until a click anywhere else. A selection in the
+// sentence or keyboard focus on a chunk moves that part to the token and what's round it (`outlineFocusAt`). A press
+// on a name in the colour key picks every token in that role or band, until a click anywhere else. A selection in the
 // sentence is marked token by token, as the marker marks a pointed-at token
 // (`selectionStyle`), there and in a sentence set with no outline, such as a word's written form.
 import { outlineFocusAt, touches } from "../components/jargon/narrow.ts";

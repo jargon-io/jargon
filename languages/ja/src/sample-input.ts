@@ -2,8 +2,7 @@ import { createReadStream } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
-import { readPackManifest, stagePackTable, withPackSchema } from "@jargon/build";
-import { excludedRefs } from "./annotation-visibility.ts";
+import { readPackManifest, stagePackTable, tatoebaExcludedRefs, withPackSchema } from "@jargon/build";
 import { pickSample } from "./sample-coverage.ts";
 import type { Input, Lexeme, Point, Sample, Token } from "./annotation.ts";
 
@@ -50,7 +49,7 @@ async function main() {
     }
     await db`CREATE INDEX ON sample_sentence (id)`;
     await db`CREATE INDEX ON sample_translation (sentence_id)`;
-    const exclusions = excludedRefs(corpus);
+    const exclusions = tatoebaExcludedRefs(corpus);
     const sentences = await db<{ id: number; text: string }[]>`
       WITH translated AS (
         SELECT DISTINCT t.sentence_id FROM sample_translation t
@@ -92,10 +91,10 @@ async function main() {
       WITH written AS (
         SELECT lexeme_id, array_agg(text ORDER BY position, id) AS forms FROM sample_written_form GROUP BY lexeme_id
       ), readings AS (
-        SELECT lexeme_id, array_agg(text ORDER BY position, id) AS readings FROM sample_reading GROUP BY lexeme_id
+        SELECT lexeme_id, array_agg(text ORDER BY position, id) AS readings FROM sample_reading WHERE system = 'kana' GROUP BY lexeme_id
       ), pos AS (
         SELECT t.sense_id, array_agg(coalesce(d.description, t.tag) ORDER BY t.ord) AS tags
-        FROM sample_sense_tag t JOIN sample_tag d ON d.source_id = t.source_id AND d.code = t.tag
+        FROM sample_sense_tag t LEFT JOIN sample_tag d ON d.source_id = t.source_id AND d.code = t.tag
         WHERE t.kind = 'pos' GROUP BY t.sense_id
       ), gloss AS (
         SELECT sense_id, array_agg(text ORDER BY position, id) AS texts

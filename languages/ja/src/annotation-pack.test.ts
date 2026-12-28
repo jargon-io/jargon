@@ -51,22 +51,24 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
       await insertSource(db, source("tatoeba"), { language: null, corpus: "tatoeba" });
       await db`INSERT INTO sentence (id, source_id, source_ref, language, text, license) VALUES
         (2, 'tatoeba', '2', 'ja', '猫。', ${license}), (3, 'tatoeba', '3', 'ja', '猫。', ${license}),
-        (4, 'tatoeba', '4', 'ja', '犬。', ${license}), (5, 'tatoeba', '5', 'en', 'An animal.', ${license})`;
+        (4, 'tatoeba', '4', 'ja', '犬。', ${license}), (5, 'tatoeba', '5', 'en', 'An animal.', ${license}),
+        (6, 'tatoeba', '6', 'ja', '猫！', ${license})`;
       await db`INSERT INTO translation (source_id, sentence_id, translation_id) VALUES
-        ('tatoeba', 3, 5), ('tatoeba', 4, 5)`;
+        ('tatoeba', 3, 5), ('tatoeba', 4, 5), ('tatoeba', 6, 5)`;
     });
     const by = { model: "test/model-1", prompt: "fixture", lexicon: `ja@${words.contentHash}` };
     const storedRecords = [
       { by, text: "猫。", units: [{ span: [0, 1], entry: "jmdict/1", sense: 1, reading: "ねこ" }, { span: [1, 2], reason: "punctuation" }],
         grammar: [{ point: "unavailable", spans: [[0, 1]] }] },
       { by, text: "犬。", units: [{ span: [0, 1], entry: "jmdict/2" }, { span: [1, 2], reason: "punctuation" }], grammar: [] },
+      { by, text: "猫！", units: [{ span: [0, 1], entry: "jmdict/1", sense: 7 }, { span: [1, 2], reason: "punctuation" }], grammar: [] },
       { by, text: "鳥。", units: [{ span: [0, 1], reason: "no-entry" }, { span: [1, 2], reason: "punctuation" }], grammar: [] },
     ];
     const input = Buffer.from(storedRecords.map((annotation) => JSON.stringify({ key: hash(annotation.text), annotation })).join("\n"));
     await expect(writeAnnotationPack(url, annotations, ja, corpus,
       Buffer.from(input.toString().replace(by.lexicon, `ja@${"0".repeat(64)}`)))).rejects.toThrow("exact ja pack hash");
     const { manifest, counts } = await writeAnnotationPack(url, annotations, ja, corpus, input);
-    expect(counts).toEqual({ records: 3, annotated: 1, missingSentence: 1, missingEntry: 1, grammarOmitted: 1, readingsOmitted: 0, words: 1 });
+    expect(counts).toEqual({ records: 4, annotated: 1, missingSentence: 1, missingEntry: 1, invalidReference: 1, grammarOmitted: 1, readingsOmitted: 0, words: 1 });
     expect(manifest.dependencies.map(({ contentHash }) => contentHash)).toEqual([words.contentHash, sentences.contentHash]);
     expect(manifest.rowCounts).toEqual({ source: 1, producer: 1, sentence_token: 2, sentence_sense: 1 });
 

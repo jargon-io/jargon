@@ -177,6 +177,8 @@ With either gold source, add `--baseline` when `--records` is a flat baseline JS
 
 `annotate:sample` reads the `ja` and `tatoeba` pack directories. It selects
 distinct visible Japanese texts with at least one visible English translation.
+The December 2026 snapshot uses its own exclusion list because it predates
+visibility metadata. Other snapshots use their pack's visibility rows.
 It walks words in descending dictionary frequency. For each uncovered word,
 it picks the sentence with the largest weighted gain in uncovered words
 matched by exact written form. A tie goes to the shorter sentence and then
@@ -212,6 +214,6 @@ JARGON_PACKS=ja,tatoeba,tatoeba-annotations pnpm --filter @jargon/db dataset:loa
 
 The builder uses the records' code-point spans as token boundaries and keeps
 readings where the text matches a dictionary form or an analyzer token. It resolves entries and one-based sense numbers against
-`ja`, and skips and counts records for missing sentences or entries. The
+`ja`, and skips and counts records for missing sentences, entries, senses or readings. The
 JSONL retains grammar occurrences for a pack with grammar points. The output
 prints record and coverage counts.

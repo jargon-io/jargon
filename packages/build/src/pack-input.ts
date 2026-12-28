@@ -12,7 +12,7 @@ export async function stagePackTable(db: Db, directory: string, manifest: PackMa
     const columns = await copyColumns(db, table);
     await readCopy(db, target, columns.map(({ sqlName }) => sqlName), join(directory, file), digest);
     const [count] = await db<{ count: number }[]>`SELECT count(*) FROM ${db(target)}`;
-    if (count?.count !== manifest.rowCounts[table]) throw new Error(`Row count differs for ${manifest.id}/${file}`);
+    if (Number(count?.count) !== manifest.rowCounts[table]) throw new Error(`Row count differs for ${manifest.id}/${file}`);
   }
   await db`ANALYZE ${db(target)}`;
 }

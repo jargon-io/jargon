@@ -7,3 +7,4 @@ export { copyColumns, packCopySuffix, readCopy, readPackManifest } from "@jargon
 export { CopyRows, insertSource, type Db } from "./rows.ts";
 export { fetchPinned, readArchiveJson, type SourcePin } from "./sources.ts";
 export { stagePackTable, withPackSchema } from "./pack-input.ts";
+export { tatoebaExcludedRefs } from "./corpus-visibility.ts";

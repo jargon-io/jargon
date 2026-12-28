@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { connect } from "@jargon/db";
 import { copyColumns, createDatasetSchema, ensureVector, packCopySuffix, readCopy, readPackManifest, type Db } from "@jargon/db/build";
-import tatoebaExclusions from "./tatoeba-exclusions.json" with { type: "json" };
+import { tatoebaExcludedRefs } from "../corpus-visibility.ts";
 
 export interface EmbeddingText {
   id: number;
@@ -100,14 +100,11 @@ export async function readEmbeddingInputs(url: string, lexicon: string, corpus: 
       await stageInput(tx, corpus, sentences, { sentence: [], sentence_hidden: ["sentence_id"] });
       const senseTexts = await readSenses(tx);
       // This snapshot predates its visibility metadata. Match exact source references for that version.
-      const { source, version, refs } = tatoebaExclusions;
-      const excluded = sentences.sources.some((entry) => entry.id === source && entry.version === version)
-        ? refs.map(String)
-        : [];
+      const excluded = tatoebaExcludedRefs(sentences);
       const sentenceTexts = await tx<EmbeddingText[]>`
         SELECT s.id, s.text FROM embed_sentence s
         LEFT JOIN unnest(${excluded}::text[]) AS hidden(ref)
-          ON s.source_id = ${source} AND s.source_ref = hidden.ref
+          ON s.source_id = 'tatoeba' AND s.source_ref = hidden.ref
         WHERE s.language = 'ja'
           AND hidden.ref IS NULL
           AND NOT EXISTS (SELECT FROM embed_sentence_hidden h WHERE h.sentence_id = s.id)

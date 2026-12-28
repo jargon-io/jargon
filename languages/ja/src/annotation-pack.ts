@@ -3,9 +3,8 @@ import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { gunzipSync } from "node:zlib";
 import { hash, isFullModelId, validate, type Annotation } from "@jargon/annotate";
-import { buildPack, CopyRows, insertSource, readPackManifest, stagePackTable, type Db, type PackManifest } from "@jargon/build";
-import type { Input } from "./annotation.ts";
-import { excludedRefs } from "./annotation-visibility.ts";
+import { buildPack, CopyRows, insertSource, readPackManifest, stagePackTable, tatoebaExcludedRefs, type Db, type PackManifest } from "@jargon/build";
+import { kanaKey, type Input } from "./annotation.ts";
 
 const license = "CC-BY-SA-4.0";
 const licenseUrl = "https://creativecommons.org/licenses/by-sa/4.0/";
@@ -51,11 +50,12 @@ async function stageDependencies(db: Db, ja: string, dictionary: PackManifest, t
 }
 
 export async function writeAnnotationPack(
-  url: string, output: string, ja: string, tatoeba: string, input: Buffer, distribution = project, analyzerInput?: Input,
+  url: string, output: string, ja: string, tatoeba: string, input: Buffer, distribution = "", analyzerInput?: Input,
 ) {
   const [dictionary, corpus] = await Promise.all([readPackManifest(ja), readPackManifest(tatoeba)]);
-  if (dictionary.id !== "ja" || corpus.id !== "tatoeba" || corpus.rowCounts.sentence_token) {
-    throw new Error("Expected ja and a Tatoeba pack without sentence tokens");
+  if (dictionary.id !== "ja" || corpus.id !== "tatoeba" || dictionary.rowCounts.sentence ||
+      corpus.rowCounts.lexeme || corpus.rowCounts.sense || corpus.rowCounts.sentence_token) {
+    throw new Error("Expected separate ja dictionary and unannotated Tatoeba sentence packs");
   }
   const records = readRecords(input, dictionary);
   const { by } = records[0]!;
@@ -66,11 +66,11 @@ export async function writeAnnotationPack(
   const analyzerHash = analyzerInput && hash(JSON.stringify(analyzerInput.samples));
   const version = analyzerHash ? hash(JSON.stringify([inputHash, analyzerHash])) : inputHash;
   const source = `${task}-${version.slice(0, 16)}`;
-  const counts = { records: records.length, annotated: 0, missingSentence: 0, missingEntry: 0, grammarOmitted: 0, readingsOmitted: 0, words: 0 };
+  const counts = { records: records.length, annotated: 0, missingSentence: 0, missingEntry: 0, invalidReference: 0, grammarOmitted: 0, readingsOmitted: 0, words: 0 };
   const dependencies = [dictionary, corpus].map(({ id, contentHash }) => ({ id, contentHash }));
   const manifest = await buildPack(url, output, { id: "tatoeba-annotations", version, license, dependencies }, async (db) => {
     await stageDependencies(db, ja, dictionary, tatoeba, corpus);
-    const refs = excludedRefs(corpus);
+    const refs = tatoebaExcludedRefs(corpus);
     const sentenceRows = await db<{ text: string; id: number }[]>`
       SELECT DISTINCT ON (s.text) s.text, s.id FROM annotation_sentence s
       WHERE s.language = 'ja' AND s.source_id = ${corpus.id}
@@ -94,7 +94,7 @@ export async function writeAnnotationPack(
         FROM annotation_sense s JOIN used u ON u.id = s.lexeme_id GROUP BY s.lexeme_id
       ), readings AS (
         SELECT r.lexeme_id, array_agg(r.text ORDER BY r.position, r.id) AS values
-        FROM annotation_reading r JOIN used u ON u.id = r.lexeme_id GROUP BY r.lexeme_id
+        FROM annotation_reading r JOIN used u ON u.id = r.lexeme_id WHERE r.system = 'kana' GROUP BY r.lexeme_id
       ), forms AS (
         SELECT f.lexeme_id, array_agg(f.text ORDER BY f.position, f.id) AS values
         FROM annotation_form f JOIN used u ON u.id = f.lexeme_id GROUP BY f.lexeme_id
@@ -130,6 +130,16 @@ export async function writeAnnotationPack(
         counts.missingEntry++;
         continue;
       }
+      const invalid = units.some((unit) => {
+        if (!("entry" in unit)) return false;
+        const word = entries.get(unit.entry)!;
+        return (unit.sense !== undefined && word.senses[unit.sense - 1] === undefined)
+          || (unit.reading !== undefined && !word.readings.includes(unit.reading));
+      });
+      if (invalid) {
+        counts.invalidReference++;
+        continue;
+      }
       const chars = [...text];
       const analyzer = hints.get(text) ?? [];
       const surfaces = new Map<string, string>();
@@ -137,7 +147,7 @@ export async function writeAnnotationPack(
         let start = 0;
         for (const token of analyzer) {
           const end = start + [...token.surface].length;
-          if (token.reading) surfaces.set(`${start}:${end}`, token.reading);
+          if (token.reading) surfaces.set(`${start}:${end}`, kanaKey(token.reading));
           start = end;
         }
       }
@@ -146,9 +156,6 @@ export async function writeAnnotationPack(
         const word = "entry" in unit ? entries.get(unit.entry)! : undefined;
         const reading = "reading" in unit ? unit.reading : undefined;
         const sense = "sense" in unit && unit.sense !== undefined ? word?.senses[unit.sense - 1] : undefined;
-        if (("sense" in unit && !sense) || (reading && !word?.readings.includes(reading))) {
-          throw new Error(`Invalid sense or reading for sentence ${sentence}, unit ${position}`);
-        }
         // The annotator writes dictionary readings. A conjugated surface needs its own reading.
         const shown = reading && (surface === reading || word?.forms.includes(surface))
           ? reading : surfaces.get(unit.span.join(":"));

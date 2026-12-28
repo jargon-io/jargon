@@ -36,7 +36,7 @@ export type Input = {
   grammar: Point[];
 };
 
-function kanaKey(text: string): string {
+export function kanaKey(text: string): string {
   return text.normalize("NFKC").replace(/[ァ-ヶ]/gu, (letter) => String.fromCodePoint(letter.codePointAt(0)! - 0x60));
 }
 

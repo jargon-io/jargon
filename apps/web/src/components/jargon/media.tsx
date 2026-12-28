@@ -29,11 +29,14 @@ export function SentenceImage({ picture, text, language, translation }: {
   picture: SentencePicture; text: string; language: string; translation?: { text: string; language: string };
 }) {
   return (
-    <figure data-controller="picture">
-      <a href={picture.url} data-picture-target="link" data-action="click->picture#open" className="block rounded-md">
-        <Picture picture={picture} alt={text} lang={language} />
-      </a>
-      <figcaption><MediaCredit media={picture} label={picture.author ?? "Picture"} /></figcaption>
+    <div data-controller="picture">
+      <figure>
+        <a href={picture.url} aria-label={`View picture for “${text}”`} data-picture-target="link"
+          data-action="click->picture#open" className="block rounded-md">
+          <Picture picture={picture} alt={text} lang={language} />
+        </a>
+        <figcaption><MediaCredit media={picture} label={picture.author ?? "Picture"} /></figcaption>
+      </figure>
       <Dialog data-picture-target="dialog" data-action="click->picture#closeOnBackdrop" aria-label="Sentence picture"
         className="flex-col gap-4 pt-12 open:flex sm:max-w-4xl">
         <DialogClose />
@@ -41,7 +44,7 @@ export function SentenceImage({ picture, text, language, translation }: {
         <p lang={language} className="text-xl">{text}</p>
         {translation && <p lang={translation.language}>{translation.text}</p>}
       </Dialog>
-    </figure>
+    </div>
   );
 }
 
@@ -53,8 +56,8 @@ export function Recording({ speech, className }: { speech: SentenceSpeech; class
         aria-label={speaker ? `Sentence spoken by ${speaker}` : "Sentence recording"}
         data-controller="audio" data-action="play->audio#pauseOtherPlayers">
         <source src={speech.url} type={speech.mime} />
-        <a href={speech.url}>Open recording</a>
       </audio>
+      <Link href={speech.url} className="text-xs">Open recording</Link>
       <MediaCredit media={speech} label={speaker ?? "Recording"} />
       {speech.machine && <p className="text-xs text-muted-foreground">Machine voice by {speech.machine}</p>}
     </div>

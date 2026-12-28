@@ -47,13 +47,14 @@ export function ExplodedGlyph({
 }) {
   const pad = spread + 4;
   const parts = partsOf(group);
+  const name = group.element ?? "Character strokes";
   // A stroke two parts share, such as the top of 主's 亠 and 王, is drawn once where they move the same way, and with
   // each where they move apart.
   const drawn = new Map<string, Set<string>>();
   return (
     <svg
       role="img"
-      aria-label={parts.length > 0 ? `${group.element}: ${parts.map(partLabel).join(", ")}` : group.element}
+      aria-label={parts.length > 0 ? `${name}: ${parts.map(partLabel).join(", ")}` : name}
       viewBox={`${-pad} ${-pad} ${109 + 2 * pad} ${109 + 2 * pad}`}
       className={cn("aspect-square w-full", className)}
     >

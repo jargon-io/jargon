@@ -102,6 +102,7 @@ describe("HTTP pages", () => {
     expect(html).toContain("A translation");
     expect(html).toMatch(/<audio[^>]*controls=""[^>]*>[\s\S]*voice\.ogg/);
     expect(html).toContain('<a href="https://example.org/picture.png"');
+    expect(html).toMatch(/<\/audio><a[^>]*href="https:\/\/example\.org\/voice\.ogg"[^>]*>Open recording<\/a>/);
     expect(html).toMatch(/<form[^>]*method="dialog"/);
     expect(html).not.toMatch(/<h2[^>]*>(Words|Grammar)<\/h2>/);
   });
@@ -154,15 +155,16 @@ test.skipIf(!fixtureUrl || !fixtureId)("serves real pages from the fixture datas
     if (!character || !grammar || !sentence) throw new Error("A reading page fixture record is missing");
 
     for (const [url, heading, labelled, missing] of [
-      [characterPath(character.text), character.text, true, characterPath("𠮷")],
+      [characterPath(character.text), character.text, true, characterPath("\u{e000}")],
       [grammarPath(grammar.slug), grammar.pattern, false, grammarPath("missing")],
       [sentencePath(sentence), sentence.text, true, sentencePath({ sourceId: sentence.sourceId, ref: "missing" })],
     ] as const) {
-      const response = await fetch(origin + url);
+      const response = await fetch(origin + url, { headers: { "Turbo-Frame": "node-list" } });
       expect(response.status).toBe(200);
       const body = await response.text();
       const mainHeading = labelled ? body.match(/<h1[^>]*aria-label="([^"]+)"/)?.[1] : body.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1];
       expect(mainHeading).toBe(heading);
+      expect(body).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*<\/turbo-frame>/);
       const missingResponse = await fetch(origin + missing);
       expect(missingResponse.status).toBe(404);
       expect(await missingResponse.text()).toMatch(/<h1[^>]*>No such [^<]+<\/h1>/);

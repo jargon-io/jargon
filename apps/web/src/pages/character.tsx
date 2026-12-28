@@ -63,7 +63,7 @@ export function CharacterPage({ character, url }: { character: Character; url: U
           </WellSection>
         )}
         {variants.length > 0 && <WellSection title="Other forms"><CharacterGrid characters={variants} language={language} /></WellSection>}
-      </>} tail={character.list && <RelatedList list={character.list} url={url} />}>
+      </>} tail={character.list && character.list.facets.kind.all > 0 ? <RelatedList list={character.list} url={url} /> : undefined}>
       {others.length > 0 && (
         <dl aria-label="Meanings in other languages" className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
           {others.map((code) => (

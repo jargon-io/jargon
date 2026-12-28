@@ -10,6 +10,10 @@ import { entryPath, grammarPath } from "../../links.ts";
 export function SentenceOutline({ sentence, children }: { sentence: SentenceDetail; children: ReactNode }) {
   const { text, tokens, words, grammar, language } = sentence;
   const readings = Object.fromEntries(sentence.characters.map((item) => [item.text, item.readings]));
+  const positionsByToken = new Map(words.flatMap((word) => {
+    const path = entryPath(word);
+    return word.positions.map((position) => [`${position}:${path}`, word.positions.join(",")] as const);
+  }));
   return (
     <div className="space-y-6" data-controller="outline"
       data-action="mouseover->outline#point mouseout->outline#clear focusin->outline#point focusout->outline#clear">
@@ -17,9 +21,10 @@ export function SentenceOutline({ sentence, children }: { sentence: SentenceDeta
         {tokens.length ? tokens.map((token, index) => {
           const label = <Furigana text={token.text} lang={language} size="inherit" segments={alignFurigana(token.text, token.reading, readings)}
             className={standingClass(tagRole(token.pos, undefined, language))} />;
+          const path = token.entry ? entryPath(token.entry) : undefined;
           return (
             <span key={index} data-outline-target="token" data-position={index}>
-              {token.entry ? <Link href={entryPath(token.entry)} data-positions={index}>{label}</Link> : label}
+              {path ? <Link href={path} lang={language} data-positions={positionsByToken.get(`${index}:${path}`) ?? index}>{label}</Link> : label}
             </span>
           );
         }) : text}
@@ -30,7 +35,7 @@ export function SentenceOutline({ sentence, children }: { sentence: SentenceDeta
           <h2 className="text-sm font-medium">Words</h2>
           <ul className="flex flex-wrap gap-2">
             {words.map((word) => (
-              <li key={entryPath(word)} className="rounded-md border px-3 py-2">
+              <li key={`${entryPath(word)}:${word.positions.join(",")}`} className="rounded-md border px-3 py-2">
                 <Link href={entryPath(word)} lang={language} data-positions={word.positions.join(",")}>{word.headword}</Link>
                 {word.gloss && <span className="ml-2 text-sm text-muted-foreground">{word.gloss}</span>}
                 {word.sense && <span className="ml-2 text-xs text-muted-foreground">Sense {word.sense.index + 1}</span>}

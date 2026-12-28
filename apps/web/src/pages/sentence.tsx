@@ -8,6 +8,7 @@ import { NodeLayout, WellSection } from "../components/jargon/well.tsx";
 
 export function SentencePage({ sentence, url }: { sentence: SentenceDetail; url: URL }) {
   const { speech = [], pictures = [], difficulty, characters, language, text } = sentence;
+  const hasList = sentence.list && sentence.list.facets.kind.all > 0;
   const hasWell = difficulty || speech.length > 0 || characters.length > 0;
   return (
     <NodeLayout label="About the sentence" header={
@@ -35,8 +36,8 @@ export function SentencePage({ sentence, url }: { sentence: SentenceDetail; url:
       {characters.length > 0 && (
         <WellSection label="Characters"><CharacterGrid characters={characters} language={language} /></WellSection>
       )}
-    </>}>
-      <RelatedList list={sentence.list} url={url} />
+    </>} tail={hasList ? <RelatedList list={sentence.list} url={url} /> : undefined}>
+      {null}
     </NodeLayout>
   );
 }

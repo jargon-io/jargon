@@ -1,6 +1,6 @@
 # Japanese annotation experiment
 
-The runner reads a pinned Japanese sample and writes one annotation per sentence. Each JSONL row has a SHA-256 `key` of the UTF-8 sentence and an `annotation` with the text, units, grammar and model provenance. Spans use zero-based Unicode code point offsets and exclusive ends.
+The runner reads a pinned Japanese sample and writes one annotation per sentence. Each JSONL row has a SHA-256 `key` of the UTF-8 sentence and an `annotation` with the text, units, grammar and model provenance. New records include `annotation.by.route`. Spans use zero-based Unicode code point offsets and exclusive ends.
 
 ## Inputs
 
@@ -11,6 +11,47 @@ The runner reads a pinned Japanese sample and writes one annotation per sentence
 Candidate lookup uses analyzer token spans, their readings and lemmas, and individual kanji. A multi-token span can end in the final token's lemma. The glossary keeps every sense in order and shows its first two glosses.
 
 The `annotator` prompt asks for every applicable grammar point, including basic particles. `particle-points.json` also adds exact occurrences from validated JMdict entries and sense numbers when the grammar list contains the mapped point. An existing point at the same span counts once. `annotation.by.grammarRule` identifies the mapping by content hash. The gold and cheap runs use the comparison prompt and record their model answers without the mapping.
+
+## Work from files
+
+Run `pnpm --filter @jargon/ja annotate:batch schema` to print the JSON schemas
+for the batch and answer files. A batch is a JSON object with `version: 1`,
+`task: "sentence-annotation"`, `batchId`, the SHA-256 `input` digest, and
+`sentences` (ordered sentence keys). The complete model input is in `system`
+and `user`. The batch embeds its `answerSchema`.
+
+The worker reads one batch file and writes one answer file. Copy the version,
+task and batch ID into the answer. Set `model` to the model's full
+`vendor/model` ID and `route` to `subagent`, `api` or `local`. Resolve
+aliases with the model provider before submitting. Provide the model output in
+`annotations`, with each answer identified by its one-based `number` in the
+batch. The built-in OpenRouter runner records the route as `openrouter`.
+
+All queue commands take `--input` and `--out`. Use the same pinned input file
+and queue directory across invocations. Add `--gold-only` to every queue command
+to work only on the gold rows.
+
+- `claim [--batch-size N]` writes one batch file and prints its path and ID.
+  Workers can claim concurrently from the same queue on a shared filesystem.
+  A `null` response means every sentence is finished or has an active claim.
+- `check --input INPUT --batch BATCH_FILE --answer ANSWER_FILE` runs the
+  validator with the pinned input and prints accepted keys, dropped fields and
+  rejection reasons. It can run outside the queue and needs no credentials.
+- `import --batch ID --answer ANSWER_FILE` stores accepted records and releases
+  rejected sentences for another claim. It exits with status `1` if any
+  sentence was rejected, including when it stored other answers from that
+  batch. Submitting the same answer again returns the original receipt.
+- `status` lists active claims and the latest rejection for each unfinished
+  sentence. `resume --batch ID` writes the same batch file again. Use
+  `release --batch ID` to return an abandoned claim to the queue after its
+  worker stops. Completed sentences stay out of new batches.
+- `records` writes the stored records as JSONL to stdout. Pass `--silent`
+  to pnpm when redirecting stdout to a file.
+
+If a queue process is killed while writing, remove the empty `queue.lock`
+directory after confirming the process has exited. `status` shows which
+claims or submissions were saved. Keep sentence and translation attribution
+with exported annotation records.
 
 ## Estimate and run
 
@@ -53,3 +94,11 @@ Segmentation uses all spans. Entry and sense use spans with a link. Reading uses
 Sort the gold sentence keys by SHA-256. Use the first half to develop the prompt. The last half is the held-out split. The report gives scores for the whole gold sample and both splits.
 
 `calls.jsonl` contains the call charges and token counts. Use pinned annotation files as build inputs. The annotation command runs separately from the build.
+
+To score JSONL records from either route against a frozen per-field
+`gold.jsonl`, run the file scorer. Add `--baseline` to read the baseline's
+flat JSONL records. The scorer reports all gold and the stored held-out split.
+
+```sh
+pnpm --filter @jargon/ja annotate:score --gold /path/to/gold.jsonl --records /path/to/records.jsonl
+```

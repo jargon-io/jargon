@@ -5,6 +5,8 @@
   "exports": "./src/index.ts",
   "scripts": {
     "annotate": "node src/experiment.ts",
+    "annotate:batch": "node src/batches.ts",
+    "annotate:score": "node src/score-files.ts",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {

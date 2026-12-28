@@ -59,6 +59,36 @@ function sameRecord(a: ScoredFields, b: ScoredFields): boolean {
 type GoldRecord = { fields: Positions; grammarAbsenceKnown: boolean };
 type Gold = Map<string, GoldRecord>;
 
+export type GoldRow = {
+  key: string;
+  text: string;
+  split: "development" | "held-out";
+  grammarAbsenceKnown: boolean;
+  fields: Record<Field, [string, string | null][]>;
+};
+
+export function readGold(rows: Iterable<GoldRow>) {
+  const gold: Gold = new Map();
+  const heldOut: string[] = [];
+  for (const { key, split, grammarAbsenceKnown, fields } of rows) {
+    if (gold.has(key) || (split !== "development" && split !== "held-out") || typeof grammarAbsenceKnown !== "boolean") {
+      throw new Error(`Invalid or duplicate gold record ${key}`);
+    }
+    const positions = byField(() => new Map<string, FieldValue>());
+    for (const field of fieldNames) {
+      for (const [at, value] of fields[field]) {
+        if (typeof at !== "string" || (value !== null && typeof value !== "string") || positions[field].has(at)) {
+          throw new Error(`Invalid or duplicate gold position in ${key} (${field})`);
+        }
+        positions[field].set(at, value);
+      }
+    }
+    gold.set(key, { fields: positions, grammarAbsenceKnown });
+    if (split === "held-out") heldOut.push(key);
+  }
+  return { gold, all: [...gold.keys()], heldOut };
+}
+
 function incompleteGrammar(answer: Positions): boolean {
   return answer.grammar.has("invalid:0");
 }

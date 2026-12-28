@@ -12,9 +12,13 @@ export type DroppedField =
   | { kind: "grammar" };
 export type Fields = { units: Unit[]; grammar: Grammar[] };
 export type GrammarBySense = Readonly<Record<string, Readonly<Record<string, string>>>>;
+export const fileRoutes = ["subagent", "api", "local"] as const;
+export type FileRoute = typeof fileRoutes[number];
+export const modelPattern = "^[a-zA-Z0-9][a-zA-Z0-9._-]*/[a-zA-Z0-9][a-zA-Z0-9._:+-]*$";
+const knownAliases = /^(?:opus|sonnet|haiku|fable|latest|default|auto)$/iu;
 export type Annotation = Fields & {
   text: string;
-  by: { model: string; prompt: string; lexicon: string; grammarRule?: string };
+  by: { model: string; route?: FileRoute | "openrouter"; prompt: string; lexicon: string; grammarRule?: string };
 };
 export type Reference = {
   entries: ReadonlyMap<string, { senses: number; readings: readonly string[] }>;
@@ -23,6 +27,10 @@ export type Reference = {
 
 export function hash(text: string | Buffer): string {
   return createHash("sha256").update(text).digest("hex");
+}
+
+export function isFullModelId(value: unknown): value is string {
+  return typeof value === "string" && new RegExp(modelPattern, "u").test(value) && !knownAliases.test(value.split("/")[1]!);
 }
 
 export function compareSpans(a: Span, b: Span): number {
@@ -175,4 +183,49 @@ export function batchAnswers(value: unknown, size: number): Map<number, unknown>
   }
   for (const number of duplicates) answers.delete(number);
   return answers;
+}
+
+type AnnotationContext = {
+  promptVersion: string;
+  lexiconVersion: string;
+  reference: Reference;
+  grammarBySense?: GrammarBySense;
+};
+
+export function grammarRule(context: AnnotationContext): string | undefined {
+  return context.grammarBySense ? `sense@${hash(JSON.stringify(context.grammarBySense))}` : undefined;
+}
+
+export function checkBatch(
+  value: unknown, texts: readonly string[], context: AnnotationContext,
+  model: string, route: NonNullable<Annotation["by"]["route"]>,
+) {
+  let answers = new Map<number, unknown>();
+  try {
+    answers = batchAnswers(value, texts.length);
+  } catch {
+    // A malformed answer leaves all sentences eligible for another attempt.
+  }
+  const records: { key: string; annotation: Annotation; dropped?: DroppedField[] }[] = [];
+  const rejected: { key: string; error: string }[] = [];
+  const rule = grammarRule(context);
+  for (const [index, text] of texts.entries()) {
+    const key = hash(text);
+    try {
+      const answer = answers.get(index + 1);
+      if (!answer) throw new Error("Missing or duplicate answer");
+      const dropped: DroppedField[] = [];
+      const fields = validate(answer, text, context.reference, dropped);
+      if (context.grammarBySense) {
+        fields.grammar = addGrammarBySense(fields, context.grammarBySense, context.reference.points);
+      }
+      records.push({ key, annotation: { text, ...fields, by: {
+        model, route, prompt: context.promptVersion, lexicon: context.lexiconVersion,
+        ...(rule ? { grammarRule: rule } : {}),
+      } }, ...(dropped.length ? { dropped } : {}) });
+    } catch (error) {
+      rejected.push({ key, error: error instanceof Error ? error.message : "Invalid annotation" });
+    }
+  }
+  return { records, rejected };
 }

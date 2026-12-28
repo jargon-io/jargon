@@ -4,9 +4,8 @@ import { dirname, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Tiktoken } from "js-tiktoken/lite";
 import o200k from "js-tiktoken/ranks/o200k_base";
-import { auditJournal, Journal, nanosPerDollar, type Result } from "./journal.ts";
-import { addGrammarBySense, batchAnswers, hash, responseFormat, validate, type DroppedField,
-  type GrammarBySense, type Reference } from "./record.ts";
+import { auditJournal, Journal, nanosPerDollar } from "./journal.ts";
+import { checkBatch, grammarRule, hash, isFullModelId, responseFormat, type GrammarBySense, type Reference } from "./record.ts";
 
 export type Item = { text: string; hints: number };
 export type Rates = { prompt: number; completion: number; request: number };
@@ -201,6 +200,7 @@ export async function verifyRoute(run: Run, signal?: AbortSignal, send = fetch):
 }
 
 function verifyRun(run: Run): void {
+  if (!isFullModelId(run.model)) throw new Error("Run needs a full model ID in vendor/model form");
   if (!run.items.length) throw new Error("No sentences in the run");
   if (new Set(run.items.map(({ text }) => text)).size !== run.items.length) throw new Error("Duplicate sentence text");
   if (!Number.isSafeInteger(run.batchSize) || run.batchSize < 1 || !Number.isSafeInteger(run.attempts) || run.attempts < 1) {
@@ -357,35 +357,16 @@ async function getUsage(answer: Completion, generation: string, key: string, sen
 }
 
 function checkAnswers(answer: Completion, batch: Item[], run: Run) {
-  const records: Result[] = [];
-  const rejected: { key: string; error: string }[] = [];
-  let answers = new Map<number, unknown>();
+  let value: unknown;
   try {
     const choice = answer.choices?.[0];
     if (choice?.finish_reason === "stop" && typeof choice.message?.content === "string") {
-      answers = batchAnswers(JSON.parse(choice.message.content), batch.length);
+      value = JSON.parse(choice.message.content);
     }
   } catch {
     // A malformed completion is billed and its sentences can be retried.
   }
-  const rule = grammarRule(run);
-  for (const [index, { text }] of batch.entries()) {
-    const key = hash(text);
-    try {
-      const value = answers.get(index + 1);
-      if (!value) throw new Error("Missing or duplicate answer");
-      const dropped: DroppedField[] = [];
-      const fields = validate(value, text, run.reference, dropped);
-      if (run.grammarBySense) fields.grammar = addGrammarBySense(fields, run.grammarBySense, run.reference.points);
-      records.push({ key, annotation: { text, ...fields, by: {
-        model: run.model, prompt: run.promptVersion, lexicon: run.lexiconVersion,
-        ...(rule ? { grammarRule: rule } : {}),
-      } }, ...(dropped.length ? { dropped } : {}) });
-    } catch (error) {
-      rejected.push({ key, error: error instanceof Error ? error.message : "Invalid annotation" });
-    }
-  }
-  return { records, rejected };
+  return checkBatch(value, batch.map(({ text }) => text), run, run.model, "openrouter");
 }
 
 export function writeRecords(path: string, rows: Iterable<unknown>): void {
@@ -393,10 +374,6 @@ export function writeRecords(path: string, rows: Iterable<unknown>): void {
   const temporary = `${path}.${process.pid}.tmp`;
   writeFileSync(temporary, Array.from(rows, (row) => JSON.stringify(row) + "\n").join(""));
   renameSync(temporary, path);
-}
-
-function grammarRule(run: Run): string | undefined {
-  return run.grammarBySense ? `sense@${hash(JSON.stringify(run.grammarBySense))}` : undefined;
 }
 
 function fingerprint(run: Run) {
@@ -482,7 +459,12 @@ export async function annotate(
     };
   } finally {
     try {
-      writeRecords(options.output, keys.flatMap((key) => journal.records.get(key) ?? []));
+      writeRecords(options.output, keys.flatMap((key) => {
+        const result = journal.records.get(key);
+        if (!result) return [];
+        const { annotation } = result;
+        return { ...result, annotation: { ...annotation, by: { ...annotation.by, route: "openrouter" } } };
+      }));
     } finally {
       journal.close();
     }

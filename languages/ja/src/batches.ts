@@ -1,0 +1,78 @@
+import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+import { answerSchema, batchSchema, BatchQueue, hash, validateBatchAnswer } from "@jargon/annotate";
+import particlePoints from "../particle-points.json" with { type: "json" };
+import { prepare, type Input } from "./annotation.ts";
+
+const { positionals: [command], values } = parseArgs({
+  allowPositionals: true,
+  options: {
+    input: { type: "string" }, out: { type: "string" }, "gold-only": { type: "boolean" },
+    "batch-size": { type: "string" }, batch: { type: "string" }, answer: { type: "string" },
+  },
+});
+
+function required(name: "input" | "out" | "batch" | "answer"): string {
+  const value = values[name];
+  if (!value) throw new Error(`Pass --${name}`);
+  return value;
+}
+
+function read(path: string): unknown {
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+
+async function main() {
+  if (command === "schema") return { batch: batchSchema, answer: answerSchema };
+  if (!command || !["claim", "resume", "release", "check", "import", "status", "records"].includes(command)) {
+    throw new Error("Choose claim, resume, release, check, import, status, records or schema");
+  }
+  const bytes = readFileSync(required("input"));
+  const input = JSON.parse(bytes.toString()) as Input;
+  const samples = new Map(input.samples.filter(({ gold }) => !values["gold-only"] || gold)
+    .map((sample) => [hash(sample.text), sample]));
+  if (!samples.size || samples.size !== input.samples.filter(({ gold }) => !values["gold-only"] || gold).length) {
+    throw new Error("Expected distinct sample sentences");
+  }
+  const prepared = prepare(input, []);
+  const source = { ...prepared, inputVersion: hash(bytes), grammarBySense: particlePoints,
+    texts: new Map([...samples].map(([key, { text }]) => [key, text])),
+    prompt: (keys: readonly string[]) => {
+      const batch = prepare(input, keys.map((key) => samples.get(key)!));
+      return batch.prompt(batch.items);
+    },
+  };
+
+  if (command === "check") {
+    const result = validateBatchAnswer(source, read(required("batch")), read(required("answer")));
+    if (result.rejected.length) process.exitCode = 1;
+    return { accepted: result.records.map(({ key }) => key), rejected: result.rejected,
+      repaired: result.records.filter(({ dropped }) => dropped?.length).map(({ key, dropped }) => ({ key, dropped })) };
+  }
+  const queue = new BatchQueue(required("out"), source);
+  switch (command) {
+    case "claim":
+      return queue.claim(Number(values["batch-size"] ?? "1"));
+    case "resume":
+      return queue.resume(required("batch"));
+    case "release":
+      return queue.release(required("batch"));
+    case "import": {
+      const result = await queue.submit(required("batch"), read(required("answer")));
+      if (result.rejected.length) process.exitCode = 1;
+      return result;
+    }
+    case "status":
+      return queue.status();
+    case "records":
+      for (const result of queue.records()) console.log(JSON.stringify(result));
+      return undefined;
+  }
+}
+
+main().then((result) => {
+  if (result !== undefined) console.log(JSON.stringify(result, null, 2));
+}).catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+});

@@ -45,8 +45,9 @@ After a crash or power loss, run
   and 8 GiB RAM, one fresh load of the four default packs took 5 min 42 s
   and left a 1.63 GiB database. With `embeddings`, the load took 39 min 44 s
   and left a 3.45 GiB database. Timing starts after the pack archives are
-  downloaded and unpacked. Allow extra disk space for Postgres WAL, temporary
-  files, and any datasets retained from earlier loads.
+  downloaded and unpacked. Allow extra disk space for downloaded and unpacked
+  packs, PostgreSQL WAL, temporary files, and any datasets retained from earlier
+  loads.
   Both vector indexes built with the defaults of 1 GiB of database shared
   memory, 1 GiB of index-build memory, and no parallel workers. To use two
   parallel workers as in the release workflow, set `JARGON_INDEX_WORKERS: "2"`

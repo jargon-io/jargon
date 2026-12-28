@@ -103,6 +103,9 @@ after the pack archives are downloaded and unpacked. Database size is
 | `ja`, `kanjivg`, `kradfile`, `tatoeba` | 5 min 42 s | 1.63 GiB |
 | Same packs plus `embeddings` | 39 min 44 s | 3.45 GiB |
 
+Allow extra disk space for downloaded and unpacked packs, PostgreSQL WAL,
+temporary files, and any datasets retained from earlier loads.
+
 Both vector indexes built with 1 GiB of index-build memory, no parallel
 workers, and Compose's default 1 GiB of database shared memory. The
 [release workflow](../.github/workflows/pack-release.yml) uses two parallel

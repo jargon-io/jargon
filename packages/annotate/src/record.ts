@@ -18,7 +18,7 @@ const ignoreCase = (value: string) => Array.from(value, (letter) => `[${letter}$
 const rollingAliases = ["opus", "sonnet", "haiku", "fable", "latest", "default", "auto"].map(ignoreCase).join("|");
 const vendorPattern = "^[a-zA-Z0-9][a-zA-Z0-9._-]*/";
 const namePattern = "[a-zA-Z0-9][a-zA-Z0-9._:@+-]*$";
-export const modelPattern = `${vendorPattern}(?!(?:${rollingAliases}|.*[-:]${ignoreCase("latest")})$)${namePattern}`;
+export const modelPattern = `${vendorPattern}(?!(?:${rollingAliases}|.*[-:@]${ignoreCase("latest")})$)${namePattern}`;
 export const qualifiedModelPattern = new RegExp(vendorPattern + namePattern, "u");
 export type Annotation = Fields & {
   text: string;

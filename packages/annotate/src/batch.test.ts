@@ -31,7 +31,7 @@ describe("annotation files", () => {
     expect(file.records[0]?.dropped).toEqual([{ kind: "reading", span: [0, 1] }]);
     expect(file.rejected).toEqual([{ key: keys[1], error: "Missing or duplicate answer" }]);
     expect(() => validateBatchAnswer(source, { ...batch, system: "changed" }, answer(id))).toThrow(/prompt/);
-    for (const model of [undefined, "", "opus", "example/haiku", "example/model:latest"]) {
+    for (const model of [undefined, "", "opus", "example/haiku", "example/model:latest", "example/model@latest"]) {
       expect(() => validateBatchAnswer(source, batch, { ...answer(id), model })).toThrow(/full model ID/);
     }
   });

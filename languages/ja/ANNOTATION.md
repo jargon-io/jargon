@@ -25,7 +25,10 @@ task and batch ID into the answer. Set `model` to the model's full
 `vendor/model` ID and `route` to `subagent`, `api` or `local`. Resolve
 aliases with the model provider before submitting. Provide the model output in
 `annotations`, with each answer identified by its one-based `number` in the
-batch. The built-in OpenRouter runner records the route as `openrouter`.
+batch. The built-in OpenRouter runner records the route as `openrouter`. It
+uses the full model ID returned in the completion or the configured full ID
+when the completion omits the model. A reported alias or malformed ID rejects
+the reply.
 
 All queue commands take `--input` and `--out`. Use the same pinned input file
 and queue directory across invocations. Add `--gold-only` to every queue command

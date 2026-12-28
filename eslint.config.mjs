@@ -75,4 +75,23 @@ export default defineConfig(
     plugins: { workspace: { rules: { "web-imports": webWorkspaceImports } } },
     rules: { "workspace/web-imports": "error" },
   },
+  {
+    files: ["apps/web/src/**/*.{tsx,jsx}"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          regex: "^react$",
+          importNamePattern: "^use(?!Id$)",
+          message: "Put browser behavior in a Stimulus controller. Static templates can use useId.",
+        }],
+      }],
+      "no-restricted-syntax": ["error", {
+        selector: "ImportDeclaration[source.value='react'][importKind!='type'] :matches(ImportDefaultSpecifier, ImportNamespaceSpecifier)",
+        message: "Use named React imports in static templates.",
+      }, {
+        selector: "JSXAttribute[name.name=/^(ref$|on)/]",
+        message: "Use Stimulus targets and actions in static templates.",
+      }],
+    },
+  },
 );

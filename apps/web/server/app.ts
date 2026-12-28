@@ -1,0 +1,72 @@
+import { Hono } from "hono";
+import { compress } from "hono/compress";
+import { etag } from "hono/etag";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { pages, type PageDictionary, type View } from "./routes.ts";
+
+type RenderPage = (view: View) => Promise<string> | string;
+
+interface AppOptions {
+  dictionary: () => PageDictionary | undefined;
+  render: RenderPage;
+  assetRoot?: string;
+}
+
+// Database requests occupy a slot until their reads and rendering finish. Assets and probes bypass the limit.
+const requestLimit = 6;
+
+export function createApp({ dictionary, render, assetRoot }: AppOptions) {
+  const app = new Hono();
+  app.use(compress());
+  app.get("/livez", (c) => c.text("OK", 200, { "Cache-Control": "no-store" }));
+  app.get("/readyz", (c) => {
+    c.header("Cache-Control", "no-store");
+    return dictionary() ? c.text("OK") : c.text("Starting", 503);
+  });
+
+  if (assetRoot !== undefined) {
+    app.use("/assets/*", etag({ weak: true }), serveStatic({
+      root: assetRoot,
+      onFound: (_path, c) => c.header("Cache-Control", "public, max-age=31536000, immutable"),
+    }));
+    for (const path of ["/favicon.png", "/icon-192.png"]) {
+      app.use(path, etag({ weak: true }), serveStatic({
+        root: assetRoot,
+        onFound: (_path, c) => c.header("Cache-Control", "public, max-age=3600"),
+      }));
+    }
+  }
+
+  let active = 0;
+  for (const page of pages) {
+    for (const path of page.paths) {
+      app.get(path, async (c) => {
+        c.header("Cache-Control", "no-store");
+        const url = new URL(c.req.url);
+        try {
+          decodeURI(url.pathname);
+        } catch {
+          return c.html(await render({ kind: "error", title: page.missing ?? "Page not found", url }), 404);
+        }
+
+        const db = dictionary();
+        if (!db || active >= requestLimit) {
+          c.header("Retry-After", "5");
+          return c.html(await render({ kind: "error", title: db ? "Try again in a few seconds" : "Jargon is starting", url }), 503);
+        }
+
+        active++;
+        try {
+          const view = await page.load(db, c.req.param(), url);
+          if (view) return c.html(await render(view));
+          return c.html(await render({ kind: "error", title: page.missing ?? "Page not found", url }), 404);
+        } finally {
+          active--;
+        }
+      });
+    }
+  }
+
+  app.notFound(async (c) => c.html(await render({ kind: "error", title: "Page not found", url: new URL(c.req.url) }), 404));
+  return app;
+}

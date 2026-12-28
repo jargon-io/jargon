@@ -1,0 +1,270 @@
+/* Tailwind CSS with shadcn/ui's tokens in the colours of `palette.css`, plus bundled fonts: Geist for Latin text, Noto Sans JP for text marked `lang="ja"`.
+   Every font is bundled into the build, so the page fetches nothing from another host.
+   Noto Sans JP's stylesheet splits the font by unicode-range: the browser loads the subsets a page's characters fall in. */
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/noto-sans-jp";
+@import "tailwindcss";
+@import "./palette.css";
+
+/* On `.dayfox` and `.duskfox` too, so a part of a page set in one theme takes that theme's colours for each. */
+:root,
+.dayfox,
+.duskfox {
+  --radius: 0.375rem;
+  /* What each colour is for, each a colour of the palette (`palette.css`), which holds the light theme's and the
+     dark's under one name. shadcn/ui's tokens first: the page is the palette's default background and text, a card
+     the same behind its border, and a fill (a well, a badge, a hovered row) the palette's darker background. */
+  --background: var(--fox-bg1);
+  --foreground: var(--fox-fg1);
+  --card: var(--fox-bg1);
+  --card-foreground: var(--fox-fg1);
+  --popover: var(--fox-bg1);
+  --popover-foreground: var(--fox-fg1);
+  --primary: var(--fox-fg1);
+  --primary-foreground: var(--fox-bg1);
+  /* A filled control: a filled button and the sentence player's play button. The palette's blue as a solid fill with
+     the page's background as its text, and the brighter blue when hovered. It shares blue with a noun and
+     level 3. `--primary` keeps the near-black for a progress bar, a chart and selected text. */
+  --fill: var(--fox-blue);
+  --fill-foreground: var(--fox-bg1);
+  --fill-border: var(--fox-blue);
+  --fill-hover: var(--fox-blue-bright);
+  /* The current chip in a filter, and its count: quieter than a button, since it isn't a page's main action.
+     The palette's warm selection as a solid fill with the page's text, its border the fill's own colour
+     and no change when hovered. Muted text holds 4.5:1 on it, so a current chip's okurigana stay muted. The fill
+     stands only 1.31:1 off the page in Dayfox and 1.51:1 in Duskfox, so a current chip is told by its fill and an
+     unselected one by its border. */
+  --chip: var(--fox-sel0);
+  --chip-foreground: var(--fox-fg1);
+  --chip-border: var(--fox-sel0);
+  --chip-hover: var(--fox-sel0);
+  /* A text input: the tint, the darker background with the page's text and a blue border, a tab rather than a slab.
+     Typed text isn't blue, which read as a noun beside the results. Its placeholder is
+     `--muted-foreground`. It takes no hover. The light theme lightens the fill (below). */
+  --tint: var(--fox-bg0);
+  --tint-foreground: var(--fox-fg1);
+  --tint-border: var(--fox-blue);
+  --secondary: var(--fox-bg0);
+  --secondary-foreground: var(--fox-fg1);
+  --muted: var(--fox-bg0);
+  /* The palette's second text colour. Its third and its comment colour fall short of 4.5:1 on the page in one theme or both. */
+  --muted-foreground: var(--fox-fg2);
+  --accent: var(--fox-bg0);
+  --accent-foreground: var(--fox-fg1);
+  --destructive: var(--fox-red);
+  --border: var(--fox-bg3);
+  /* The focus line: a focused input's border, 2 px wide where its resting border is 1 px, and a 2 px outline 2 px
+     outside a focused button, chip or link, on the page rather than the control's fill. Inside a menu it
+     sits just inside the item, on its fill. No control takes shadcn's 3 px glow. */
+  --ring: var(--fox-fg2);
+  /* A highlight's box, behind the page's own word or pattern in a sentence and a token pointed at, so its text keeps
+     its role's colour. In the light theme it's the text colour, translucent, the same box whatever it's behind: the
+     only colour the theme makes translucent. The dark theme sets the palette's darker background, solid (below), on
+     which every role holds 4.5:1; a hovered row is that colour too, so the box doesn't show on one.
+     `palette.test.ts` measures each role on both. */
+  --mark: color-mix(in srgb, var(--foreground) 14%, transparent);
+  /* How a sentence's text takes it: a line's box is its font's, taller than its characters, and reaches up over most
+     of the furigana. The text's box stops at the characters' top, a gradient, since a background colour fills the
+     whole box. The furigana's box, filled with the colour, ends at that top (`Ruby` in
+     `components/jargon/furigana.tsx`), so the two meet with no line between them. */
+  --mark-text: linear-gradient(var(--mark), var(--mark)) no-repeat 0 100% / 100% calc(100% - 0.28em);
+  /* The roles a sentence is coloured by, as an editor colours code, one line each: change a role's colour here, for
+     both themes. The colours mark where one word ends and the next begins, so neighbours differ and no more hues are
+     used than that takes. A noun and its particle, most of a sentence, are blue and green. A verb and an adjective,
+     which end a clause, share orange. A determiner comes before a noun, or an adjective and a noun, so it's yellow.
+     An adverb comes before a verb or an adjective, seldom a noun, so it can be cyan, which Duskfox sets too near its
+     blue to tell from a noun at a glance. A grammar point is magenta. A word rarer than occasional is underlined in
+     its level's hue.
+     `components/jargon/roles.tsx` applies them. */
+  --role-noun: var(--fox-blue);
+  --role-verb: var(--fox-orange);
+  --role-adjective: var(--fox-orange);
+  --role-adverb: var(--fox-cyan);
+  --role-determiner: var(--fox-yellow);
+  --role-particle: var(--fox-green);
+  --role-grammar: var(--fox-magenta);
+  /* A level's hue, from 1, the most common, to 5, the rarest: a well's level block's lit pills and its stretch of the
+     curve, one per band, and a row's or a tile's level dots and a sentence's underline under a word, all in the hue of
+     the node's level. A calm sequence from green through cyan, blue and magenta to pink, so no level reads as a
+     warning. `components/jargon/distribution.tsx` and `components/jargon/roles.tsx` apply them. */
+  --level-1: var(--fox-green);
+  --level-2: var(--fox-cyan);
+  --level-3: var(--fox-blue);
+  --level-4: var(--fox-magenta);
+  --level-5: var(--fox-pink);
+}
+
+/* Colours the light theme derives from the palette, each two of its colours mixed: the palette stays the ground
+   truth. `palette.test.ts` measures each. The tint's fill is halfway from the darker background to the page. The dark
+   theme keeps the palette's own, and sets the highlight's box solid. The selectors follow `palette.css`'s, so a
+   theme's class wins as it does there. */
+:root,
+.dayfox {
+  --tint: color-mix(in srgb, var(--fox-bg0) 50%, var(--fox-bg1));
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --tint: var(--fox-bg0);
+    --mark: var(--fox-bg0);
+  }
+  .dayfox {
+    --tint: color-mix(in srgb, var(--fox-bg0) 50%, var(--fox-bg1));
+  }
+}
+
+.duskfox {
+  --tint: var(--fox-bg0);
+  --mark: var(--fox-bg0);
+}
+
+/* The high-contrast variant, for a reader whose system asks for more contrast (`prefers-contrast: more`). It moves
+   only the colours too close to tell apart: neighbouring roles in a sentence, adjacent levels, and a role's text on the
+   highlight's box and a hovered row. Each moved colour is halfway between the palette's own and a stronger one that
+   meets the variant's targets in full, which read too strong: two of the palette's colours mixed, or three where the
+   stronger one is itself two mixed, half the palette's own and half that mix. An adjective keeps a verb's colour.
+   Every rule sets each colour either theme moves, the other theme's own where it moves only in one, since a rule for
+   one theme also matches where the other applies (the dark root is also `:root`).
+   `palette.test.ts` lists each moved colour and measures every pair. The selectors follow `palette.css`'s, so a
+   theme's class wins as it does there. */
+@media (prefers-contrast: more) {
+  :root,
+  .dayfox {
+    --role-noun: color-mix(in srgb, var(--fox-blue) 50%, color-mix(in srgb, var(--fox-black-dim) 40%, var(--fox-blue-dim)));
+    --role-verb: color-mix(in srgb, var(--fox-orange) 50%, color-mix(in srgb, var(--fox-black-dim) 20%, var(--fox-orange-dim)));
+    --role-adjective: var(--role-verb);
+    --role-adverb: color-mix(in srgb, var(--fox-cyan) 50%, color-mix(in srgb, var(--fox-black-dim) 20%, var(--fox-cyan-dim)));
+    --role-determiner: color-mix(in srgb, var(--fox-yellow) 50%, color-mix(in srgb, var(--fox-black-dim) 20%, var(--fox-yellow-dim)));
+    --role-particle: color-mix(in srgb, var(--fox-green-dim) 50%, var(--fox-green));
+    --role-grammar: color-mix(in srgb, var(--fox-magenta) 50%, color-mix(in srgb, var(--fox-black-dim) 20%, var(--fox-magenta-dim)));
+    --level-1: color-mix(in srgb, var(--fox-black-dim) 2.5%, var(--fox-green));
+    --level-2: var(--fox-cyan);
+    --level-3: color-mix(in srgb, var(--fox-black-dim) 7.5%, var(--fox-blue));
+    --level-4: var(--fox-magenta);
+    --level-5: var(--fox-pink);
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --role-noun: color-mix(in srgb, var(--fox-bg0) 2.5%, var(--fox-blue));
+    --role-verb: color-mix(in srgb, var(--fox-orange) 50%, color-mix(in srgb, var(--fox-fg0) 15%, var(--fox-orange-bright)));
+    --role-adjective: var(--role-verb);
+    --role-adverb: var(--fox-cyan);
+    --role-determiner: var(--fox-yellow);
+    --role-particle: color-mix(in srgb, var(--fox-green) 50%, color-mix(in srgb, var(--fox-bg0) 5%, var(--fox-green-bright)));
+    --role-grammar: color-mix(in srgb, var(--fox-magenta) 50%, color-mix(in srgb, var(--fox-fg0) 25%, var(--fox-magenta-dim)));
+    --level-1: color-mix(in srgb, var(--fox-green) 50%, color-mix(in srgb, var(--fox-fg0) 5%, var(--fox-green-dim)));
+    --level-2: color-mix(in srgb, var(--fox-cyan) 50%, color-mix(in srgb, var(--fox-bg0) 5%, var(--fox-cyan-bright)));
+    --level-3: var(--fox-blue);
+    --level-4: color-mix(in srgb, var(--fox-fg0) 10%, var(--fox-magenta));
+    --level-5: color-mix(in srgb, var(--fox-pink) 50%, color-mix(in srgb, var(--fox-fg0) 10%, var(--fox-pink-dim)));
+  }
+  .dayfox {
+    --role-noun: color-mix(in srgb, var(--fox-blue) 50%, color-mix(in srgb, var(--fox-black-dim) 40%, var(--fox-blue-dim)));
+    --role-verb: color-mix(in srgb, var(--fox-orange) 50%, color-mix(in srgb, var(--fox-black-dim) 20%, var(--fox-orange-dim)));
+    --role-adjective: var(--role-verb);
+    --role-adverb: color-mix(in srgb, var(--fox-cyan) 50%, color-mix(in srgb, var(--fox-black-dim) 20%, var(--fox-cyan-dim)));
+    --role-determiner: color-mix(in srgb, var(--fox-yellow) 50%, color-mix(in srgb, var(--fox-black-dim) 20%, var(--fox-yellow-dim)));
+    --role-particle: color-mix(in srgb, var(--fox-green-dim) 50%, var(--fox-green));
+    --role-grammar: color-mix(in srgb, var(--fox-magenta) 50%, color-mix(in srgb, var(--fox-black-dim) 20%, var(--fox-magenta-dim)));
+    --level-1: color-mix(in srgb, var(--fox-black-dim) 2.5%, var(--fox-green));
+    --level-2: var(--fox-cyan);
+    --level-3: color-mix(in srgb, var(--fox-black-dim) 7.5%, var(--fox-blue));
+    --level-4: var(--fox-magenta);
+    --level-5: var(--fox-pink);
+  }
+}
+
+@media (prefers-contrast: more) {
+  .duskfox {
+    --role-noun: color-mix(in srgb, var(--fox-bg0) 2.5%, var(--fox-blue));
+    --role-verb: color-mix(in srgb, var(--fox-orange) 50%, color-mix(in srgb, var(--fox-fg0) 15%, var(--fox-orange-bright)));
+    --role-adjective: var(--role-verb);
+    --role-adverb: var(--fox-cyan);
+    --role-determiner: var(--fox-yellow);
+    --role-particle: color-mix(in srgb, var(--fox-green) 50%, color-mix(in srgb, var(--fox-bg0) 5%, var(--fox-green-bright)));
+    --role-grammar: color-mix(in srgb, var(--fox-magenta) 50%, color-mix(in srgb, var(--fox-fg0) 25%, var(--fox-magenta-dim)));
+    --level-1: color-mix(in srgb, var(--fox-green) 50%, color-mix(in srgb, var(--fox-fg0) 5%, var(--fox-green-dim)));
+    --level-2: color-mix(in srgb, var(--fox-cyan) 50%, color-mix(in srgb, var(--fox-bg0) 5%, var(--fox-cyan-bright)));
+    --level-3: var(--fox-blue);
+    --level-4: color-mix(in srgb, var(--fox-fg0) 10%, var(--fox-magenta));
+    --level-5: color-mix(in srgb, var(--fox-pink) 50%, color-mix(in srgb, var(--fox-fg0) 10%, var(--fox-pink-dim)));
+  }
+}
+
+@theme inline {
+  --font-sans: "Geist Variable", "Noto Sans JP Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-ja: "Noto Sans JP Variable", "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-tint: var(--tint);
+  --color-tint-foreground: var(--tint-foreground);
+  --color-tint-border: var(--tint-border);
+  --color-fill: var(--fill);
+  --color-fill-foreground: var(--fill-foreground);
+  --color-fill-border: var(--fill-border);
+  --color-fill-hover: var(--fill-hover);
+  --color-chip: var(--chip);
+  --color-chip-foreground: var(--chip-foreground);
+  --color-chip-border: var(--chip-border);
+  --color-chip-hover: var(--chip-hover);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-ring: var(--ring);
+  --color-mark: var(--mark);
+  /* Tailwind's own white and black are the palette's: shadcn/ui's destructive button sets its text in white. */
+  --color-white: var(--fox-white);
+  --color-black: var(--fox-black);
+  --color-role-noun: var(--role-noun);
+  --color-role-verb: var(--role-verb);
+  --color-role-adjective: var(--role-adjective);
+  --color-role-adverb: var(--role-adverb);
+  --color-role-determiner: var(--role-determiner);
+  --color-role-particle: var(--role-particle);
+  --color-role-grammar: var(--role-grammar);
+  --color-level-1: var(--level-1);
+  --color-level-2: var(--level-2);
+  --color-level-3: var(--level-3);
+  --color-level-4: var(--level-4);
+  --color-level-5: var(--level-5);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+  :lang(ja) {
+    font-family: var(--font-ja);
+  }
+  /* A control that acts on a click shows the pointer: Tailwind 4's Preflight leaves a button the browser's arrow.
+     A disabled one keeps the arrow. */
+  button:not(:disabled, [aria-disabled="true"]),
+  summary,
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+
+[data-outline-target="token"][data-marked] {
+  background: var(--mark-text);
+}

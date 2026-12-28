@@ -1,0 +1,80 @@
+import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import { serve } from "@hono/node-server";
+import type { Entry, Source } from "@jargon/db";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { render } from "../src/render.tsx";
+import { createApp } from "./app.ts";
+import type { PageDictionary } from "./routes.ts";
+
+const source: Source = {
+  id: "dictionary", name: "Dictionary", version: "1", url: "https://example.org",
+  license: "CC0-1.0", licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
+  attribution: "Dictionary attribution", kind: "source",
+};
+const entry: Entry = {
+  headword: "Headword", language: "en", sourceId: source.id, ref: "part/whole",
+  forms: [], readings: [], frequencies: [], levels: [], sources: [source],
+};
+const facet = { all: 0, values: [] };
+const dictionary: PageDictionary = {
+  word: async (sourceId, ref) => sourceId === entry.sourceId && ref === entry.ref ? entry : undefined,
+  home: async () => ({ words: [], characters: [], sources: [] }),
+  search: async (query) => ({
+    query, results: [], sources: [], filter: {}, page: { page: 1, total: 0, size: 16 },
+    facets: { kind: facet, level: facet, reading: facet },
+  }),
+};
+
+describe("HTTP pages", () => {
+  let origin: string;
+  let server: ReturnType<typeof serve>;
+  let ready = false;
+
+  beforeAll(async () => {
+    const shell = await readFile(new URL("../index.html", import.meta.url), "utf8");
+    const app = createApp({ dictionary: () => ready ? dictionary : undefined, render: (view) => render(view, shell) });
+    server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Server did not bind a port");
+    origin = `http://127.0.0.1:${address.port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    });
+  });
+
+  test("liveness answers before readiness", async () => {
+    ready = false;
+    expect((await fetch(`${origin}/livez`)).status).toBe(200);
+    expect((await fetch(`${origin}/readyz`)).status).toBe(503);
+    expect((await fetch(`${origin}/`)).status).toBe(503);
+    ready = true;
+    expect((await fetch(`${origin}/readyz`)).status).toBe(200);
+  });
+
+  test.each([
+    ["/", 200, /<h1[^>]*>An open language graph/],
+    ["/search?q=%3Cterm%3E", 200, /<h1[^>]*>&lt;term&gt;<\/h1>/],
+    ["/entry/dictionary/part%2Fwhole", 200, /<h1[^>]*aria-label="Headword"/],
+    ["/entry/dictionary/missing", 404, /<h1[^>]*>No such entry<\/h1>/],
+    ["/entry/dictionary/%ZZ", 404, /<h1[^>]*>No such entry<\/h1>/],
+    ["/missing", 404, /<h1[^>]*>Page not found<\/h1>/],
+  ])("%s answers %i with its main heading", async (path, status, heading) => {
+    ready = true;
+    const response = await fetch(origin + path);
+    expect(response.status).toBe(status);
+    expect(await response.text()).toMatch(heading);
+  });
+
+  test("a word frame includes the footer for the displayed list", async () => {
+    ready = true;
+    const response = await fetch(`${origin}/entry/dictionary/part%2Fwhole?kind=sentence`, {
+      headers: { "Turbo-Frame": "node-list" },
+    });
+    expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*Dictionary attribution[\s\S]*<\/turbo-frame>/);
+  });
+});

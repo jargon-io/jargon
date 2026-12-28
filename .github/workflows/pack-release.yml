@@ -53,6 +53,15 @@ jobs:
             console.log("tatoeba-" + release, pin.filename);
           ')
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$filename" --dir "$RUNNER_TEMP/tatoeba-source"
+      - name: Fetch the pinned speech recordings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r tag filename < <(node --input-type=module -e '
+            import { pin, tag } from "./corpora/speech/src/pin.ts";
+            console.log(tag, pin.filename);
+          ')
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$filename" --dir "$RUNNER_TEMP/speech-source"
       - name: Build packs from pinned sources
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
@@ -61,11 +70,13 @@ jobs:
           docker exec "$POSTGRES_CONTAINER" createdb -U postgres jargon_build
           pnpm pack:ja "$RUNNER_TEMP/ja"
           JARGON_SOURCE_DIR="$RUNNER_TEMP/tatoeba-source" pnpm pack:tatoeba "$RUNNER_TEMP/tatoeba"
+          JARGON_SOURCE_DIR="$RUNNER_TEMP/speech-source" pnpm pack:speech "$RUNNER_TEMP/speech" "$RUNNER_TEMP/tatoeba"
           node scripts/stage-pack-release.ts "$RUNNER_TEMP/pack-release" \
-            "$RUNNER_TEMP/ja" "$RUNNER_TEMP/ja-kanjivg" "$RUNNER_TEMP/ja-kradfile" "$RUNNER_TEMP/tatoeba"
+            "$RUNNER_TEMP/ja" "$RUNNER_TEMP/ja-kanjivg" "$RUNNER_TEMP/ja-kradfile" "$RUNNER_TEMP/tatoeba" "$RUNNER_TEMP/speech"
       - name: Load released packs into an empty database and check the image
         env:
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/jargon_release
+          JARGON_PACKS: ja,kanjivg,kradfile,tatoeba,speech
         run: |
           docker build --platform linux/amd64 --build-arg "JARGON_COMMIT=$GITHUB_SHA" --tag jargon:pack-check .
           bash scripts/check-pack-release.sh jargon:pack-check "$RUNNER_TEMP/pack-release"

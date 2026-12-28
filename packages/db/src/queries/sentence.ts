@@ -50,7 +50,13 @@ export async function modelSources(ctx: QueryContext, sentenceIds: number[]): Pr
 }
 
 export function mediaUrl(m: Row): string | undefined {
-  return m.file_url != null && /^https?:\/\//.test(str(m.file_url)) ? str(m.file_url) : undefined;
+  const url = str(m.file_url);
+  if (!/^https?:\/\//.test(url)) return undefined;
+  const base = process.env.JARGON_MEDIA_BASE_URL?.replace(/\/+$/, "");
+  const defaultBase = "https://media.jargon.io/";
+  return base && /^https?:\/\//.test(base) && url.startsWith(defaultBase)
+    ? `${base}/${url.slice(defaultBase.length)}`
+    : url;
 }
 
 // Sentences with their translations and their tokens, in the order asked: a token `marks` picks is marked, every other linked token links to its entry.

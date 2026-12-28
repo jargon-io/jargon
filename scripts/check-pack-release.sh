@@ -3,9 +3,10 @@ set -euo pipefail
 
 image=${1:?usage: scripts/check-pack-release.sh IMAGE RELEASE_DIRECTORY}
 packs=$(realpath "${2:?usage: scripts/check-pack-release.sh IMAGE RELEASE_DIRECTORY}/packs")
+pack_names=${JARGON_PACKS:-ja,kanjivg,kradfile,tatoeba}
 : "${DATABASE_URL:?Set DATABASE_URL to an empty Postgres database}"
 
-docker run --rm --network host -e DATABASE_URL -e JARGON_PACKS=ja,kanjivg,kradfile,tatoeba \
+docker run --rm --network host -e DATABASE_URL -e "JARGON_PACKS=$pack_names" \
   --mount "type=bind,source=$packs,target=/packs,readonly" "$image" dataset:load /packs
 web=$(docker run -d --network host -e DATABASE_URL -e PORT=18080 "$image")
 trap 'status=$?; if ((status)); then docker logs "$web" >&2; fi; docker rm -f "$web" >/dev/null' EXIT
@@ -21,3 +22,21 @@ for path in '/entry/jmdict/1000320' '/character/%E4%B8%80' '/sentence/tatoeba/12
   printf '%s %s\n' "$status" "$path"
   [[ $status == 200 ]]
 done
+
+if [[ ",${pack_names//[[:space:]]/}," == *,speech,* ]]; then
+  sample="$(dirname -- "${BASH_SOURCE[0]}")/../corpora/speech/samples/recordings.jsonl"
+  read -r source ref key query < <(node --input-type=module -e '
+    import { readFileSync } from "node:fs";
+    const [, firstRecording] = readFileSync(process.argv[1], "utf8").split("\n");
+    const { source, ref, key, text } = JSON.parse(firstRecording);
+    if (!source || !ref || !key || !text) throw new Error("Incomplete speech sample record");
+    console.log(encodeURIComponent(source), encodeURIComponent(ref), key, encodeURIComponent(text));
+  ' "$sample")
+  for path in "/sentence/$source/$ref" "/search?kind=sentence&q=$query"; do
+    page=$(curl --fail --silent --show-error --max-time 10 "$origin$path")
+    if [[ "$page" != *"https://media.jargon.io/$key.mp3"* ]]; then
+      printf 'Recording missing from %s\n' "$path" >&2
+      exit 1
+    fi
+  done
+fi

@@ -44,8 +44,13 @@ export async function buildPack(
 export async function writePack(db: Db, directory: string, metadata: PackMetadata): Promise<PackManifest> {
   await mkdir(directory);
   try {
-    const sources = await db<PackSource[]>`
-      SELECT id, name, version, url, license, license_url AS "licenseUrl", attribution FROM source ORDER BY id`;
+    const sourceRows = await db<(Omit<PackSource, "producer"> & { producer: PackSource["producer"] | null })[]>`
+      SELECT s.id, s.name, s.version, s.url, s.license, s.license_url AS "licenseUrl", s.attribution,
+        CASE WHEN p.model IS NOT NULL THEN jsonb_build_object(
+          'model', p.model, 'modelName', p.model_name, 'provider', p.provider, 'parameters', p.parameters
+        ) END AS producer
+      FROM source s LEFT JOIN producer p ON p.source_id = s.id ORDER BY s.id`;
+    const sources = sourceRows.map(({ producer, ...source }) => producer ? { ...source, producer } : source);
     const rowCounts: Record<string, number> = {};
     const files: Record<string, string> = {};
     let size = 0;

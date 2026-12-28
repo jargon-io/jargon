@@ -20,7 +20,7 @@ export function WordResult({ word }: { word: SearchHit }) {
 }
 
 function Result({ href, children, detail, extra }: { href?: string; children: ReactNode; detail?: string; extra?: ReactNode }) {
-  const content = <>{children}{detail && <span className="block text-sm text-muted-foreground">{detail}</span>}</>;
+  const content = <>{children}{detail && <span className="block overflow-x-auto wrap-normal text-sm text-muted-foreground">{detail}</span>}</>;
   const className = "block min-w-0 px-4 py-3 break-words";
   return (
     <li className="overflow-hidden rounded-md border">

@@ -5,6 +5,10 @@ on:
 
 permissions: {}
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: pack-release
   cancel-in-progress: false
@@ -105,5 +109,5 @@ jobs:
           else
             diff -u <(printf '%s\n' "${assets[@]##*/}" | sort) \
               <(jq -r '.assets[] | select(.state == "uploaded") | .name' <<< "$existing" | sort)
-            printf 'Pack content unchanged. `%s` is already published.\n' "$tag" | tee -a "$GITHUB_STEP_SUMMARY"
+            printf 'Pack content unchanged. %s is already published.\n' "$tag" | tee -a "$GITHUB_STEP_SUMMARY"
           fi

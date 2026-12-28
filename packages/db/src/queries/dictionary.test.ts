@@ -35,6 +35,11 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
         await insertSource(db, ["helper", "Helper", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], {
           kind: "rule", method: "fixture", methodVersion: "1", given: "fixture rows",
         });
+        for (const id of ["match-rule", "span-rule", "sense-rule"]) {
+          await insertSource(db, [id, id, "Fixture", "1", "", "", "", "CC0-1.0", "", ""], {
+            kind: "rule", method: "fixture", methodVersion: "1", given: "fixture rows",
+          });
+        }
         await insertSource(db, ["vectors", "Vectors", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], {
           kind: "model", model: "test/embedding", modelName: "Fixture embeddings", provider: "Fixture",
           method: "fixture", methodVersion: "1", given: "fixture rows",
@@ -150,7 +155,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     }));
     expect(sentence?.words).toContainEqual(expect.objectContaining({ ref: "two", positions: [0, 1], runs: [{ position: 0, length: 2 }] }));
     expect(sentence?.grammar).toMatchObject([{ slug: "copula", positions: [2, 3], summary: "States what something is.", rating: expect.any(Number) }]);
-    expect(sentence?.sources.map((source) => source.id)).toContain("helper");
+    expect(sentence?.sources.map((source) => source.id)).toEqual(expect.arrayContaining(["match-rule", "span-rule", "sense-rule"]));
     const point = await dictionary.grammarPoint("copula", { kind: "sentence" });
     expect(point?.list?.items).toMatchObject([{ kind: "sentence", sentence: {
       ref: "b", grammar: [{ positions: [2, 3] }],
@@ -365,9 +370,9 @@ const fixture = `
   INSERT INTO grammar_point_character VALUES ('patterns', 1, 29483, 0);
   INSERT INTO grammar_point_summary VALUES ('helper', 1, 'en', 'Existence', 'Indicates presence.'),
     ('helper', 2, 'en', 'Copula', 'States what something is.');
-  INSERT INTO grammar_point_match VALUES ('helper', 2, 2, 8, 2);
-  INSERT INTO sentence_span VALUES ('helper', 2, 2, 2, 2);
-  INSERT INTO sentence_sense VALUES ('helper', 2, 2, 1, 2);
+  INSERT INTO grammar_point_match VALUES ('match-rule', 2, 2, 8, 2);
+  INSERT INTO sentence_span VALUES ('span-rule', 2, 2, 2, 2);
+  INSERT INTO sentence_sense VALUES ('sense-rule', 2, 2, 1, 2);
   INSERT INTO grammar_explanation (source_id, grammar_point_id, source_ref, heading, language, text) VALUES
     ('helper', 1, 'explain', 'Presence', 'en', 'Indicates presence in a place.');
   INSERT INTO grammar_explanation (source_id, grammar_point_id, source_ref, heading, language, text, format) VALUES

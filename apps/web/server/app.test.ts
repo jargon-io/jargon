@@ -57,11 +57,12 @@ const annotated: SentenceDetail = {
   }],
   grammar: [{ slug: "sample-pattern", pattern: "Sample pattern", positions: [1] }],
 };
+const wordsOnly: SentenceDetail = { ...annotated, ref: "words-only", grammar: [], pictures: [] };
 const facet = { all: 0, values: [] };
 const dictionary: PageDictionary = {
   character: async () => undefined,
   grammarPoint: async () => undefined,
-  sentence: async (sourceId, ref) => [sentence, annotated, tatoebaSentence].find((item) => item.sourceId === sourceId && item.ref === ref),
+  sentence: async (sourceId, ref) => [sentence, annotated, wordsOnly, tatoebaSentence].find((item) => item.sourceId === sourceId && item.ref === ref),
   name: async (sourceId, ref) => sourceId === name.sourceId && ref === name.ref ? name : undefined,
   sourceList: async () => ({ sources: [{
     ...source, kind: "model", licenseUrl: "", rows: [{ table: "sentence_token", rows: 42 }],
@@ -155,7 +156,21 @@ describe("HTTP pages", () => {
     expect(html).toContain('aria-label="Words and grammar"');
     expect(html).toContain('data-row="w0"');
     expect(html).toContain('data-row="g0"');
+    expect(html).toContain('data-wt="w0"');
+    expect(html).toContain('data-gt="g0"');
     expect(html).toContain(`href="${grammarPath("sample-pattern")}"`);
+    expect(html).not.toMatch(/<h2[^>]*>(Words|Grammar)<\/h2>/);
+  });
+
+  test("renders the shared outline for words without matched grammar", async () => {
+    ready = true;
+    const response = await fetch(origin + sentencePath(wordsOnly));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('aria-label="Words and grammar"');
+    expect(html).toContain('data-row="w0"');
+    expect(html).not.toContain('data-row="g0"');
+    expect(html).not.toMatch(/<h2[^>]*>(Words|Grammar)<\/h2>/);
   });
 
   test("links each Tatoeba credit to its sentence and the Sources footer to its source record", async () => {

@@ -81,11 +81,6 @@ function enhance(study: HTMLElement): () => void {
   // A press on the narrowed outline clears the selection before its click lands: the outline holds still until the
   // press ends, so the row pressed doesn't move out from under it. The pointer pressing, while one is.
   let pressing: number | undefined;
-  const tappedRow = (target: EventTarget | null) => {
-    const row = target instanceof Element ? target.closest<HTMLAnchorElement>("a[data-row]") : null;
-    return row && list?.contains(row) ? row : undefined;
-  };
-  let touchRow: HTMLAnchorElement | undefined;
   // One range, whatever the browser selected: a selection elsewhere on the page, or none, shows every row.
   const onSelection = () => {
     const selection = doc.getSelection();
@@ -121,9 +116,8 @@ function enhance(study: HTMLElement): () => void {
   };
   const onDown = (event: Event) => {
     byPointer = true;
-    const { isPrimary, pointerId, pointerType } = event as PointerEvent;
+    const { isPrimary, pointerId } = event as PointerEvent;
     if (pressing === undefined && list?.contains(event.target as Node)) pressing = pointerId;
-    if (isPrimary) touchRow = pointerType === "touch" ? tappedRow(event.target) : undefined;
     const chunk = chunkAt(event.target);
     if (chunk && isPrimary) {
       refocusable();
@@ -145,21 +139,6 @@ function enhance(study: HTMLElement): () => void {
     // A click on a token, with nothing selected, moves the outline's part to it.
     const token = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-pos]") : null;
     showAround(token);
-  };
-  // The first tap marks the row and its text. A second tap on that row follows its link.
-  let tapped: HTMLAnchorElement | undefined;
-  const onTap = (event: MouseEvent) => {
-    const row = tappedRow(event.target);
-    // Some browsers dispatch an ordinary MouseEvent for the click that follows a touch.
-    const touch = event.detail > 0 && row === touchRow;
-    touchRow = undefined;
-    if (!touch || !row || tapped === row) {
-      tapped = undefined;
-      return;
-    }
-    event.preventDefault();
-    tapped = row;
-    row.focus({ preventScroll: true, focusVisible: false });
   };
   // A name in the colour key picks every token of its role or band, as the part the outline shows. A click anywhere
   // else, or on the name again, puts back the part that stood before, unless that click moved the part itself.
@@ -201,7 +180,6 @@ function enhance(study: HTMLElement): () => void {
   doc.addEventListener("keydown", onKey);
   study.addEventListener("focusin", onFocusIn);
   headline.addEventListener("click", onClick);
-  doc.addEventListener("click", onTap, true);
   doc.addEventListener("click", onPick);
   onSelection();
 
@@ -233,7 +211,6 @@ function enhance(study: HTMLElement): () => void {
     doc.removeEventListener("keydown", onKey);
     study.removeEventListener("focusin", onFocusIn);
     headline.removeEventListener("click", onClick);
-    doc.removeEventListener("click", onTap, true);
     doc.removeEventListener("click", onPick);
     keyed?.button.setAttribute("aria-pressed", "false");
     refocusable();

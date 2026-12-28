@@ -1,10 +1,22 @@
-import type { SentenceDetail } from "@jargon/db";
+import type { Sentence, SentenceDetail, Source } from "@jargon/db";
 import type { ReactNode } from "react";
 import { Furigana, alignFurigana } from "./furigana.tsx";
 import { standingClass, tagRole } from "./roles.tsx";
 import { Link } from "../ui/link.tsx";
 import { isCut, isWhole } from "../../bounds.ts";
-import { entryPath, grammarPath, listHref } from "../../links.ts";
+import { entryPath, grammarPath, listHref, sentenceCreditHref } from "../../links.ts";
+
+function SentenceCredit({ sentence, sources }: { sentence: Sentence; sources: Source[] }) {
+  const source = sources.find(({ id }) => id === sentence.sourceId);
+  const licenseUrl = source?.license === sentence.license ? source.licenseUrl : undefined;
+  return (
+    <span className="block text-xs text-muted-foreground wrap-anywhere">
+      {sentence.author && <>{sentence.author} · </>}
+      {source && <><Link href={sentenceCreditHref(source, sentence.ref)}>{source.name}</Link> · </>}
+      {licenseUrl ? <Link href={licenseUrl}>{sentence.license}</Link> : sentence.license}
+    </span>
+  );
+}
 
 export function SentenceOutline({ sentence, children }: { sentence: SentenceDetail; children: ReactNode }) {
   const { text, tokens, words, grammar, language } = sentence;
@@ -16,18 +28,21 @@ export function SentenceOutline({ sentence, children }: { sentence: SentenceDeta
   return (
     <div className="space-y-6" data-controller="outline"
       data-action="mouseover->outline#point mouseout->outline#clear focusin->outline#point focusout->outline#clear">
-      <h1 aria-label={text} lang={language} className="text-4xl wrap-anywhere sm:text-5xl">
-        {tokens.length ? tokens.map((token, index) => {
-          const label = <Furigana text={token.text} lang={language} size="inherit" segments={alignFurigana(token.text, token.reading, readings)}
-            className={standingClass(tagRole(token.pos, undefined, language))} />;
-          const path = token.entry ? entryPath(token.entry) : undefined;
-          return (
-            <span key={index} data-outline-target="token" data-position={index}>
-              {path ? <Link href={path} lang={language} data-positions={positionsByToken.get(`${index}:${path}`) ?? index}>{label}</Link> : label}
-            </span>
-          );
-        }) : text}
-      </h1>
+      <div className="space-y-2">
+        <h1 aria-label={text} lang={language} className="text-4xl wrap-anywhere sm:text-5xl">
+          {tokens.length ? tokens.map((token, index) => {
+            const label = <Furigana text={token.text} lang={language} size="inherit" segments={alignFurigana(token.text, token.reading, readings)}
+              className={standingClass(tagRole(token.pos, undefined, language))} />;
+            const path = token.entry ? entryPath(token.entry) : undefined;
+            return (
+              <span key={index} data-outline-target="token" data-position={index}>
+                {path ? <Link href={path} lang={language} data-positions={positionsByToken.get(`${index}:${path}`) ?? index}>{label}</Link> : label}
+              </span>
+            );
+          }) : text}
+        </h1>
+        <SentenceCredit sentence={sentence} sources={sentence.sources} />
+      </div>
       {children}
       {words.length > 0 && (
         <section className="space-y-2">
@@ -72,6 +87,7 @@ export function Translations({ sentence, url }: { sentence: SentenceDetail; url:
           <li key={`${item.sourceId}/${item.ref}`} lang={item.language}>
             {item.text}
             {item.machine && <span className="ml-2 text-xs text-muted-foreground">Translated by {item.machine}</span>}
+            <SentenceCredit sentence={item} sources={sentence.sources} />
           </li>
         ))}
       </ul>

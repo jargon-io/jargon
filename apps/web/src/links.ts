@@ -24,3 +24,11 @@ export function listHref(url: URL, changes: Record<string, string | number | und
 
 export const sourcesPath = "/sources";
 export const sourcePath = (id: string) => `${sourcesPath}#${encodeURIComponent(id)}`;
+
+export function sentenceCreditHref(source: { id: string; url: string }, ref: string): string {
+  const origin = URL.parse(source.url)?.origin;
+  if (origin === "https://tatoeba.org" && /^\d+$/.test(ref)) {
+    return `${origin}/en/sentences/show/${ref}`;
+  }
+  return sourcePath(source.id);
+}

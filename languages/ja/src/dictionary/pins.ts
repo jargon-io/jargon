@@ -4,6 +4,7 @@ export const release = "3.6.2+20261201004531";
 export const license = "CC-BY-SA-4.0";
 
 interface DictionaryPin extends SourcePin {
+  readonly url: string;
   readonly id: string;
   readonly name: string;
   readonly member: string;

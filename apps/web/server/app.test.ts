@@ -24,11 +24,23 @@ const speech: SentenceSpeech = {
   mime: "audio/ogg", license: source.license, licenseUrl: source.licenseUrl,
 };
 const sentence: SentenceDetail = {
-  sourceId: source.id, ref: "sample", language: "en", text: "Sample sentence", license: source.license,
+  sourceId: source.id, ref: "sample", language: "en", text: "Sample sentence", author: "Sentence contributor", license: source.license,
   tokens: [], words: [], grammar: [], characters: [], sources: [source],
-  translations: [{ sourceId: source.id, ref: "translation", language: "en", text: "A translation", license: source.license }],
+  translations: [{ sourceId: source.id, ref: "translation", language: "en", text: "A translation", author: "Translation contributor", license: "CC-BY-2.0-FR" }],
   speech: [speech],
   pictures: [{ ...speech, mediaId: 2, url: "https://example.org/picture.png", mime: "image/png" }],
+};
+const tatoeba: Source = {
+  ...source, id: "tatoeba", name: "Tatoeba", url: "https://tatoeba.org/en",
+  license: "CC-BY-2.0-FR", licenseUrl: "https://creativecommons.org/licenses/by/2.0/fr/",
+};
+const tatoebaSentence: SentenceDetail = {
+  ...sentence, sourceId: tatoeba.id, ref: "101", author: undefined, license: tatoeba.license,
+  sources: [tatoeba], speech: [], pictures: [],
+  translations: [
+    { sourceId: tatoeba.id, ref: "202", language: "en", text: "A translation", author: "Translator", license: tatoeba.license },
+    { sourceId: tatoeba.id, ref: "303", language: "en", text: "Another translation", license: tatoeba.license },
+  ],
 };
 const wordAddress = { sourceId: entry.sourceId, ref: entry.ref };
 const annotated: SentenceDetail = {
@@ -45,7 +57,7 @@ const facet = { all: 0, values: [] };
 const dictionary: PageDictionary = {
   character: async () => undefined,
   grammarPoint: async () => undefined,
-  sentence: async (sourceId, ref) => [sentence, annotated].find((item) => item.sourceId === sourceId && item.ref === ref),
+  sentence: async (sourceId, ref) => [sentence, annotated, tatoebaSentence].find((item) => item.sourceId === sourceId && item.ref === ref),
   name: async (sourceId, ref) => sourceId === name.sourceId && ref === name.ref ? name : undefined,
   sourceList: async () => ({ sources: [{
     ...source, kind: "model", licenseUrl: "", rows: [{ table: "sentence_token", rows: 42 }],
@@ -120,6 +132,8 @@ describe("HTTP pages", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain("A translation");
+    expect(html).toMatch(/Sentence contributor[^<]*<a[^>]*>Dictionary<\/a> · <a[^>]*>CC0-1\.0<\/a>/);
+    expect(html).toMatch(/Translation contributor[^<]*<a[^>]*>Dictionary<\/a> · CC-BY-2\.0-FR/);
     expect(html).toMatch(/<audio[^>]*controls=""[^>]*>[\s\S]*voice\.ogg/);
     expect(html).toContain('<a href="https://example.org/picture.png"');
     expect(html).toMatch(/<\/audio><a[^>]*href="https:\/\/example\.org\/voice\.ogg"[^>]*>Open recording<\/a>/);
@@ -136,6 +150,18 @@ describe("HTTP pages", () => {
     expect(html).toContain("Sense 2");
     expect(html).toContain(`href="${grammarPath("sample-pattern")}"`);
     expect(html.match(/data-positions="0,1"/g)).toHaveLength(3);
+  });
+
+  test("links each Tatoeba credit to its sentence and the Sources footer to its source record", async () => {
+    ready = true;
+    const response = await fetch(origin + sentencePath(tatoebaSentence));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    const credit = (ref: string) => `<a[^>]*href="https://tatoeba\\.org/en/sentences/show/${ref}"[^>]*>Tatoeba</a> · <a[^>]*>CC-BY-2\\.0-FR</a>`;
+    expect(html).toMatch(new RegExp(`<span[^>]*>${credit("101")}</span>`));
+    expect(html).toMatch(new RegExp(`<span[^>]*>Translator · ${credit("202")}</span>`));
+    expect(html).toMatch(new RegExp(`<span[^>]*>${credit("303")}</span>`));
+    expect(html).toMatch(new RegExp(`<footer[\\s\\S]*href="${sourcePath(tatoeba.id)}"[^>]*>Tatoeba</a>`));
   });
 
   test("lists a source with its row counts, model, and license text", async () => {

@@ -90,7 +90,8 @@ The build writes the dictionary pack and two sibling directories with suffixes
 - `ja` includes JMdict, JMnedict, KANJIDIC2 and the 2010
   [jōyō kanji table](languages/ja/joyo/2010-11-30.txt). The build checks the
   SHA-256 of the checked-in main-table transcription. Its source row records
-  the SHA-256 of the Agency for Cultural Affairs' PDF.
+  the SHA-256 of the Agency for Cultural Affairs' PDF. Membership follows the
+  main table's codepoints, including `𠮟`, `塡`, `剝` and `頰`.
 - `kanjivg` includes KanjiVG strokes and stroke groups under CC BY-SA 3.0.
 - `kradfile` includes the parts of JIS X 0208 kanji under CC BY-SA 4.0.
   The components from `kradfile2` carry a different license and are excluded.

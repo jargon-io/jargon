@@ -1,4 +1,4 @@
-import { rm } from "node:fs/promises";
+import { lstat, rm } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { buildPack, fetchPinned, readArchiveJson, type Db, type PackManifest } from "@jargon/build";
 import { formCharacters } from "./form-characters.ts";
@@ -25,9 +25,22 @@ export async function ingestDictionary(db: Db, read: {
   return known;
 }
 
+async function requireNewDirectory(path: string): Promise<void> {
+  try {
+    await lstat(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  throw new Error(`${path}: pack output already exists`);
+}
+
 export async function buildJapanesePacks(
   url: string, output: string, options: { directory?: string; mirror?: string } = {},
 ): Promise<PackManifest[]> {
+  const strokesOutput = `${output}-${kanjivg.id}`;
+  const componentsOutput = `${output}-${kradfile.id}`;
+  await Promise.all([output, strokesOutput, componentsOutput].map(requireNewDirectory));
   const joyo = pinnedJoyo();
   const [kanji, words, names, strokes, components] = await Promise.all([
     fetchPinned(pins.kanjidic2, options), fetchPinned(pins.jmdict, options), fetchPinned(pins.jmnedict, options),
@@ -45,12 +58,11 @@ export async function buildJapanesePacks(
   const dependencies = [{ id: ja.id, contentHash: ja.contentHash }];
   const written = [output];
   try {
-    const strokesOutput = `${output}-${kanjivg.id}`;
     const strokesPack = await buildPack(url, strokesOutput, {
       id: kanjivg.id, version: kanjivg.release, license: kanjivg.license, dependencies,
     }, (db) => ingestKanjivg(db, gunzipSync(strokes).toString("utf8"), known));
     written.push(strokesOutput);
-    const componentsPack = await buildPack(url, `${output}-${kradfile.id}`, {
+    const componentsPack = await buildPack(url, componentsOutput, {
       id: kradfile.id, version: kradfile.release, license: kradfile.license, dependencies,
     }, (db) => ingestKradfile(db, readArchiveJson(components, kradfile.member) as KradfileFile, known));
     return [ja, strokesPack, componentsPack];

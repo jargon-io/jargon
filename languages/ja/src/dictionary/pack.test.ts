@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildPack } from "@jargon/build";
@@ -6,7 +6,7 @@ import { expect, test } from "vitest";
 import type { JmdictFile } from "./jmdict.ts";
 import type { JmnedictFile } from "./jmnedict.ts";
 import type { Kanjidic2File } from "./kanjidic2.ts";
-import { ingestDictionary } from "./pack.ts";
+import { buildJapanesePacks, ingestDictionary } from "./pack.ts";
 import { license, release } from "./pins.ts";
 
 async function sample<T>(name: string): Promise<T> {
@@ -14,6 +14,22 @@ async function sample<T>(name: string): Promise<T> {
 }
 
 const url = process.env.JARGON_TEST_DATABASE_URL;
+
+test("refuses an existing source pack before reading any archives", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "jargon-ja-test-"));
+  const output = join(directory, "ja");
+  const existing = `${output}-kradfile`;
+  try {
+    await mkdir(existing);
+    const marker = join(existing, "marker");
+    await writeFile(marker, "existing pack");
+    await expect(buildJapanesePacks("", output, { directory: join(directory, "missing") }))
+      .rejects.toThrow(`${existing}: pack output already exists`);
+    expect(await readFile(marker, "utf8")).toBe("existing pack");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test.skipIf(!url)("builds dictionary rows from the three pinned excerpts", async () => {
   const directory = await mkdtemp(join(tmpdir(), "jargon-ja-test-"));

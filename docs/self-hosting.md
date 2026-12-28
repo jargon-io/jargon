@@ -40,8 +40,10 @@ After a crash or power loss, run
 - Search by meaning: add `embeddings` to `JARGON_PACKS` on `load` alongside
   `ja` and `tatoeba`, set `OPENROUTER_API_KEY` on `web`, then
   [reload the dataset](#update). The default Compose setup serves text search.
-  The [embeddings pack](packs.md#search-by-meaning) adds a 241 MiB download.
+  The pack adds a 241 MiB download. Allow about 2 GiB of Postgres storage.
+  Building the vector indexes took 5 min 35 s in the release check.
   Each new query sent to OpenRouter is a paid call.
+  [Pack details](packs.md#search-by-meaning)
 - Image version: each build is also tagged
   `main-<short-sha>-<commit-unix-timestamp>`.
   `docker run --rm <image> dataset:load --schema-version` prints the schema

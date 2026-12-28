@@ -92,6 +92,10 @@ JARGON_PACKS=ja,kanjivg,kradfile,tatoeba,embeddings pnpm --filter @jargon/db dat
 
 The pack is a 241 MiB download. It indexes 254,738 word senses and 247,498
 visible Japanese sentences.
+Allow about 2 GiB of additional Postgres storage for the vectors and indexes.
+The release check spent 5 min 35 s building the two vector indexes with 1 GiB
+of index memory and two parallel workers configured. [Release check][embeddings-release-check]
+
 English translations and hidden sentences are outside the search index.
 For the December 5, 2026 Tatoeba snapshot, the build uses a pinned list of
 1,523 hidden sentence references because the snapshot lacks visibility metadata.
@@ -122,4 +126,5 @@ The output covers eligible texts from the supplied packs. Use the full
 `ja` and `tatoeba` packs when preparing a release file.
 
 [embeddings-license]: https://creativecommons.org/licenses/by-sa/4.0/
+[embeddings-release-check]: https://github.com/jargon-io/jargon/actions/runs/52349197146/job/161912140107
 [embeddings-vectors]: https://github.com/jargon-io/jargon/releases/tag/embeddings-2026-12-17

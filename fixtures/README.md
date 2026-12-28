@@ -7,11 +7,14 @@ a column in a sampled table.
 
 ## Build and load
 
-Run these commands from the repository root. Set `DATABASE_URL` to a local Postgres database with pgvector 0.7 or newer.
-The user needs permission to create schemas and install the extension.
+Run these commands from the repository root. `pnpm dev` builds and loads the
+fixture pack, then serves the word, search and home pages at
+`http://127.0.0.1:8080`. It uses the `db` service in
+[`compose.yaml`](../compose.yaml) unless `DATABASE_URL` is set.
 
-`pnpm dev` builds and loads the fixture pack, then serves the word, search
-and home pages at `http://127.0.0.1:8080`.
+`pnpm fixture` builds and loads the pack without serving it. Set `DATABASE_URL`
+to a Postgres database with pgvector 0.7 or newer. The user needs permission to
+create schemas and install the extension.
 
 ```sh
 pnpm fixture

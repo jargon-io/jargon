@@ -1,6 +1,7 @@
 # Host Jargon
 
-You need Docker with Compose.
+You need Docker with Compose. The image is built for `linux/amd64`. Docker
+Desktop emulates it on Apple silicon.
 
 ```sh
 curl -O https://raw.githubusercontent.com/jargon-io/jargon/main/compose.yaml
@@ -16,24 +17,33 @@ its progress.
 
 ```sh
 docker compose pull
-docker compose up -d
+docker compose up -d --force-recreate load web
 ```
 
-This loads the newest packs and restarts the site on the newest image.
-Run `docker compose up -d` after Postgres crashes or loses power too. It
-restores the data.
+This loads the newest packs and starts the site on the newest image. The site
+is down while the packs load.
+
+## Restart
+
+`docker compose stop` and `docker compose start db web` keep the loaded data.
+After a crash or power loss, run
+`docker compose up -d --force-recreate load web` to load it again.
 
 ## Change the setup
 
 - Packs: edit `JARGON_PACKS` in `compose.yaml`. Include any packs they depend
   on. To load a specific release, add its tag after `--release`. The loader
   checks each pack against its content hash and rejects a schema mismatch.
-- Your own Postgres: set `DATABASE_URL` on `load` and `web`. It needs pgvector
+- Your own Postgres: set `DATABASE_URL` on `load` and `web`, then remove the
+  `db` service and `load`'s `depends_on`. Your Postgres needs pgvector
   0.7 or newer and a user who can create schemas and install the extension.
 - Image version: each build is also tagged
   `main-<short-sha>-<commit-unix-timestamp>`.
   `docker run --rm <image> dataset:load --schema-version` prints the schema
   version an image reads.
+- Your own build: run
+  `docker build --platform linux/amd64 --build-arg JARGON_COMMIT="$(git rev-parse HEAD)" -t jargon .`
+  in a checkout, then set `image: jargon` on `load` and `web`.
 - Health checks: `/livez` for liveness and `/readyz` or `/healthz` for
   readiness. `/healthz` reports `commit` and `schemaVersion` as JSON. It
   returns `200` after the dictionary warms up and `503` when it cannot serve a

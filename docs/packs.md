@@ -51,3 +51,6 @@ release in place.
 
 The workflow stages reproducible archives with `scripts/stage-pack-release.ts`,
 which requires GNU tar.
+
+After a change to the schema version merges, run this workflow on the same
+commit. An image loads only packs built for its schema version.

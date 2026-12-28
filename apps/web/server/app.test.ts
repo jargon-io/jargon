@@ -63,7 +63,7 @@ const dictionary: PageDictionary = {
     ...source, kind: "model", licenseUrl: "", rows: [{ table: "sentence_token", rows: 42 }],
     producer: { modelName: "Example model", method: "Example method", methodVersion: "1", given: "Text" },
   }] }),
-  modelList: async () => ({ models: [{ ...source, kind: "model" }] }),
+  modelList: async () => ({ models: [{ ...source, kind: "model", rows: [] }] }),
   word: async (sourceId, ref) => sourceId === entry.sourceId && ref === entry.ref ? entry : undefined,
   home: async () => ({ words: [], characters: [], sources: [] }),
   search: async (query) => ({
@@ -160,7 +160,7 @@ describe("HTTP pages", () => {
     const html = await response.text();
     const credit = (ref: string) => `href="https://tatoeba.org/en/sentences/show/${ref}"`;
     for (const ref of ["101", "202", "303"]) {
-      expect(html).toContain(`${credit(ref)}`);
+      expect(html).toContain(credit(ref));
       expect(html).toContain(`>Tatoeba #${ref}</a>`);
     }
     expect(html).toMatch(/Tatoeba #202<\/a> by Translator, <a[^>]*>CC BY 2\.0 FR<\/a>/);

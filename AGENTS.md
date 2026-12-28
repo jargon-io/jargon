@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Jargon is a dictionary and reader for language learners, built from open data.
+Jargon is an open language graph that models your fluency as you learn.
 The first learning path is from English to Japanese.
 
 ## Layout

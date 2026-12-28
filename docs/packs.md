@@ -84,10 +84,7 @@ sexually explicit sentences and translations kept out of the base pack.
 The default Compose setup leaves it out. To opt in, add `tatoeba-explicit`
 to `JARGON_PACKS` and [reload the dataset](self-hosting.md#update).
 
-`speech` and `embeddings` work with either setup. To include any recordings
-and vectors available for the optional sentences, also add `speech-explicit`
-or `embeddings-explicit`. Both require `tatoeba-explicit`.
-`embeddings-explicit` also requires `embeddings`.
+The 3 recordings and 13 vectors for marked sentences are omitted from released packs.
 
 ## Sentence recordings
 
@@ -123,7 +120,7 @@ JARGON_PACKS=ja,kanjivg,kradfile,tatoeba,embeddings pnpm --filter @jargon/db dat
 ```
 
 The pack is a 241 MiB download. It indexes 254,738 word senses and 247,485
-visible Japanese sentences. The explicit supplement adds 13 sentence vectors.
+visible Japanese sentences.
 
 The benchmark loaded each configuration once into a fresh PostgreSQL 17.12
 database on a VM with 4 vCPUs (AMD Ryzen 7 4800U) and 8 GiB RAM. Timing starts

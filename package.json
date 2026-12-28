@@ -19,7 +19,6 @@
     "pack:speech": "node corpora/speech/src/cli.ts",
     "speech:record": "node corpora/speech/src/record-cli.ts",
     "speech:upload": "node corpora/speech/src/upload-cli.ts",
-    "screen:tatoeba": "node corpora/tatoeba/src/screen.ts",
     "snapshot:tatoeba": "node corpora/tatoeba/src/snapshot.ts",
     "pack:embeddings": "node packages/build/src/embeddings/cli.ts",
     "embed:missing": "node packages/build/src/embeddings/fill.ts"

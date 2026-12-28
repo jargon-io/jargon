@@ -1,15 +1,45 @@
+import { Readable } from "node:stream";
+import { createGunzip } from "node:zlib";
 import { buildPack, CopyRows, fetchPinned, insertSource, type Db, type PackManifest } from "@jargon/build";
 import review from "../moderation/review.json" with { type: "json" };
+import { lfLines } from "./lines.ts";
 import { cc0, license, pin, release } from "./pin.ts";
-import { isReviewCandidate } from "./screening.ts";
-import { allowed, snapshotRows, type SnapshotSentence } from "./snapshot-rows.ts";
 
 const sourceId = "tatoeba";
-export const explicitPackId = "tatoeba-explicit";
 const classification = "tatoeba-explicit-review";
 const explicitTag = "sexually-explicit";
 const sentenceColumns = ["id", "source_id", "source_ref", "language", "text", "author", "license"] as const;
 const translationColumns = ["source_id", "sentence_id", "translation_id"] as const;
+
+interface SnapshotSentence {
+  id: number;
+  text: string;
+  author?: string | null;
+  license?: string | null;
+}
+
+interface SnapshotRow extends SnapshotSentence {
+  translations: SnapshotSentence[];
+}
+
+function allowed(sentence: SnapshotSentence): boolean {
+  return sentence.license === cc0 || sentence.license === license;
+}
+
+async function* snapshotRows(snapshot: Buffer): AsyncGenerator<SnapshotRow> {
+  let lineNumber = 0;
+  for await (const line of lfLines(Readable.from([snapshot]).compose(createGunzip()))) {
+    if (lineNumber++ === 0) {
+      const meta = JSON.parse(line) as { kind?: string; exported?: string };
+      if (meta.kind !== "meta" || meta.exported !== release) {
+        throw new Error(`Expected Tatoeba snapshot for ${release}`);
+      }
+    } else {
+      yield JSON.parse(line) as SnapshotRow;
+    }
+  }
+  if (lineNumber < 2) throw new Error("Tatoeba snapshot has no sentence records");
+}
 
 interface Partition {
   marked: ReadonlySet<number>;
@@ -21,28 +51,14 @@ function contributor(sentence: SnapshotSentence): string | null {
   return author && author !== "\\N" ? author : null;
 }
 
-export async function partitionTatoeba(
-  snapshot: Buffer, marked: ReadonlySet<number>, reviewed?: ReadonlySet<number>,
-): Promise<Partition> {
+export async function partitionTatoeba(snapshot: Buffer, marked: ReadonlySet<number>): Promise<Partition> {
   const defaultEnglish = new Set<number>();
-  const missing = new Set(reviewed ?? marked);
-  const check = (sentence: SnapshotSentence) => {
-    const { id, text } = sentence;
-    if (reviewed && !reviewed.has(id) && isReviewCandidate(text)) {
-      throw new Error(`Tatoeba sentence ${id} needs an explicit-content verdict`);
-    }
-    missing.delete(id);
-  };
-  for await (const sentence of snapshotRows(snapshot, release)) {
-    if (!allowed(sentence)) continue;
-    check(sentence);
+  for await (const sentence of snapshotRows(snapshot)) {
+    if (!allowed(sentence) || marked.has(sentence.id)) continue;
     for (const translation of sentence.translations) {
-      if (!allowed(translation)) continue;
-      check(translation);
-      if (!marked.has(sentence.id) && !marked.has(translation.id)) defaultEnglish.add(translation.id);
+      if (allowed(translation) && !marked.has(translation.id)) defaultEnglish.add(translation.id);
     }
   }
-  if (missing.size) throw new Error(`Reviewed Tatoeba IDs absent from licensed snapshot: ${[...missing].join(", ")}`);
   return { marked, defaultEnglish };
 }
 
@@ -50,7 +66,7 @@ export async function ingestTatoeba(
   db: Db, snapshot: Buffer, { marked, defaultEnglish }: Partition, explicit = false,
 ): Promise<void> {
   if (explicit) {
-    const url = "https://github.com/jargon-io/jargon/tree/main/corpora/tatoeba/moderation";
+    const url = "https://github.com/jargon-io/jargon/blob/main/corpora/tatoeba/moderation/review.json";
     await insertSource(db, [
       classification, "Tatoeba explicit sentence review", "Jargon", release, url, url,
       pin.sha256, cc0, "https://creativecommons.org/publicdomain/zero/1.0/",
@@ -61,10 +77,10 @@ export async function ingestTatoeba(
       modelName: review.model,
       provider: review.provider,
       task: "explicit-sentence-classification",
-      method: "Bilingual word-list screening and contextual classification",
+      method: "Contextual classification",
       methodVersion: "1",
       ranAt: review.date,
-      given: "Japanese sentences and English translations selected by the candidate screen.",
+      given: "Japanese sentences and English translations.",
     });
     await db`INSERT INTO tag (source_id, code, description)
       VALUES (${classification}, ${explicitTag}, 'Sexually explicit sentence')`;
@@ -87,7 +103,7 @@ export async function ingestTatoeba(
   };
 
   let visited = 0;
-  for await (const sentence of snapshotRows(snapshot, release)) {
+  for await (const sentence of snapshotRows(snapshot)) {
     if (!allowed(sentence)) continue;
     const japaneseIsExplicit = marked.has(sentence.id);
     if (japaneseIsExplicit === explicit) add(sentence, "ja");
@@ -113,21 +129,17 @@ export async function ingestTatoeba(
 export async function buildTatoebaPack(
   url: string, output: string, options: { directory?: string; mirror?: string; explicitOutput?: string } = {},
 ): Promise<PackManifest> {
-  const { explicit, reviewed, model, provider, date, snapshotSha256 } = review;
-  const reviewedIds = new Set(reviewed);
-  const invalidIds = (ids: number[]) => ids.some((id, index) => !Number.isSafeInteger(id) || id <= (ids[index - 1] ?? 0));
-  if (snapshotSha256 !== pin.sha256 || !model || !provider || !Number.isFinite(Date.parse(date)) ||
-      invalidIds(reviewed) || invalidIds(explicit) || explicit.some((id) => !reviewedIds.has(id))) {
-    throw new Error("A valid sentence review for the pinned Tatoeba snapshot is required");
+  if (review.snapshotSha256 !== pin.sha256) {
+    throw new Error("A sentence review for the pinned Tatoeba snapshot is required");
   }
   const snapshot = await fetchPinned(options.mirror ? { ...pin, url: undefined } : pin, options);
-  const partition = await partitionTatoeba(snapshot, new Set(explicit), reviewedIds);
+  const partition = await partitionTatoeba(snapshot, new Set(review.explicit));
   const base = await buildPack(url, output, { id: sourceId, version: release, license, dependencies: [] }, (db) =>
     ingestTatoeba(db, snapshot, partition),
   );
   if (options.explicitOutput) {
     await buildPack(url, options.explicitOutput, {
-      id: explicitPackId, version: release, license, dependencies: [{ id: base.id, contentHash: base.contentHash }],
+      id: "tatoeba-explicit", version: release, license, dependencies: [{ id: base.id, contentHash: base.contentHash }],
     }, (db) => ingestTatoeba(db, snapshot, partition, true));
   }
   return base;

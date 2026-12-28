@@ -105,17 +105,3 @@ test.skipIf(!url)("moves marked sentences and exclusive translations together", 
     await rm(directory, { recursive: true, force: true });
   }
 }, 30_000);
-
-test("requires a verdict for a word-list match", async () => {
-  const snapshot = gzipSync([
-    JSON.stringify({ kind: "meta", exported: release }),
-    JSON.stringify({
-      id: 1, text: "書類を記入してください。", license,
-      translations: [{ id: 2, text: "The form asks for your sex.", license }],
-    }),
-  ].join("\n"));
-  await expect(partitionTatoeba(snapshot, new Set(), new Set())).rejects.toThrow("sentence 2 needs an explicit-content verdict");
-  await expect(partitionTatoeba(snapshot, new Set(), new Set([2]))).resolves.toEqual({
-    marked: new Set(), defaultEnglish: new Set([2]),
-  });
-});

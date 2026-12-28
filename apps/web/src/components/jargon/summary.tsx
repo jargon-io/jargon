@@ -1,4 +1,5 @@
 import type { FrequencyRank } from "@jargon/db";
+import { Fragment } from "react";
 import { characterPath } from "../../links.ts";
 
 export function CharacterGrid({ characters, language }: {
@@ -6,12 +7,21 @@ export function CharacterGrid({ characters, language }: {
   language: string;
 }) {
   return (
-    <ul className="grid grid-cols-[repeat(auto-fill,minmax(4rem,1fr))] gap-2">
+    <ul className="flex flex-wrap gap-2">
       {characters.map((item) => (
-        <li key={item.text}>
+        <li key={item.text} className="min-w-min basis-18">
           <a href={characterPath(item.text)} className="flex h-full flex-col rounded-md border px-2 py-2 text-center hover:bg-accent">
             <span className="text-2xl" lang={item.language ?? language}>{item.text}</span>
-            {item.meaning && <span className="text-xs break-words text-muted-foreground">{item.meaning}</span>}
+            {item.meaning && (
+              <span className="text-xs text-muted-foreground">
+                {item.meaning.trim().split(/\s+/u).map((word, index) => (
+                  <Fragment key={index}>
+                    {index > 0 ? " " : null}
+                    <span className="inline-block whitespace-nowrap">{word}</span>
+                  </Fragment>
+                ))}
+              </span>
+            )}
           </a>
         </li>
       ))}

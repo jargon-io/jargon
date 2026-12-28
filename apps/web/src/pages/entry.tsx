@@ -77,6 +77,7 @@ export function EntryPage({ entry, url }: { entry: Entry; url: URL }) {
               <SenseList senses={senses} label="Senses" fill="rows" lang={lang} levels />
               {/* The link keeps the list's filter and page, which the page's URL holds beside it. */}
               <BoundLink
+                list="senses"
                 shown={senses.length}
                 total={entry.senseTotal}
                 href={(all) => paramHref(entry.list ? wallHref(path, entry.list.filter, entry.list.page.page) : path, "senses", all ? "all" : undefined)}

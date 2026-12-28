@@ -173,12 +173,14 @@ export function Block({
  * with the list whole or cut, its other parameters kept, and `first` how many rows the cut list shows.
  */
 export function BoundLink({
+  list,
   shown,
   total,
   first = listFirst,
   href,
   className,
 }: {
+  list: "senses" | "translations";
   shown: number;
   total: number | undefined;
   first?: number | string;
@@ -187,14 +189,14 @@ export function BoundLink({
 }) {
   if (isCut(shown, total)) {
     return (
-      <Link data-bound-link="" href={href(true)} className={cn("w-fit text-xs", className)}>
+      <Link data-bound-link={list} href={href(true)} className={cn("w-fit text-xs", className)}>
         All {total!.toLocaleString("en")}
       </Link>
     );
   }
   if (isWhole(shown, total)) {
     return (
-      <Link data-bound-link="" href={href(false)} className={cn("w-fit text-xs", className)}>
+      <Link data-bound-link={list} href={href(false)} className={cn("w-fit text-xs", className)}>
         First {first}
       </Link>
     );

@@ -87,7 +87,7 @@ export function OtherTranslations({
           <TranslationRow key={`${t.sourceId}/${t.ref}`} translation={t} />
         ))}
       </NodeStack>
-      {href && <BoundLink shown={others.length} total={count} first={listFirst - 1} href={href} className="mt-2 block" />}
+      {href && <BoundLink list="translations" shown={others.length} total={count} first={listFirst - 1} href={href} className="mt-2 block" />}
     </details>
   );
 }

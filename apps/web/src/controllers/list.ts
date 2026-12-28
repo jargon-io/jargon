@@ -11,14 +11,13 @@ export default class extends Controller<HTMLElement> {
   private levelLink?: HTMLAnchorElement;
 
   remember(event: MouseEvent) {
-    this.clear();
     const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[data-turbo-frame]") : null;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !link) return;
     this.levelLink = link.closest(levelMenu) ? link : undefined;
   }
 
-  clear() {
-    this.levelLink = undefined;
+  clear(event?: Event) {
+    if (!event || event.target === this.element) this.levelLink = undefined;
   }
 
   restore(event: CustomEvent<{ newFrame: HTMLElement; render: () => void }>) {
@@ -29,18 +28,18 @@ export default class extends Controller<HTMLElement> {
     const nextFooter = next.querySelector('footer[aria-label="Sources"]');
     if (this.hasResultsTarget && nextResults && footer && nextFooter) {
       const results = this.resultsTarget;
-      const bounds = [...this.element.querySelectorAll<HTMLAnchorElement>("a[data-bound-link]")]
-        .filter((link) => !results.contains(link));
-      const nextBounds = [...next.querySelectorAll<HTMLAnchorElement>("a[data-bound-link]")]
-        .filter((link) => !nextResults.contains(link));
-      event.detail.render = () => {
-        results.replaceWith(nextResults);
-        footer.replaceWith(nextFooter);
-        // A short-list disclosure keeps the filters and page that were just applied.
-        if (bounds.length === nextBounds.length) {
-          bounds.forEach((link, i) => link.setAttribute("href", nextBounds[i]!.getAttribute("href")!));
-        }
-      };
+      const boundLinks = (frame: HTMLElement, list: HTMLElement) =>
+        [...frame.querySelectorAll<HTMLAnchorElement>("a[data-bound-link]")].filter((link) => !list.contains(link));
+      const links = boundLinks(this.element, results);
+      const incoming = new Map(boundLinks(next, nextResults).map((link) => [link.dataset.boundLink, link]));
+      if (links.length === incoming.size && links.every((link) => incoming.has(link.dataset.boundLink))) {
+        event.detail.render = () => {
+          results.replaceWith(nextResults);
+          footer.replaceWith(nextFooter);
+          // A short-list disclosure keeps the filters and page that were just applied.
+          for (const link of links) link.replaceWith(incoming.get(link.dataset.boundLink)!);
+        };
+      }
     }
     const phone = this.element.querySelector<HTMLDetailsElement>(phoneFilters);
     const nextPhone = next.querySelector<HTMLDetailsElement>(phoneFilters);

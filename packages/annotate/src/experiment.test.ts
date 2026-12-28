@@ -13,6 +13,8 @@ it("validates Unicode spans and rejects links and readings missing from the refe
   expect(() => validate(fields, "𐐀a", reference)).toThrow("cover the entire text");
   expect(() => validate({ ...fields, units: [{ ...linked, reading: "b" }] }, "a", reference)).toThrow("Reading");
   expect(() => validate({ ...fields, grammar: [{ point: "missing", spans: [[0, 1]] }] }, "a", reference)).toThrow("grammar point");
+  expect(validate({ units: [{ span: [0, 1], entry: null, reason: "punctuation" }], grammar: [] }, "."))
+    .toEqual({ units: [{ span: [0, 1], reason: "punctuation" }], grammar: [] });
 });
 
 it("reserves before sending, journals a rejected reply, and skips a completed record on resume", async () => {
@@ -20,11 +22,14 @@ it("reserves before sending, journals a rejected reply, and skips a completed re
   const run: Run = { model: "model/one", provider: "one", rates: { prompt: 0.000001, completion: 0.000001, request: 0 },
     items: [{ text: "a", hints: 1 }], system: "Annotate.", promptVersion: "1", lexiconVersion: "1", inputVersion: "1",
     reference, prompt: () => "a", batchSize: 1, attempts: 2 };
-  const reply = (value: unknown) => new Response(JSON.stringify({ id: "id", usage: { cost: 0.0001, prompt_tokens: 3, completion_tokens: 5 },
+  const reply = (value: unknown, cost?: number) => new Response(JSON.stringify({ id: "id", usage: { cost, prompt_tokens: 3, completion_tokens: 5 },
     choices: [{ finish_reason: "stop", message: { content: JSON.stringify(value) } }] }));
   const send = vi.fn<typeof fetch>();
-  send.mockImplementationOnce(async () => reply({ annotations: [] }));
+  send.mockImplementationOnce(async () => reply({ annotations: [] }, 0.0001));
   send.mockImplementationOnce(async () => reply({ annotations: [{ number: 1, ...fields }] }));
+  send.mockImplementationOnce(async () => new Response(JSON.stringify({ data: {
+    total_cost: 0.0001, native_tokens_prompt: 3, native_tokens_completion: 5,
+  } })));
   const options = { journal: join(tmp, "work.jsonl"), output: join(tmp, "records.jsonl"), apiKey: "test-key" };
   try {
     const { firstPassCeilingUsd } = estimate(run);
@@ -35,7 +40,8 @@ it("reserves before sending, journals a rejected reply, and skips a completed re
     expect(await annotate(run, paid, send)).toMatchObject({ records: 1, spentUsd: 0.0002 });
     expect(auditRun(run, options.journal).calls.map(({ rejected }) => rejected)).toEqual([1, 0]);
     expect(await annotate(run, paid, send)).toMatchObject({ records: 1, spentUsd: 0.0002 });
-    expect(send).toHaveBeenCalledTimes(2);
+    expect(new URL(String(send.mock.calls[2]?.[0])).pathname).toBe("/api/v1/generation");
+    expect(send).toHaveBeenCalledTimes(3);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -49,8 +55,27 @@ it("scores missing and incorrect predictions and reports when two cheap passes a
   const outcome = scoreExperiment({ sampleKeys: [first, second], goldKeys: [first, second], reviewers: [gold, gold, gold],
     baseline: gold, annotator: error, cheap: [error, error] });
   expect(outcome.accuracy.annotator.grammar).toEqual({ correct: 0, total: 2 });
-  expect(outcome.coverage.annotator).toBe(1);
+  expect(outcome.goldCoverage.annotator).toBe(1);
   expect(outcome.pass).toBeNull();
   expect(outcome.cheapAgreement).toMatchObject({ requested: 2, present: 1, agreedRecords: 1, correctRecordsOnGold: 0 });
   expect(outcome.cheapAgreement.agreedRecordAccuracy.grammar).toEqual({ correct: 0, total: 1 });
+});
+
+it("records an overrun and prevents new calls without losing the recorded charge", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "annotate-"));
+  const run: Run = { model: "model/one", provider: "one", rates: { prompt: 0.000001, completion: 0.000001, request: 0 },
+    items: [{ text: "a", hints: 1 }], system: "Annotate.", promptVersion: "1", lexiconVersion: "1", inputVersion: "1",
+    reference, prompt: () => "a", batchSize: 1, attempts: 2 };
+  const spend = estimate(run).firstPassCeilingUsd * 2;
+  const send = vi.fn<typeof fetch>().mockImplementation(async () => new Response(JSON.stringify({ id: "id",
+    usage: { cost: spend, prompt_tokens: 3, completion_tokens: 5 }, choices: [] })));
+  const options = { journal: join(tmp, "work.jsonl"), output: join(tmp, "records.jsonl"), apiKey: "test-key", budget: spend * 2 };
+  try {
+    await expect(annotate(run, options, send)).rejects.toThrow("exceeded the reserved cost");
+    expect(auditRun(run, options.journal)).toMatchObject({ spentUsd: spend, overruns: 1, unsettledCalls: 0 });
+    await expect(annotate(run, options, send)).rejects.toThrow("journal records a provider overrun");
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

@@ -11,9 +11,9 @@ function grammarKey({ point, spans }: Grammar): string {
 function matches(annotation: Fields): Record<Field, string[]> {
   return {
     segmentation: annotation.units.map(({ span }) => JSON.stringify(span)),
-    entry: annotation.units.map((unit) => JSON.stringify([unit.span, "entry" in unit ? unit.entry : null])),
+    entry: annotation.units.flatMap((unit) => "entry" in unit ? [JSON.stringify([unit.span, unit.entry])] : []),
     sense: annotation.units.flatMap((unit) => "entry" in unit ? [JSON.stringify([unit.span, unit.entry, unit.sense ?? null])] : []),
-    reading: annotation.units.flatMap((unit) => "entry" in unit ? [JSON.stringify([unit.span, unit.reading ?? null])] : []),
+    reading: annotation.units.flatMap((unit) => "entry" in unit && unit.reading ? [JSON.stringify([unit.span, unit.entry, unit.reading])] : []),
     grammar: annotation.grammar.map(grammarKey),
   };
 }
@@ -125,21 +125,21 @@ export function scoreExperiment(input: {
   }
 
   const accuracy = { annotator: emptyComparison(), baseline: emptyComparison() };
-  const coverage = { annotator: 0, baseline: 0 };
+  const goldCoverage = { annotator: 0, baseline: 0 };
   for (const [key, fields] of gold) {
     for (const source of ["annotator", "baseline"] as const) {
       const record = input[source].get(key);
-      if (record) coverage[source]++;
+      if (record) goldCoverage[source]++;
       compareFields(accuracy[source], record ?? missing, fields);
     }
   }
   const comparable = fieldNames.every((field) => accuracy.annotator[field].total > 0 && accuracy.baseline[field].total > 0);
-  const hasCoverage = coverage.annotator === gold.size && coverage.baseline === gold.size;
+  const hasCoverage = goldCoverage.annotator === gold.size && goldCoverage.baseline === gold.size;
   return {
     gold,
     disputes,
     accuracy,
-    coverage,
+    goldCoverage,
     pass: comparable && hasCoverage ? fieldNames.every((field) => {
       const a = accuracy.annotator[field];
       const b = accuracy.baseline[field];

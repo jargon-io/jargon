@@ -12,6 +12,8 @@ type Finish = {
   cost: number;
   inputTokens: number;
   outputTokens: number;
+  finishReason?: string;
+  exceededBounds?: boolean;
   records: Result[];
   rejected: { key: string; error: string }[];
 };
@@ -31,18 +33,23 @@ export function auditJournal(path: string, fingerprint: string) {
   const records = new Map<string, Result>();
   const calls = [];
   let spent = 0;
+  let overruns = 0;
   for (const event of events) {
     if (event.kind === "reserve") pending.set(event.id, event.maximum);
     if (event.kind === "finish") {
+      const maximum = pending.get(event.id);
       pending.delete(event.id);
       spent += event.cost;
+      const overrun = event.exceededBounds || (maximum !== undefined && event.cost > maximum);
+      if (overrun) overruns++;
       for (const record of event.records) records.set(record.key, record);
       calls.push({ costUsd: event.cost / nanosPerDollar, inputTokens: event.inputTokens, outputTokens: event.outputTokens,
-        accepted: event.records.length, rejected: event.rejected.length });
+        finishReason: event.finishReason, accepted: event.records.length, rejected: event.rejected.length, overrun: Boolean(overrun) });
     }
   }
   const reserved = Array.from(pending.values()).reduce((total, charge) => total + charge, 0);
-  return { calls, records, spentUsd: spent / nanosPerDollar, unsettledCalls: pending.size, reservedUsd: reserved / nanosPerDollar };
+  return { started: Boolean(first), calls, records, spentUsd: spent / nanosPerDollar, overruns,
+    unsettledCalls: pending.size, reservedUsd: reserved / nanosPerDollar };
 }
 
 export class Journal {
@@ -53,6 +60,7 @@ export class Journal {
   readonly attempts = new Map<string, number>();
   spent = 0;
   reserved = 0;
+  private overrun = false;
   private cap: number;
 
   constructor(path: string, header: Start) {
@@ -79,6 +87,7 @@ export class Journal {
       }
       this.cap = existing.cap;
       for (const event of events) this.apply(event);
+      if (this.overrun) throw new Error("This journal records a provider overrun. Inspect --status before any further calls");
       if (header.cap < this.spent + this.reserved) {
         throw new Error("Budget is below the recorded charges and reservations");
       }
@@ -112,7 +121,7 @@ export class Journal {
       this.reserved -= reservation.maximum;
       this.spent += event.cost;
       for (const result of event.records) this.records.set(result.key, result);
-      if (event.cost > reservation.maximum) throw new Error("Provider exceeded the reserved cost");
+      this.overrun ||= event.cost > reservation.maximum || event.exceededBounds === true;
     } else {
       throw new Error("Unexpected journal event");
     }
@@ -128,6 +137,7 @@ export class Journal {
   finish(event: Finish): void {
     this.write(event);
     this.apply(event);
+    if (this.overrun) throw new Error("Provider exceeded the reserved cost or token bounds");
   }
 
   close(): void {

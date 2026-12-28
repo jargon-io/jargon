@@ -1,8 +1,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { annotate, auditRun, estimate, hash, scoreExperiment, writeRecords, type Fields, type Run } from "@jargon/annotate";
-import { prepare, type Input, type Sample } from "./annotation.ts";
+import { annotate, auditRun, estimate, hash, scoreExperiment, validate, verifyRoute, writeRecords,
+  type Fields, type Run } from "@jargon/annotate";
+import { prepare, type Input, type Lexeme, type Point, type Sample } from "./annotation.ts";
 
 const runNames = ["gold-1", "gold-2", "gold-3", "annotator", "cheap-1", "cheap-2"] as const;
 type RunName = typeof runNames[number];
@@ -21,13 +22,15 @@ function json(value: unknown): string {
 
 function loadBaseline(path: string, texts: Map<string, string>) {
   const baseline = new Map<string, Fields>();
-  for (const line of readFileSync(path, "utf8").split("\n")) {
+  for (const [index, line] of readFileSync(path, "utf8").split("\n").entries()) {
     if (!line.trim()) continue;
-    const { key, text, units, grammar } = JSON.parse(line) as Fields & { key: string; text: string };
-    if (texts.get(key) !== text || !texts.has(key) || baseline.has(key) || !Array.isArray(units) || !Array.isArray(grammar)) {
-      throw new Error("Invalid or duplicate baseline row");
+    try {
+      const { key, text, units, grammar } = JSON.parse(line) as Fields & { key: string; text: string };
+      if (!texts.has(key) || texts.get(key) !== text || baseline.has(key)) throw new Error("Invalid or duplicate sentence key");
+      baseline.set(key, validate({ units, grammar }, text));
+    } catch (error) {
+      throw new Error(`Baseline line ${index + 1}: ${error instanceof Error ? error.message : "Invalid record"}`);
     }
-    baseline.set(key, { units, grammar });
   }
   return baseline;
 }
@@ -76,9 +79,9 @@ async function main() {
   if (!out) throw new Error("Pass --out for journals and records");
   const audit = (name: RunName) => auditRun(runs.get(name)!, join(out, `${name}.journal.jsonl`));
   const describe = (name: RunName, includeReservations = true) => {
-    const { records, calls, spentUsd, unsettledCalls, reservedUsd } = audit(name);
+    const { records, calls, spentUsd, unsettledCalls, reservedUsd, started, overruns } = audit(name);
     return { run: name, model: plan[name].model, requested: runs.get(name)!.items.length, records: records.size,
-      calls: calls.length, spentUsd, unsettledCalls, ...(includeReservations ? { reservedUsd } : {}) };
+      started, calls: calls.length, spentUsd, unsettledCalls, overruns, ...(includeReservations ? { reservedUsd } : {}) };
   };
 
   if (values.status) {
@@ -94,17 +97,25 @@ async function main() {
     });
     const evidence = runNames.map((name) => {
       const status = describe(name, false);
-      return { ...status, projection247498Usd: status.records === status.requested && status.unsettledCalls === 0
+      return { ...status, projection247498Usd: status.records === status.requested && status.unsettledCalls === 0 && status.overruns === 0
         ? status.spentUsd * 247_498 / status.requested : null };
     });
-    const report = { dataset: input.dataset, inputHash: inputVersion, counts: input.counts, gold: gold.size,
+    const report = { dataset: input.dataset, inputHash: inputVersion, counts: input.counts, sources: input.sources,
+      goldScope: "unanimous subset", goldCandidates: goldSamples.length, gold: gold.size,
       disputes: disputes.length, ...scores, runs: evidence, spentUsd: evidence.reduce((sum, run) => sum + run.spentUsd, 0) };
-    writeRecords(join(out, "gold.jsonl"), Array.from(gold.keys(), (key) => ({ key, text: texts.get(key),
-      answers: reviewers.map((reviewer) => reviewer.get(key)) })));
-    writeRecords(join(out, "calls.jsonl"), runNames.flatMap((name) => audit(name).calls.map((call) => ({
-      run: name, model: plan[name].model, ...call,
-    }))));
-    writeReview(join(out, "gold-review.md"), disputes, [...gold.keys()].sort().slice(0, 50), reviewers, samples);
+    writeRecords(join(out, "attribution.jsonl"), input.samples.map(({ text, corpus, sourceRef, license, author, translations }) =>
+      ({ key: hash(text), corpus, sourceRef, license, author, translations })));
+    writeRecords(join(out, "gold.jsonl"), Array.from(gold.keys(), (key) => ({
+      key, text: texts.get(key), answers: reviewers.map((reviewer) => reviewer.get(key)),
+    })));
+    writeRecords(join(out, "calls.jsonl"), runNames.flatMap((name) => {
+      const { calls, unsettledCalls } = audit(name);
+      const run = { run: name, model: plan[name].model };
+      return [...calls.map((call) => ({ ...run, settled: true, ...call })),
+        ...Array.from({ length: unsettledCalls }, () => ({ ...run, settled: false }))];
+    }));
+    writeReview(join(out, "gold-review.md"), disputes, [...gold.keys()].sort().slice(0, 50), reviewers, samples,
+      new Map(input.lexicon.map((word) => [word.entry, word])), new Map(input.grammar.map((point) => [point.slug, point])));
     writeFileSync(join(out, "report.json"), json(report) + "\n");
     console.log(json(report));
     return;
@@ -114,10 +125,13 @@ async function main() {
   const stop = new AbortController();
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => stop.abort(new Error(`Received ${signal}`)));
   try {
-    const result = await annotate(runs.get(chosen)!, {
-      budget: Number(values.budget), journal: join(out, `${chosen}.journal.jsonl`), output: join(out, `${chosen}.jsonl`),
-      apiKey: process.env.OPENROUTER_API_KEY ?? "", signal: stop.signal,
-    });
+    const budget = Number(values.budget);
+    const apiKey = process.env.OPENROUTER_API_KEY;
+    if (!apiKey || !Number.isFinite(budget) || budget <= 0) throw new Error("Paid runs require an API key and a positive budget");
+    const run = runs.get(chosen)!;
+    await verifyRoute(run, stop.signal);
+    const result = await annotate(run, { budget, journal: join(out, `${chosen}.journal.jsonl`),
+      output: join(out, `${chosen}.jsonl`), apiKey, signal: stop.signal });
     console.log(json(result));
     if (result.records < result.requested) process.exitCode = 2;
   } finally {
@@ -129,23 +143,34 @@ function isRunName(name: string): name is RunName {
   return runNames.some((run) => run === name);
 }
 
-function writeReview(path: string, disputes: string[], checks: string[], reviewers: readonly Map<string, Fields>[], samples: Map<string, Sample>) {
+function writeReview(
+  path: string, disputes: string[], checks: string[], reviewers: readonly Map<string, Fields>[],
+  samples: Map<string, Sample>, lexicon: Map<string, Lexeme>, grammar: Map<string, Point>,
+) {
   const lines = ["# Gold review", "", "Offsets count Unicode code points from zero. End offsets are exclusive."];
   for (const [title, keys] of [["Disagreements and missing answers", disputes], ["Sample of agreed answers", checks]] as const) {
     lines.push("", `## ${title}`);
     for (const key of keys) {
       const sample = samples.get(key)!;
       lines.push("", `### ${key.slice(0, 12)}`, "", "```text", sample.text,
-        ...sample.translations.map(({ text }) => text), "```");
+        `Source ${sample.corpus}/${sample.sourceRef}, ${sample.license}${sample.author ? `, ${sample.author}` : ""}`,
+        ...sample.translations.map(({ text, source, ref, author, license }) =>
+          `${text} (${source}/${ref}, ${license}${author ? `, ${author}` : ""})`), "```");
       const answers = reviewers.map((model) => model.get(key));
       const summaries = new Map<string, number[]>();
       for (const [i, answer] of answers.entries()) {
         const chars = [...sample.text];
-        const at = ([start, end]: [number, number]) => chars.slice(start, end).join("");
+        const at = ([start, end]: [number, number]) => `[${start},${end}] ${JSON.stringify(chars.slice(start, end).join(""))}`;
         const fields = answer ? [
-          "Words  " + answer.units.map((unit) => `${JSON.stringify(at(unit.span))} ${"entry" in unit
-            ? [unit.entry, unit.sense && `sense ${unit.sense}`, unit.reading].filter(Boolean).join(" ") : unit.reason}`).join(" · "),
-          "Grammar  " + (answer.grammar.map(({ point, spans }) => `${point} ${spans.map(at).map((text) => JSON.stringify(text)).join(" + ")}`).join(" · ") || "none"),
+          "Words  " + answer.units.map((unit) => {
+            if (!("entry" in unit)) return `${at(unit.span)} ${unit.reason}`;
+            const word = lexicon.get(unit.entry);
+            const sense = unit.sense && word?.senses[unit.sense - 1];
+            return [at(unit.span), word?.forms[0] ?? word?.readings[0], unit.reading,
+              sense ? sense.glosses.join(", ") : undefined, `(${unit.entry}${unit.sense ? ` #${unit.sense}` : ""})`].filter(Boolean).join(" ");
+          }).join(" · "),
+          "Grammar  " + (answer.grammar.map(({ point, spans }) =>
+            `${grammar.get(point)?.pattern ?? point} ${spans.map(at).join(" + ")}`).join(" · ") || "none"),
         ].join("\n") : "Missing answer";
         const same = summaries.get(fields) ?? [];
         same.push(i + 1);

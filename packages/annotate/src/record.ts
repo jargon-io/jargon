@@ -60,7 +60,7 @@ function span(value: unknown, length: number): Span {
   return [value[0], value[1]];
 }
 
-function unit(value: unknown, length: number, ref: Reference): Unit {
+function unit(value: unknown, length: number, ref?: Reference): Unit {
   const row = properties(value);
   const at = span(row.span, length);
   if (row.entry == null) {
@@ -69,17 +69,20 @@ function unit(value: unknown, length: number, ref: Reference): Unit {
     }
     return { span: at, reason: row.reason as Reason };
   }
-  const entry = typeof row.entry === "string" ? ref.entries.get(row.entry) : undefined;
-  if (!entry || row.reason != null) throw new Error("Invalid entry or reason on a linked unit");
-  const result: Unit = { span: at, entry: row.entry as string };
+  if (typeof row.entry !== "string" || !row.entry || row.reason != null) throw new Error("Invalid entry or reason on a linked unit");
+  const entry = ref?.entries.get(row.entry);
+  if (ref && !entry) throw new Error("Entry does not exist");
+  const result: Unit = { span: at, entry: row.entry };
   if (row.sense != null) {
-    if (typeof row.sense !== "number" || !Number.isSafeInteger(row.sense) || row.sense < 1 || row.sense > entry.senses) {
+    if (typeof row.sense !== "number" || !Number.isSafeInteger(row.sense) || row.sense < 1 || (entry && row.sense > entry.senses)) {
       throw new Error("Sense does not exist on the entry");
     }
     result.sense = row.sense;
+  } else if (entry?.senses) {
+    throw new Error("A linked unit needs a sense when the entry has senses");
   }
   if (row.reading != null) {
-    if (typeof row.reading !== "string" || !entry.readings.includes(row.reading)) {
+    if (typeof row.reading !== "string" || !row.reading || (entry && !entry.readings.includes(row.reading))) {
       throw new Error("Reading does not exist on the entry");
     }
     result.reading = row.reading;
@@ -87,7 +90,7 @@ function unit(value: unknown, length: number, ref: Reference): Unit {
   return result;
 }
 
-export function validate(value: unknown, text: string, ref: Reference): Fields {
+export function validate(value: unknown, text: string, ref?: Reference): Fields {
   const row = properties(value);
   if (!Array.isArray(row.units) || !Array.isArray(row.grammar)) throw new Error("Expected units and grammar");
   const length = [...text].length;
@@ -102,7 +105,7 @@ export function validate(value: unknown, text: string, ref: Reference): Fields {
 
   const grammar: Grammar[] = row.grammar.map((value) => {
     const { point, spans } = properties(value);
-    if (typeof point !== "string" || !ref.points.has(point) || !Array.isArray(spans) || !spans.length) {
+    if (typeof point !== "string" || !point || (ref && !ref.points.has(point)) || !Array.isArray(spans) || !spans.length) {
       throw new Error("Invalid grammar point or missing spans");
     }
     const sorted = spans.map((value) => span(value, length)).sort(compareSpans);

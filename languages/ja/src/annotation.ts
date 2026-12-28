@@ -11,6 +11,8 @@ export type Token = {
   position: number;
   surface: string;
   reading: string | null;
+  lemma?: string;
+  lemmaReading?: string;
   pos: string | null;
   inflection: string | null;
 };
@@ -66,7 +68,9 @@ export function candidates(sample: Sample, { spellings, longest }: ReturnType<ty
     }
   }
   for (const token of sample.tokens) {
-    if (token.reading) include(kanaKey(token.reading));
+    for (const form of [token.reading, token.lemma, token.lemmaReading]) {
+      if (form) include(kanaKey(form));
+    }
   }
   return [...result.values()].sort((a, b) => a.entry < b.entry ? -1 : a.entry > b.entry ? 1 : 0);
 }
@@ -115,14 +119,15 @@ export function prepare(input: Input, items: Sample[]) {
         text,
         translations: sample.translations.map(({ text }) => text),
         positions: [...text].map((char, i) => [i, char]),
-        tokens: sample.tokens.map(({ surface, reading, pos, inflection }, i) => [spans[i], surface, reading, pos, inflection]),
+        tokens: sample.tokens.map(({ surface, reading, pos, inflection, lemma, lemmaReading }, i) =>
+          [spans[i], surface, reading, pos, inflection, lemma ?? null, lemmaReading ?? null]),
         entries: words.map(({ entry }) => entry),
       };
     });
     const words = [...glossary.values()].map((word) => [
       word.entry, word.forms, word.readings, word.senses.map((sense) => [sense.pos, sense.glosses]),
     ]);
-    return `Grammar [slug, pattern, summary]\n${grammar}\nGlossary [entry, spellings, readings, [[parts of speech, glosses], ...]]\n${JSON.stringify(words)}\nSentences\n${JSON.stringify(rows)}`;
+    return `Grammar [slug, pattern, summary]\n${grammar}\nGlossary [entry, spellings, readings, [[parts of speech, glosses], ...]]\n${JSON.stringify(words)}\nAnalyzer tokens [span, surface, reading, part of speech, inflection, lemma, lemma reading]\nSentences\n${JSON.stringify(rows)}`;
   };
   return {
     items: items.map(({ text, tokens }) => ({ text, hints: tokens.length })),

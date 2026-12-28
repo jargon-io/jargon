@@ -174,6 +174,16 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     }
   });
 
+  test("rates an expression nothing counted by its hardest word, and keeps a counted one's own rating", async () => {
+    const sql = connect(url, { schema: datasetSchema(dataset) });
+    try {
+      const rows = await sql<{ lexeme_id: number; rating: number }[]>`SELECT lexeme_id, rating FROM lexeme_rating WHERE lexeme_id IN (2, 5) ORDER BY 1`;
+      expect(rows).toEqual([{ lexeme_id: 2, rating: wordRating(4) }, { lexeme_id: 5, rating: wordRating(5) }]);
+    } finally {
+      await sql.end();
+    }
+  });
+
   test("reads character data, the first containing form, and reading facets", async () => {
     const character = await dictionary.character("猫", { kind: "word", reading: "ねこ" });
     expect(character).toMatchObject({
@@ -228,7 +238,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     expect(dictionary.source("missing")).toBeUndefined();
     const { sources } = await dictionary.sourceList();
     expect(sources.find((source) => source.id === "lexicon")?.rows)
-      .toContainEqual({ table: "lexeme", rows: 4 });
+      .toContainEqual({ table: "lexeme", rows: 5 });
     expect(sources.find((source) => source.id === "lexicon")?.sentences).toBeUndefined();
     const languages = sources.find((source) => source.id === "examples")?.sentences;
     expect(languages?.map((item) => item.language).sort()).toEqual(["en", "ja"]);
@@ -298,7 +308,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
 const fixture = `
   INSERT INTO lexeme (id, source_id, source_ref, language, kind) VALUES
     (1, 'lexicon', 'one', 'ja', 'word'), (2, 'lexicon', 'two', 'ja', 'word'), (3, 'lexicon', 'name', 'ja', 'name'),
-    (4, 'lexicon', 'pair', 'ja', 'word');
+    (4, 'lexicon', 'pair', 'ja', 'word'), (5, 'lexicon', 'phrase', 'ja', 'word');
   INSERT INTO written_form (id, source_id, lexeme_id, position, text, script) VALUES
     (1, 'lexicon', 1, 0, '猫', 'Jpan'), (2, 'lexicon', 1, 1, 'ネコ', 'Kana'),
     (3, 'lexicon', 2, 0, '猫達', 'Jpan'), (4, 'lexicon', 3, 0, 'ネコ', 'Kana'),
@@ -357,7 +367,7 @@ const fixture = `
     ('helper', 1, 3, '猫', 'ネコ', 1), ('helper', 1, 5, 'が', 'ガ', NULL),
     ('helper', 1, 7, 'いる', 'イル', NULL), ('helper', 1, 9, '。', NULL, NULL),
     ('helper', 2, 2, '猫', 'ネコ', 1), ('helper', 2, 4, '達', 'タチ', NULL), ('helper', 2, 8, 'で', 'デ', NULL),
-    ('helper', 2, 10, 'す', 'ス', NULL), ('helper', 2, 12, '。', NULL, NULL), ('helper', 3, 0, '猫', 'ネコ', 1),
+    ('helper', 2, 10, 'す', 'ス', NULL), ('helper', 2, 12, '。', NULL, NULL), ('helper', 3, 0, '猫', 'ネコ', 1), ('helper', 3, 1, 'は', 'ハ', NULL),
     ('helper', 8, 0, 'ネコ', 'ネコ', 3), ('helper', 8, 1, '。', NULL, NULL);
   INSERT INTO media (id, source_id, source_ref, kind, url, file_url, mime, width, duration_ms, license, license_url) VALUES
     (1, 'examples', 'sound', 'audio', 'https://example.org/sound', 'https://example.org/cat.ogg', 'audio/ogg', NULL, 300, 'CC0-1.0', ''),
@@ -377,7 +387,7 @@ const fixture = `
   INSERT INTO grammar_point_summary VALUES ('helper', 1, 'en', 'Existence', 'Indicates presence.'),
     ('helper', 2, 'en', 'Copula', 'States what something is.');
   INSERT INTO grammar_point_match VALUES ('match-rule', 2, 2, 8, 2);
-  INSERT INTO sentence_span VALUES ('span-rule', 2, 2, 2, 2);
+  INSERT INTO sentence_span VALUES ('span-rule', 2, 2, 2, 2), ('span-rule', 3, 0, 2, 5);
   INSERT INTO sentence_sense VALUES ('sense-rule', 2, 2, 1, 2), ('sense-rule', 2, 2, 2, 1);
   INSERT INTO grammar_explanation (source_id, grammar_point_id, source_ref, heading, language, text) VALUES
     ('helper', 1, 'explain', 'Presence', 'en', 'Indicates presence in a place.');

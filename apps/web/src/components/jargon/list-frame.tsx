@@ -16,6 +16,6 @@ export function ListFrame({ children }: { children: ReactNode }) {
     className: "block",
     "data-turbo": "false",
     "data-controller": "list",
-    "data-action": "click->list#remember turbo:before-frame-render->list#restore turbo:frame-load->list#focus",
+    "data-action": "click->list#remember turbo:before-frame-render->list#restore turbo:frame-load->list#focus turbo:fetch-request-error->list#clear",
   }, children);
 }

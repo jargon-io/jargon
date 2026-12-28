@@ -187,14 +187,14 @@ export function BoundLink({
 }) {
   if (isCut(shown, total)) {
     return (
-      <Link href={href(true)} className={cn("w-fit text-xs", className)}>
+      <Link data-bound-link="" href={href(true)} className={cn("w-fit text-xs", className)}>
         All {total!.toLocaleString("en")}
       </Link>
     );
   }
   if (isWhole(shown, total)) {
     return (
-      <Link href={href(false)} className={cn("w-fit text-xs", className)}>
+      <Link data-bound-link="" href={href(false)} className={cn("w-fit text-xs", className)}>
         First {first}
       </Link>
     );

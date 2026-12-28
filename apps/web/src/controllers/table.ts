@@ -11,8 +11,10 @@ export default class extends Controller<HTMLDivElement> {
       const label = table.getAttribute("aria-label");
       if (overflows) {
         this.element.tabIndex = 0;
-        this.element.setAttribute("role", "region");
-        if (label) this.element.setAttribute("aria-label", label);
+        if (label) {
+          this.element.setAttribute("role", "region");
+          this.element.setAttribute("aria-label", label);
+        }
       } else {
         this.element.removeAttribute("tabindex");
         this.element.removeAttribute("role");

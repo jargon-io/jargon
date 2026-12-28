@@ -343,14 +343,13 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
     ...labelSources(ctx, [...[...labelsOf.values()].map((l) => l.labels), ...dictionaries.entries.flatMap((e) => e.senses.map((sense) => sense.labels))]),
   ];
   const headword = headwords.get(id)!;
-  const zipf = frequencies.filter((f) => f.scheme === "zipf")
-    .reduce<number | undefined>((max, f) => Math.max(max ?? -Infinity, f.value), undefined);
+  const [zipf] = frequencies.filter((f) => f.scheme === "zipf")
+    .sort((a, b) => b.value - a.value || Number(a.form === undefined) - Number(b.form === undefined));
   const rating = lexeme.rating == null ? undefined : Number(lexeme.rating);
-  const estimated = frequencies.some((f) => f.scheme === "zipf" && f.form === undefined);
   const frequency = stats.wordCount === 0
     ? undefined
     : zipf !== undefined
-      ? { ...stats.word(zipf), ...(estimated ? { derived: { from: "sentences" as const } } : {}) }
+      ? { ...stats.word(zipf.value), ...(zipf.form === undefined ? { derived: { from: "sentences" as const } } : {}) }
       : rating !== undefined
         ? { ...stats.word(zipfOfRating(rating)), derived: rating === wordRating(undefined) ? { from: "none" as const } : { from: "sentences" as const } }
         : undefined;

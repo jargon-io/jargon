@@ -11,9 +11,14 @@ export default class extends Controller<HTMLElement> {
   private levelLink?: HTMLAnchorElement;
 
   remember(event: MouseEvent) {
+    this.clear();
     const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[data-turbo-frame]") : null;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !link) return;
     this.levelLink = link.closest(levelMenu) ? link : undefined;
+  }
+
+  clear() {
+    this.levelLink = undefined;
   }
 
   restore(event: CustomEvent<{ newFrame: HTMLElement; render: () => void }>) {
@@ -24,9 +29,17 @@ export default class extends Controller<HTMLElement> {
     const nextFooter = next.querySelector('footer[aria-label="Sources"]');
     if (this.hasResultsTarget && nextResults && footer && nextFooter) {
       const results = this.resultsTarget;
+      const bounds = [...this.element.querySelectorAll<HTMLAnchorElement>("a[data-bound-link]")]
+        .filter((link) => !results.contains(link));
+      const nextBounds = [...next.querySelectorAll<HTMLAnchorElement>("a[data-bound-link]")]
+        .filter((link) => !nextResults.contains(link));
       event.detail.render = () => {
         results.replaceWith(nextResults);
         footer.replaceWith(nextFooter);
+        // A short-list disclosure keeps the filters and page that were just applied.
+        if (bounds.length === nextBounds.length) {
+          bounds.forEach((link, i) => link.setAttribute("href", nextBounds[i]!.getAttribute("href")!));
+        }
       };
     }
     const phone = this.element.querySelector<HTMLDetailsElement>(phoneFilters);
@@ -44,7 +57,7 @@ export default class extends Controller<HTMLElement> {
     if (event.target !== this.element) return;
     const level = this.levelLink?.dataset.levelOption;
     const layout = this.levelLink?.closest<HTMLElement>("[data-list-filters]")?.dataset.listFilters;
-    this.levelLink = undefined;
+    this.clear();
     const menu = layout && this.element.querySelector<HTMLDetailsElement>(`[data-list-filters="${layout}"] ${levelMenu}[open]`);
     if (menu) {
       const option = level === undefined ? undefined : menu.querySelector<HTMLElement>(`[data-level-option="${level}"]`);

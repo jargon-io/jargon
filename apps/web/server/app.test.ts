@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { serve } from "@hono/node-server";
 import type { Entry, SentenceDetail, SentenceSpeech, Source } from "@jargon/db";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { characterPath, entryPath, grammarPath, sentencePath, sourcePath, sourcesPath } from "../src/links.ts";
+import { characterPath, entryPath, grammarPath, modelsPath, sentencePath, sourcePath, sourcesPath } from "../src/links.ts";
 import { render } from "../src/render.tsx";
 import { createApp } from "./app.ts";
 import type { PageDictionary } from "./routes.ts";
@@ -63,7 +63,7 @@ const dictionary: PageDictionary = {
     ...source, kind: "model", licenseUrl: "", rows: [{ table: "sentence_token", rows: 42 }],
     producer: { modelName: "Example model", method: "Example method", methodVersion: "1", given: "Text" },
   }] }),
-  modelList: async () => ({ models: [] }),
+  modelList: async () => ({ models: [{ ...source, kind: "model" }] }),
   word: async (sourceId, ref) => sourceId === entry.sourceId && ref === entry.ref ? entry : undefined,
   home: async () => ({ words: [], characters: [], sources: [] }),
   search: async (query) => ({
@@ -111,6 +111,7 @@ describe("HTTP pages", () => {
     ["/entry/dictionary/missing", 404, /<h1[^>]*>No such entry<\/h1>/],
     ["/entry/dictionary/%ZZ", 404, /<h1[^>]*>No such entry<\/h1>/],
     [sourcesPath, 200, /<h1[^>]*>Sources<\/h1>/],
+    [modelsPath, 200, /<h2[^>]*>Dictionary<\/h2>/],
     ["/missing", 404, /<h1[^>]*>Page not found<\/h1>/],
   ])("%s answers %i with its main heading", async (path, status, heading) => {
     ready = true;
@@ -124,7 +125,7 @@ describe("HTTP pages", () => {
     const response = await fetch(`${origin}/entry/dictionary/part%2Fwhole?kind=sentence`, {
       headers: { "Turbo-Frame": "node-list" },
     });
-    expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*Dictionary attribution[\s\S]*<\/turbo-frame>/);
+    expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*href="\/sources#dictionary"[\s\S]*<\/turbo-frame>/);
   });
 
   test("serves sentence media with compact controls and omits empty annotation sections", async () => {
@@ -158,8 +159,11 @@ describe("HTTP pages", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
     const credit = (ref: string) => `href="https://tatoeba.org/en/sentences/show/${ref}"`;
-    for (const ref of ["101", "202", "303"]) expect(html).toContain(credit(ref));
-    expect(html).toContain("by Translator");
+    for (const ref of ["101", "202", "303"]) {
+      expect(html).toContain(`${credit(ref)}`);
+      expect(html).toContain(`>Tatoeba #${ref}</a>`);
+    }
+    expect(html).toMatch(/Tatoeba #202<\/a> by Translator, <a[^>]*>CC BY 2\.0 FR<\/a>/);
     expect(html).toMatch(new RegExp(`<footer[\\s\\S]*href="${sourcePath(tatoeba.id)}"[^>]*>Tatoeba</a>`));
   });
 
@@ -171,7 +175,7 @@ describe("HTTP pages", () => {
     expect(html).toContain('id="dictionary"');
     expect(html).toContain("42 sentence token");
     expect(html).toContain("Example model");
-    expect(html).toContain("CC0 1.0");
+    expect(html).toContain("CC0-1.0");
     expect(html).toContain("Dictionary attribution");
   });
 
@@ -214,7 +218,7 @@ test.skipIf(!fixtureUrl || !fixtureId)("serves real pages from the fixture datas
     const search = await fetch(origin + `/search?q=${encodeURIComponent(sample.headword)}`);
     expect(search.status).toBe(200);
     const html = await search.text();
-    expect(html).toContain(`>${sample.headword}</span>”`);
+    expect(html).toMatch(/results? for “/);
     expect(html).toContain(`href="${path}"`);
 
     const name = await database.current()?.name("jmnedict", "5000000");

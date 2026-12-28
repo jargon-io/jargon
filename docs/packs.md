@@ -90,7 +90,8 @@ Set `OPENROUTER_API_KEY` on the web service to embed queries.
 JARGON_PACKS=ja,kanjivg,kradfile,tatoeba,embeddings pnpm --filter @jargon/db dataset:load --release
 ```
 
-The pack indexes 254,738 word senses and 247,498 visible Japanese sentences.
+The pack is a 241 MiB download. It indexes 254,738 word senses and 247,498
+visible Japanese sentences.
 English translations and hidden sentences are outside the search index.
 For the December 5, 2026 Tatoeba snapshot, the build uses a pinned list of
 1,523 hidden sentence references because the snapshot lacks visibility metadata.
@@ -117,6 +118,8 @@ the conservative allowance used for the budget check. To embed those texts,
 set `OPENROUTER_API_KEY` and append a new output filename and `--budget USD`
 with an approved dollar amount. If a request fails after earlier batches
 succeed, use the saved output file as input to continue.
+The output covers eligible texts from the supplied packs. Use the full
+`ja` and `tatoeba` packs when preparing a release file.
 
 [embeddings-license]: https://creativecommons.org/licenses/by-sa/4.0/
 [embeddings-vectors]: https://github.com/jargon-io/jargon/releases/tag/embeddings-2026-12-17

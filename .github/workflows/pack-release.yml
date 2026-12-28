@@ -19,10 +19,6 @@ jobs:
     timeout-minutes: 75
     permissions:
       contents: read
-    env:
-      EMBEDDINGS_TAG: embeddings-2026-12-17
-      EMBEDDINGS_FILE: embeddings-2026-12-17.bin.gz
-      EMBEDDINGS_SHA256: 3b631735e89e2a0c8b0f935231abdebe4b6a07ad4e910a12b096c31207d362ea
     services:
       postgres:
         image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
@@ -67,22 +63,30 @@ jobs:
           ')
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$filename" --dir "$RUNNER_TEMP/speech-source"
       - name: Fetch the pinned embedding vectors
+        id: embeddings
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "$EMBEDDINGS_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$EMBEDDINGS_FILE" --dir "$RUNNER_TEMP"
-          echo "$EMBEDDINGS_SHA256  $RUNNER_TEMP/$EMBEDDINGS_FILE" | sha256sum -c -
+          read -r tag filename digest url < <(node --input-type=module -e '
+            import { pin } from "./packages/build/src/embeddings/pin.ts";
+            console.log(pin.tag, pin.filename, pin.sha256, pin.url);
+          ')
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$filename" --dir "$RUNNER_TEMP"
+          printf '%s  %s\n' "$digest" "$RUNNER_TEMP/$filename" | sha256sum -c -
+          printf 'file=%s\ndistribution=%s\n' "$RUNNER_TEMP/$filename" "$url" >> "$GITHUB_OUTPUT"
       - name: Build packs from pinned sources
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/jargon_build
+          EMBEDDINGS_FILE: ${{ steps.embeddings.outputs.file }}
+          EMBEDDINGS_DISTRIBUTION: ${{ steps.embeddings.outputs.distribution }}
         run: |
           docker exec "$POSTGRES_CONTAINER" createdb -U postgres jargon_build
           pnpm pack:ja "$RUNNER_TEMP/ja"
           JARGON_SOURCE_DIR="$RUNNER_TEMP/tatoeba-source" pnpm pack:tatoeba "$RUNNER_TEMP/tatoeba"
           JARGON_SOURCE_DIR="$RUNNER_TEMP/speech-source" pnpm pack:speech "$RUNNER_TEMP/speech" "$RUNNER_TEMP/tatoeba"
           pnpm pack:embeddings "$RUNNER_TEMP/embeddings" "$RUNNER_TEMP/ja" "$RUNNER_TEMP/tatoeba" \
-            "$RUNNER_TEMP/$EMBEDDINGS_FILE" --distribution "https://github.com/$GITHUB_REPOSITORY/releases/download/$EMBEDDINGS_TAG/$EMBEDDINGS_FILE"
+            "$EMBEDDINGS_FILE" --distribution "$EMBEDDINGS_DISTRIBUTION"
           node scripts/stage-pack-release.ts "$RUNNER_TEMP/pack-release" \
             "$RUNNER_TEMP/ja" "$RUNNER_TEMP/ja-kanjivg" "$RUNNER_TEMP/ja-kradfile" "$RUNNER_TEMP/tatoeba" "$RUNNER_TEMP/speech" "$RUNNER_TEMP/embeddings"
       - name: Load released packs into an empty database and check the image

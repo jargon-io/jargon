@@ -72,6 +72,7 @@ export async function readVectors(path: string, wanted?: ReadonlySet<string>) {
 }
 
 export function quantize(values: number[]) {
+  // Match the stored vectors and the query embedder: take the leading dimensions before normalizing.
   const embedding = values.slice(0, model.dimensions);
   if (embedding.length !== model.dimensions || !embedding.every(Number.isFinite)) {
     throw new Error("Invalid embedding in model response");

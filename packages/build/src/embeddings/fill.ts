@@ -49,9 +49,7 @@ try {
 }
 if (budget < maximum * pricePerToken) throw new Error("Budget is below the conservative cost allowance");
 
-async function embedBatch(batch: [string, string][], key: string, remainingBudget: number) {
-  const allowance = batch.reduce((sum, [, text]) => sum + tokenAllowance(text), 0);
-  if (allowance * pricePerToken > remainingBudget) throw new Error("Budget is too low for the next batch");
+async function embedBatch(batch: [string, string][], key: string) {
   const response = await fetch("https://openrouter.ai/api/v1/embeddings", {
     method: "POST", signal: AbortSignal.timeout(60_000), redirect: "error",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
@@ -61,15 +59,12 @@ async function embedBatch(batch: [string, string][], key: string, remainingBudge
     }),
   });
   if (!response.ok) throw new Error(`Embedding request returned HTTP ${response.status}`);
-  const result = await response.json() as {
+  return await response.json() as {
     data?: { index: number; embedding: number[] }[]; usage?: { prompt_tokens?: number; cost?: number };
   };
-  const { prompt_tokens: tokens, cost } = result.usage ?? {};
-  if (typeof tokens !== "number" || !Number.isSafeInteger(tokens) || tokens < 0 || tokens > allowance ||
-      typeof cost !== "number" || !Number.isFinite(cost) || cost < 0 || cost > allowance * pricePerToken || cost > remainingBudget) {
-    throw new Error("Embedding usage exceeded the allowance or was unavailable");
-  }
-  const answers = result.data;
+}
+
+function encodeBatch(batch: [string, string][], answers: Awaited<ReturnType<typeof embedBatch>>["data"]) {
   if (!Array.isArray(answers) || answers.length !== batch.length) throw new Error("Embedding response has the wrong number of vectors");
   const encoded = new Map<string, Buffer>();
   for (const { index, embedding } of answers) {
@@ -79,26 +74,38 @@ async function embedBatch(batch: [string, string][], key: string, remainingBudge
     }
     encoded.set(input[0], quantize(embedding));
   }
-  return { cost, encoded };
+  return encoded;
 }
 
 let spent = 0;
 let completed = 0;
+let offset = 0;
 const date = new Date().toISOString().slice(0, 10);
 const firstDate = kept.size ? made.split("/")[0] : date;
 const dates = firstDate === date ? date : `${firstDate}/${date}`;
 try {
-  for (let offset = 0; offset < missing.length; offset += batchSize) {
-    const { cost, encoded } = await embedBatch(missing.slice(offset, offset + batchSize), apiKey, budget - spent);
+  for (; offset < missing.length; offset += batchSize) {
+    const batch = missing.slice(offset, offset + batchSize);
+    const allowance = batch.reduce((sum, [, text]) => sum + tokenAllowance(text), 0);
+    if (spent + allowance * pricePerToken > budget) throw new Error("Budget is too low for the next batch");
+    const { data, usage } = await embedBatch(batch, apiKey);
+    const { prompt_tokens: tokens, cost } = usage ?? {};
+    const knownCost = typeof cost === "number" && Number.isFinite(cost) && cost >= 0;
+    if (knownCost) spent += cost;
+    const encoded = encodeBatch(batch, data);
     for (const [key, vector] of encoded) kept.set(key, vector);
-    spent += cost;
     completed += encoded.size;
+    if (typeof tokens !== "number" || !Number.isSafeInteger(tokens) || tokens < 0 || tokens > allowance ||
+        !knownCost || cost > allowance * pricePerToken || spent > budget) {
+      throw new Error("Embedding usage exceeded the allowance or was unavailable");
+    }
   }
 } catch (error) {
   if (completed) {
     await writeVectors(output, dates, kept);
     console.error(`Saved ${completed} new vectors to ${output}. Use it as the input file to continue.`);
   }
+  console.error(`Stopped at batch starting with text ${offset + 1}. Reported charges so far: $${spent.toFixed(4)} USD.`);
   throw error;
 }
 await writeVectors(output, dates, kept);

@@ -40,6 +40,7 @@ After a crash or power loss, run
 - Search by meaning: add `embeddings` to `JARGON_PACKS` on `load` alongside
   `ja` and `tatoeba`, set `OPENROUTER_API_KEY` on `web`, then
   [reload the dataset](#update). The default Compose setup serves text search.
+  The [embeddings pack](packs.md#search-by-meaning) adds a 241 MiB download.
   Each new query sent to OpenRouter is a paid call.
 - Image version: each build is also tagged
   `main-<short-sha>-<commit-unix-timestamp>`.

@@ -30,8 +30,11 @@ export function listHref(url: URL, changes: Record<string, string | number | und
 
 export const sourcesPath = "/sources";
 export const modelsPath = "/models";
-export const modelPath = (id: string) => `${modelsPath}#${encodeURIComponent(id)}`;
-export const sourcePath = (id: string) => `${sourcesPath}#${encodeURIComponent(id)}`;
+export const modelPattern = `${modelsPath}/:id`;
+export const sourcePattern = `${sourcesPath}/:id`;
+export const modelPath = (id: string) => modelPattern.replace(":id", () => encodeURIComponent(id));
+export const modelAnchor = (id: string) => `${modelsPath}#${encodeURIComponent(id)}`;
+export const sourcePath = (id: string) => sourcePattern.replace(":id", () => encodeURIComponent(id));
 
 export function sentenceCreditHref(source: { id: string; url: string }, ref: string): string {
   const origin = URL.parse(source.url)?.origin;

@@ -13,7 +13,7 @@ import {
   PaginationPrevious,
 } from "./components/ui/pagination.tsx";
 import { Separator } from "./components/ui/separator.tsx";
-import { Table, TableBody, TableCell, TableRow } from "./components/ui/table.tsx";
+import { modelName } from "./credits.ts";
 import { cn } from "./lib/utils.ts";
 import { type ReactNode } from "react";
 import {
@@ -30,12 +30,14 @@ import {
   type Sentence,
   type SentencePicture,
   type Source,
+  modelAnchor,
   modelPath,
   type VariantKind,
 } from "./api.ts";
 import type { View } from "../server/routes.ts";
 import { ListFrame, listLink } from "./components/jargon/list-frame.tsx";
 import { CharacterPage } from "./pages/character.tsx";
+import { ModelsPage, SourcesPage } from "./pages/credits.tsx";
 import { EntryPage } from "./pages/entry.tsx";
 import { HomePage } from "./pages/home.tsx";
 import { SentencePage } from "./pages/sentence.tsx";
@@ -50,7 +52,7 @@ export { CharacterPage, EntryPage, HomePage, SentencePage };
 /** A page and its credits. Filter links update both through the same frame. */
 export function App({ view }: { view: View }) {
   const query = view.kind === "search" ? view.data.query : "";
-  const width = ["home", "entry", "character", "grammar", "sentence"].includes(view.kind) ? "max-w-5xl" : "max-w-3xl";
+  const width = ["home", "entry", "character", "grammar", "sentence", "models", "sources"].includes(view.kind) ? "max-w-5xl" : "max-w-3xl";
   const hasList = ["search", "entry", "character", "grammar", "sentence"].includes(view.kind);
   const content = (
     <>
@@ -102,7 +104,7 @@ export function Header({
 
 /**
  * The foot of every page: the sources of the data on screen by name, each linked to its credit, the models that made or
- * decided some of it, each linked to its section on the models page, and links to both pages and the GitHub repository.
+ * decided some of it, each linked to its page, and links to both pages and the GitHub repository.
  * Each record that its source asks to be credited one by one links to its page there with its author and license.
  * EDRDG's licence asks a site to acknowledge its files on each screen that shows their words, at the foot of the page.
  * A page's body credits no source: the footer does it, on a node's own page too.
@@ -110,7 +112,7 @@ export function Header({
 function Footer({ view, className }: { view: View; className?: string }) {
   const listing = view.kind === "sources" || view.kind === "models";
   const sources = view.kind === "sources" || view.kind === "models" || view.kind === "error" ? [] : view.data.sources;
-  return <SourcesFooter sources={sources} records={pageRecords(view)} current={listing ? view.kind : undefined} className={cn("mx-auto px-4 pb-8", className)} />;
+  return <SourcesFooter sources={sources} records={pageRecords(view)} current={listing && !view.current ? view.kind : undefined} className={cn("mx-auto px-4 pb-8", className)} />;
 }
 
 /** A record the footer credits on its own: what it is on the page ("Sentence", "Explanation") and its credit. */
@@ -253,8 +255,7 @@ function Names({ items }: { items: ReactNode[] }) {
 }
 
 /**
- * `sources` by name, each linked to its credit, the models among them by their short names, each linked to its section
- * on the models page, and links to the sources and models pages and the GitHub repository. The page on screen is marked
+ * `sources` by name, each linked to its credit, the models among them by their short names, each linked to its page, and links to the sources and models pages and the GitHub repository. The page on screen is marked
  * as current. `records` are credited one by one under them, each with its author and license.
  * `credits` are sources the sources page doesn't list, such as a story's fixtures: each shows its credit in full.
  */
@@ -272,10 +273,13 @@ export function SourcesFooter({
   className?: string;
 }) {
   const stated = sources.filter((s) => s.kind !== "model");
-  // A model that made two kinds of rows, such as links and senses, is two sources: the footer names it once, linked to the first.
-  const models = sources
-    .filter((s) => s.kind === "model")
-    .filter((s, i, all) => all.findIndex((o) => (o.producer?.modelName ?? o.name) === (s.producer?.modelName ?? s.name)) === i);
+  // A model that did two tasks, such as links and senses, is two sources. The footer names it once, linked to its task's
+  // page, or for several tasks to its first line in the index, which lists them all.
+  const made = sources.filter((s) => s.kind === "model");
+  const models = [...new Set(made.map(modelName))].map((name) => {
+    const [first, ...others] = made.filter((s) => modelName(s) === name);
+    return { name, href: others.length > 0 ? modelAnchor(first!.id) : modelPath(first!.id) };
+  });
   return (
     <footer aria-label="Sources" className={cn("flex flex-col gap-3 text-xs text-muted-foreground", className)}>
       <Separator className="mb-3" />
@@ -287,7 +291,7 @@ export function SourcesFooter({
         )}
         {models.length > 0 && (
           <>
-            Made with <Names items={models.map((source) => <ModelName key={source.id} source={source} />)} />.{" "}
+            Made with <Names items={models.map(({ name, href }) => <Link key={name} href={href} className="whitespace-nowrap no-underline hover:underline">{name}</Link>)} />.{" "}
           </>
         )}
         <Link href="/sources" aria-current={current === "sources" ? "page" : undefined}>
@@ -331,8 +335,8 @@ function Body({ view }: { view: View }) {
   if (view.kind === "grammar") return <GrammarPointPage point={view.data} url={view.url} />;
   if (view.kind === "home") return <HomePage home={view.data} />;
   if (view.kind === "sentence") return <SentencePage sentence={view.data} url={view.url} />;
-  if (view.kind === "sources") return <SourcesPage sources={view.data.sources} />;
-  if (view.kind === "models") return <ModelsPage models={view.data.models} />;
+  if (view.kind === "sources") return <SourcesPage sources={view.data.sources} current={view.current} />;
+  if (view.kind === "models") return <ModelsPage models={view.data.models} current={view.current} />;
   return view.kind === "search" ? <SearchPage data={view.data} /> : <EntryPage entry={view.data} url={view.url} />;
 }
 
@@ -360,161 +364,6 @@ function SearchForm({ query }: { query: string }) {
   );
 }
 
-/** What made a source's rows, as its section says. */
-const kindNames = { source: "Stated by the source", rule: "Derived by a rule", model: "Made by a model" } as const;
-
-/** A table's name as a reader says it: `sense_vector` is "sense vector". */
-const tableName = (table: string) => table.replaceAll("_", " ");
-
-/** The rows a source made, the most first: "487,000 sense vector, 2,100 grammar point vector". */
-const rowCounts = (rows: { table: string; rows: number }[]) => rows.map((r) => `${r.rows.toLocaleString("en")} ${tableName(r.table)}`).join(", ");
-
-/**
- * Every source in the dataset, one section each under its name, with the acknowledgement and license it asks for, what
- * made its rows and how many it made per table. A rule's section says how it ran; a model's links its section on the
- * models page, which says how it ran. A section's ID is its source's, so a page links to it with `sourcePath`.
- */
-// What a page's plain label leaves out about a source's rows, by its ID: the fine print the label sends the reader here for.
-const sourceNotes: Record<string, string> = {
-  kanjidic2: "Its JLPT levels are the test's four levels before 2010, 4 the easiest, not the N5 to N1 of today.",
-};
-
-export function SourcesPage({ sources }: { sources: (Source & { rows?: { table: string; rows: number }[] })[] }) {
-  return (
-    <article className="flex flex-col gap-10">
-      <h1 className="sr-only">Sources</h1>
-      {sources.map((source) => (
-        <Section key={source.id} id={source.id} title={source.name}>
-          <List label={source.name}>
-            <TableRow>
-              <TableCell>Made by</TableCell>
-              <TableCell className="whitespace-normal">{kindNames[source.kind ?? "source"]}</TableCell>
-            </TableRow>
-            {source.kind === "model" ? (
-              <TableRow>
-                <TableCell>Model</TableCell>
-                <TableCell className="whitespace-normal">
-                  <Link href={modelPath(source.id)}>{source.producer?.modelName ?? source.name}</Link>
-                </TableCell>
-              </TableRow>
-            ) : (
-              source.producer && <ProducerRows producer={source.producer} />
-            )}
-            {source.rows && source.rows.length > 0 && (
-              <TableRow>
-                <TableCell>Rows</TableCell>
-                <TableCell className="whitespace-normal">{rowCounts(source.rows)}</TableCell>
-              </TableRow>
-            )}
-            {sourceNotes[source.id] && (
-              <TableRow>
-                <TableCell>Note</TableCell>
-                <TableCell className="whitespace-normal">{sourceNotes[source.id]}</TableCell>
-              </TableRow>
-            )}
-            <TableRow>
-              <TableCell>Version</TableCell>
-              <TableCell className="whitespace-normal">{source.version}</TableCell>
-            </TableRow>
-            <TableRow>
-              <TableCell>Website</TableCell>
-              <TableCell className="whitespace-normal break-all">
-                <Link href={source.url}>{source.url}</Link>
-              </TableCell>
-            </TableRow>
-            <TableRow>
-              <TableCell>License</TableCell>
-              <TableCell>
-                {source.licenseUrl ? <Link href={source.licenseUrl}>{licenses[source.license]?.name ?? source.license}</Link> : source.license}
-              </TableCell>
-            </TableRow>
-          </List>
-          {source.attribution && <p className="text-sm leading-relaxed text-muted-foreground">{source.attribution}</p>}
-        </Section>
-      ))}
-    </article>
-  );
-}
-
-/** How a rule or a model made a source's rows: the model and what ran it, the method, when it ran and what it was given. */
-function ProducerRows({ producer }: { producer: NonNullable<Source["producer"]> }) {
-  const rows: [string, string][] = [
-    ...(producer.model ? [["Model", producer.modelVersion ? `${producer.model} ${producer.modelVersion}` : producer.model] as [string, string]] : []),
-    ...(producer.provider ? [["Run by", producer.provider] as [string, string]] : []),
-    ["Method", `${producer.method}, version ${producer.methodVersion}`],
-    ...(producer.ranAt ? [["Ran", producer.ranAt] as [string, string]] : []),
-    ["Made from", producer.given],
-  ];
-  return rows.map(([label, value]) => (
-    <TableRow key={label}>
-      <TableCell>{label}</TableCell>
-      <TableCell className="whitespace-normal">{value}</TableCell>
-    </TableRow>
-  ));
-}
-
-/** A JSON Schema, as indented JSON. */
-const json = (value: unknown) => JSON.stringify(value, null, 2);
-
-/**
- * Every model in the dataset, one section each under its short name: what it made and how many rows, the model's full
- * ID and what ran it, the method and its version, when it ran and what each row was made from. A language model's
- * section also shows what makes a run auditable: the prompt as sent, and the JSON Schema its answer was held to. A
- * run's other parameters stay in the dataset and the API: a tokenizer's settings say nothing of how a model reasons.
- * A section's ID is its source's, so the footer links to it with `modelPath`, and it links the source's credit.
- */
-export function ModelsPage({ models }: { models: (Source & { rows?: { table: string; rows: number }[] })[] }) {
-  if (models.length === 0) return <p className="text-sm text-muted-foreground">No model made any of this dataset.</p>;
-  return (
-    <article className="flex flex-col gap-10">
-      {models.map((source) => {
-        const p = source.producer;
-        const name = p?.modelName ?? source.name;
-        const rows: [string, ReactNode][] = [
-          ["Made", <Link href={sourcePath(source.id)}>{source.name}</Link>],
-          ...(source.rows && source.rows.length > 0 ? [["Rows", rowCounts(source.rows)] as [string, ReactNode]] : []),
-          ...(p?.model ? [["Model", p.modelVersion ? `${p.model} ${p.modelVersion}` : p.model] as [string, ReactNode]] : []),
-          ...(p?.provider ? [["Run by", p.provider] as [string, ReactNode]] : []),
-          ...(p ? [["Method", `${p.method}, version ${p.methodVersion}`] as [string, ReactNode]] : []),
-          ...(p?.ranAt ? [["Ran", p.ranAt] as [string, ReactNode]] : []),
-          ...(p ? [["Made from", p.given] as [string, ReactNode]] : []),
-        ];
-        const request: [string, string][] = [
-          ...(p?.prompt ? [["Prompt", p.prompt] as [string, string]] : []),
-          ...(p?.outputSchema ? [["Output schema", json(p.outputSchema)] as [string, string]] : []),
-        ];
-        return (
-          <Section key={source.id} id={source.id} title={name}>
-            <List label={name}>
-              {rows.map(([label, value]) => (
-                <TableRow key={label}>
-                  <TableCell>{label}</TableCell>
-                  <TableCell className="whitespace-normal">{value}</TableCell>
-                </TableRow>
-              ))}
-            </List>
-            {request.map(([label, text]) => (
-              <figure key={label} aria-label={`${name}: ${label}`} className="flex flex-col gap-1">
-                <figcaption className="text-xs text-muted-foreground">{label}</figcaption>
-                <pre className="overflow-x-auto rounded-md border p-3 text-xs leading-relaxed whitespace-pre-wrap break-words">{text}</pre>
-              </figure>
-            ))}
-          </Section>
-        );
-      })}
-    </article>
-  );
-}
-
-/** A model by its short name, linked to its section on the models page. The link reads as plain text until hovered. */
-function ModelName({ source }: { source: Source }) {
-  return (
-    <Link href={modelPath(source.id)} className="whitespace-nowrap no-underline hover:underline">
-      {source.producer?.modelName ?? source.name}
-    </Link>
-  );
-}
-
 /** A source's name, linked to its credit on the sources page. The link reads as plain text until hovered. */
 function SourceName({ id, sources }: { id: string; sources: Source[] }) {
   return (
@@ -535,15 +384,6 @@ function Section({ id, title, aside, island, children }: { id?: string; title: R
       </div>
       {children}
     </section>
-  );
-}
-
-/** A table of rows, each led by its label, set flush with the text around it. */
-function List({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <Table aria-label={label} className="[&_td:first-child]:pl-0 [&_td:last-child]:pr-0">
-      <TableBody>{children}</TableBody>
-    </Table>
   );
 }
 

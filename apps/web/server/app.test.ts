@@ -4,9 +4,9 @@ import { get } from "node:http";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
-import type { Dictionary, Entry, SearchResult, SentenceDetail, SentenceSpeech, Source } from "@jargon/db";
+import type { Dictionary, Entry, SearchResult, SentenceDetail, SentenceSpeech, Source, SourceDetail } from "@jargon/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { characterPath, entryPath, grammarPath, modelsPath, sentencePath, sourcePath, sourcesPath } from "../src/links.ts";
+import { characterPath, entryPath, grammarPath, modelPath, modelsPath, sentencePath, sourcePath, sourcesPath } from "../src/links.ts";
 import { render } from "../src/render.tsx";
 import { createApp } from "./app.ts";
 import type { PageDictionary } from "./routes.ts";
@@ -58,17 +58,23 @@ const annotated: SentenceDetail = {
   }],
   grammar: [{ slug: "sample-pattern", pattern: "Sample pattern", positions: [1] }],
 };
+const senses = (id: string, modelName: string): SourceDetail => ({
+  ...source, id, name: `${modelName}: word senses`, kind: "model", rows: [],
+  producer: { modelName, method: "senses.ts", methodVersion: "1", given: "Text", prompt: `Prompt for ${modelName}`, outputSchema: { type: "array" } },
+});
+const listed: SourceDetail[] = [
+  { ...source, rows: [{ table: "sentence_token", rows: 42 }], sentences: [{ language: "es", count: 7 }] },
+  senses("senses-a", "Model A"),
+  senses("senses-b", "Model B"),
+];
 const facet = { all: 0, values: [] };
 const dictionary: PageDictionary = {
   character: async () => undefined,
   grammarPoint: async () => undefined,
   sentence: async (sourceId, ref) => [sentence, annotated, tatoebaSentence].find((item) => item.sourceId === sourceId && item.ref === ref),
   name: async (sourceId, ref) => sourceId === name.sourceId && ref === name.ref ? name : undefined,
-  sourceList: async () => ({ sources: [{
-    ...source, kind: "model", licenseUrl: "", rows: [{ table: "sentence_token", rows: 42 }],
-    producer: { modelName: "Example model", method: "Example method", methodVersion: "1", given: "Text" },
-  }] }),
-  modelList: async () => ({ models: [{ ...source, kind: "model", rows: [] }] }),
+  sourceList: async () => ({ sources: listed }),
+  modelList: async () => ({ models: listed.filter((item) => item.kind === "model") }),
   word: async (sourceId, ref) => sourceId === entry.sourceId && ref === entry.ref ? entry : undefined,
   home: async () => ({ words: [], characters: [], sources: [] }),
   search: async (query) => ({
@@ -116,7 +122,12 @@ describe("HTTP pages", () => {
     ["/entry/dictionary/missing", 404, /<h1[^>]*>No such entry\.<\/h1>/],
     ["/entry/dictionary/%ZZ", 404, /<h1[^>]*>No such entry\.<\/h1>/],
     [sourcesPath, 200, /<h1[^>]*>Sources<\/h1>/],
-    [modelsPath, 200, /<h2[^>]*>Dictionary<\/h2>/],
+    [modelsPath, 200, /<h1[^>]*>Models<\/h1>/],
+    [modelPath("senses-a"), 200, /<h1[^>]*>Word senses<\/h1>/],
+    [sourcePath("senses-a"), 200, /<h1[^>]*>Word senses<\/h1>/],
+    [sourcePath("dictionary"), 200, /<h1[^>]*>Dictionary<\/h1>/],
+    [modelPath("dictionary"), 404, /<h1[^>]*>No such source\.<\/h1>/],
+    [sourcePath("missing"), 404, /<h1[^>]*>No such source\.<\/h1>/],
     ["/missing", 404, /<h1[^>]*>No such page\.<\/h1>/],
   ])("%s answers %i with its main heading", async (path, status, heading) => {
     ready = true;
@@ -130,7 +141,7 @@ describe("HTTP pages", () => {
     const response = await fetch(`${origin}/entry/dictionary/part%2Fwhole?kind=sentence`, {
       headers: { "Turbo-Frame": "node-list" },
     });
-    expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*href="\/sources#dictionary"[\s\S]*<\/turbo-frame>/);
+    expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*href="\/sources\/dictionary"[\s\S]*<\/turbo-frame>/);
   });
 
   test("serves sentence media with compact controls and omits empty annotation sections", async () => {
@@ -172,16 +183,33 @@ describe("HTTP pages", () => {
     expect(html).toMatch(new RegExp(`<footer[\\s\\S]*href="${sourcePath(tatoeba.id)}"[^>]*>Tatoeba</a>`));
   });
 
-  test("lists a source with its row counts, model, and license text", async () => {
+  test("lists a corpus with its languages and license, and its page has its counts and credit", async () => {
     ready = true;
-    const response = await fetch(origin + sourcesPath);
-    expect(response.status).toBe(200);
-    const html = await response.text();
-    expect(html).toContain('id="dictionary"');
-    expect(html).toContain("42 sentence token");
-    expect(html).toContain("Example model");
-    expect(html).toContain("CC0-1.0");
-    expect(html).toContain("Dictionary attribution");
+    const index = await (await fetch(origin + sourcesPath)).text();
+    expect(index).toMatch(/<h2[^>]*>Corpora<\/h2>[\s\S]*<li id="dictionary"[\s\S]*7 Spanish[\s\S]*CC0 1\.0/);
+    expect(index).toMatch(/href="\/models"[^>]*>1 task</);
+    expect(index).not.toContain("Dictionary attribution");
+    const page = await (await fetch(origin + sourcePath("dictionary"))).text();
+    expect(page).toContain("sentence token");
+    expect(page).toContain("Dictionary attribution");
+    expect(page).toContain("Stated by the source");
+    expect(page).not.toContain('aria-current="page"');
+    expect(page).toMatch(/<a[^>]*href="\/sources\/dictionary"[^>]*aria-current="true"/);
+  });
+
+  test("lists a task once, and its page switches between the models that did it", async () => {
+    ready = true;
+    const index = await (await fetch(origin + modelsPath)).text();
+    expect(index.match(/>Word senses</g)).toHaveLength(1);
+    for (const id of ["senses-a", "senses-b"]) expect(index).toMatch(new RegExp(`<a[^>]*id="${id}"[^>]*href="${modelPath(id)}"|<a[^>]*href="${modelPath(id)}"[^>]*id="${id}"`));
+    expect(index).not.toContain("Prompt for");
+    const page = await (await fetch(origin + modelPath("senses-b"))).text();
+    expect(page).toContain("<title>Word senses, Model B · Jargon</title>");
+    expect(page).toContain("Prompt for Model B");
+    expect(page).not.toContain("Prompt for Model A");
+    const tabs = page.match(/<nav aria-label="Models that did this task"[\s\S]*?<\/nav>/)?.[0];
+    expect(tabs?.match(/<a[^>]*aria-current="page"[^>]*>([^<]*)/)?.[1]).toBe("Model B");
+    expect(tabs).toContain(`href="${modelPath("senses-a")}"`);
   });
 
   test("a failed frame request shows the error as a full document", async () => {
@@ -524,7 +552,7 @@ describe("search by meaning", () => {
       expect(html).toContain('href="/search?q=rain" rel="nofollow"');
       expect(html).toContain('href="/search?q=cooking%20in%20the%20kitchen" rel="nofollow"');
       expect(html.match(/href="\/entry\/dictionary\/\d+"/g)).toHaveLength(20);
-      expect(html).toContain(`${modelsPath}#${model.id}`);
+      expect(html).toContain(modelPath(model.id));
       expect(html).not.toContain('aria-label="Characters"');
       for (const title of ["rain", "cooking in the kitchen"]) {
         expect(search).toHaveBeenCalledWith(title, 1, 10, Int8Array.of(127, 0, 0, 0), {}, false);
@@ -651,7 +679,8 @@ test.skipIf(!fixtureUrl || !fixtureId)("serves real pages from the fixture datas
     expect(sourceHtml).toMatch(/<h1[^>]*>Sources<\/h1>/);
     expect(sourceHtml).toContain(`id="${name.sourceId}"`);
     expect(sourceHtml).toContain("CC BY-SA 4.0");
-    expect(sourceHtml).toContain("Electronic Dictionary Research and Development Group");
+    const sourcePage = await fetch(origin + sourcePath(name.sourceId));
+    expect(await sourcePage.text()).toContain("Electronic Dictionary Research and Development Group");
 
     const character = await database.current()?.character("一");
     const grammar = await database.current()?.grammarPoint("です");

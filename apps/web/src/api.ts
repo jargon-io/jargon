@@ -1,6 +1,6 @@
 export type * from "@jargon/db";
 export { lastPage } from "@jargon/db";
-export { characterPath, entryPath, grammarPath, modelPath, sentencePath, sourcePath } from "./links.ts";
+export { characterPath, entryPath, grammarPath, modelAnchor, modelPath, sentencePath, sourcePath } from "./links.ts";
 
 /** The page of a sentence at its source, when the source has one. */
 export function sentenceUrl(sentence: { sourceId: string; ref: string }): string | undefined {
@@ -29,6 +29,7 @@ export const licenses: Record<string, { name: string; url: string }> = {
   "CC-BY-2.0-FR": { name: "CC BY 2.0 FR", url: "https://creativecommons.org/licenses/by/2.0/fr/" },
   "CC-BY-SA-2.0": { name: "CC BY-SA 2.0", url: "https://creativecommons.org/licenses/by-sa/2.0/" },
   "CC-BY-SA-3.0": { name: "CC BY-SA 3.0", url: "https://creativecommons.org/licenses/by-sa/3.0/" },
+  "CC-BY-SA-4.0": { name: "CC BY-SA 4.0", url: "https://creativecommons.org/licenses/by-sa/4.0/" },
   "CC-BY-4.0": { name: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" },
   "CC0-1.0": { name: "CC0 1.0", url: "https://creativecommons.org/publicdomain/zero/1.0/" },
   "LicenseRef-public-domain": { name: "Public domain", url: "https://creativecommons.org/publicdomain/mark/1.0/" },

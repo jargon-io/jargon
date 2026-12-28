@@ -45,14 +45,20 @@ export interface Source {
   producer?: Producer;
 }
 
-/** Every source in the dataset, in ID order, each with the rows it made per table: the sources page. */
-export interface SourceList {
-  sources: (Source & { rows: { table: string; rows: number }[] })[];
+/** A source with the rows it made per table and, when it holds sentences, how many in each language, the most first. */
+export interface SourceDetail extends Source {
+  rows: { table: string; rows: number }[];
+  sentences?: { language: string; count: number }[];
 }
 
-/** Every model in the dataset, in ID order, each with how it ran and the rows it made per table: the models page. */
+/** Every source in the dataset, in ID order: the sources page. */
+export interface SourceList {
+  sources: SourceDetail[];
+}
+
+/** Every model in the dataset, in ID order, each with how it ran: the models page. */
 export interface ModelList {
-  models: (Source & { rows: { table: string; rows: number }[] })[];
+  models: SourceDetail[];
 }
 
 /** A source's tag code with its description. */

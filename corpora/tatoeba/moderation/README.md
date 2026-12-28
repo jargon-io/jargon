@@ -19,7 +19,7 @@ historical or legal discussion, as well as profanity by itself. Review a
 sample of marked rows, retained candidates and rows outside the screen.
 Report misses and false hits by ID.
 
-Record the SHA-256 of the gzip, the model ID, review date, sorted IDs of all
+Record the SHA-256 of the gzip, the model ID and provider, review date, sorted IDs of all
 reviewed candidates and sorted IDs with an explicit verdict in
 [`review.json`](review.json). Additional reviewed translations can be listed
 alongside keyword candidates. The pack build checks for a matching snapshot

@@ -122,8 +122,8 @@ Set `OPENROUTER_API_KEY` on the web service to embed queries.
 JARGON_PACKS=ja,kanjivg,kradfile,tatoeba,embeddings pnpm --filter @jargon/db dataset:load --release
 ```
 
-The pack is a 241 MiB download. It indexes 254,738 word senses and 247,498
-visible Japanese sentences.
+The pack is a 241 MiB download. It indexes 254,738 word senses and 247,485
+visible Japanese sentences. The explicit supplement adds 13 sentence vectors.
 
 The benchmark loaded each configuration once into a fresh PostgreSQL 17.12
 database on a VM with 4 vCPUs (AMD Ryzen 7 4800U) and 8 GiB RAM. Timing starts

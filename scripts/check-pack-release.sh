@@ -27,11 +27,18 @@ done
 if [[ ",${pack_names//[[:space:]]/}," == *,tatoeba,* ]]; then
   expected=404
   if [[ ",${pack_names//[[:space:]]/}," == *,tatoeba-explicit,* ]]; then expected=200; fi
-  for ref in 4291901 7768174; do
+  review="$(dirname -- "${BASH_SOURCE[0]}")/../corpora/tatoeba/moderation/review.json"
+  refs=$(node --input-type=module -e '
+    import { readFileSync } from "node:fs";
+    const { explicit } = JSON.parse(readFileSync(process.argv[1], "utf8"));
+    console.log(explicit.slice(0, 2).join("\n"));
+  ' "$review")
+  while IFS= read -r ref; do
+    if [[ -z "$ref" ]]; then continue; fi
     status=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' "$origin/sentence/tatoeba/$ref")
     printf '%s /sentence/tatoeba/%s\n' "$status" "$ref"
     [[ $status == "$expected" ]]
-  done
+  done <<< "$refs"
 fi
 
 if [[ ",${pack_names//[[:space:]]/}," == *,embeddings,* ]]; then

@@ -1,6 +1,7 @@
 {
   "snapshotSha256": "b15cbbb4719d8b2fdbfe3b825fefd97d0edcb0537241f4ae483bde95dc9e2433",
   "model": "gemini-4-hydrogen",
+  "provider": "Google",
   "date": "2026-12-28",
   "reviewed": [
     1671,

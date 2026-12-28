@@ -59,7 +59,7 @@ export async function ingestTatoeba(
       kind: "model",
       model: review.model,
       modelName: review.model,
-      provider: "Google",
+      provider: review.provider,
       task: "explicit-sentence-classification",
       method: "Bilingual word-list screening and contextual classification",
       methodVersion: "1",
@@ -113,10 +113,10 @@ export async function ingestTatoeba(
 export async function buildTatoebaPack(
   url: string, output: string, options: { directory?: string; mirror?: string; explicitOutput?: string } = {},
 ): Promise<PackManifest> {
-  const { explicit, reviewed, model, date, snapshotSha256 } = review;
+  const { explicit, reviewed, model, provider, date, snapshotSha256 } = review;
   const reviewedIds = new Set(reviewed);
   const invalidIds = (ids: number[]) => ids.some((id, index) => !Number.isSafeInteger(id) || id <= (ids[index - 1] ?? 0));
-  if (snapshotSha256 !== pin.sha256 || !model || !Number.isFinite(Date.parse(date)) ||
+  if (snapshotSha256 !== pin.sha256 || !model || !provider || !Number.isFinite(Date.parse(date)) ||
       invalidIds(reviewed) || invalidIds(explicit) || explicit.some((id) => !reviewedIds.has(id))) {
     throw new Error("A valid sentence review for the pinned Tatoeba snapshot is required");
   }

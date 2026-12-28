@@ -93,9 +93,10 @@ JARGON_PACKS=ja,kanjivg,kradfile,tatoeba,embeddings pnpm --filter @jargon/db dat
 The pack is a 241 MiB download. It indexes 254,738 word senses and 247,498
 visible Japanese sentences.
 
-One load per configuration used unpacked release packs and fresh PostgreSQL
-17.12 databases on a VM with 4 vCPUs (AMD Ryzen 7 4800U) and 8 GiB RAM.
-Database size is `pg_database_size` after the load.
+The benchmark loaded each configuration once into a fresh PostgreSQL 17.12
+database on a VM with 4 vCPUs (AMD Ryzen 7 4800U) and 8 GiB RAM. Timing starts
+after the pack archives are downloaded and unpacked. Database size is
+`pg_database_size` after the load.
 
 | Packs | Load time | Database size |
 | --- | ---: | ---: |
@@ -103,9 +104,9 @@ Database size is `pg_database_size` after the load.
 | Same packs plus `embeddings` | 39 min 44 s | 3.45 GiB |
 
 Both vector indexes built with 1 GiB of index-build memory, no parallel
-workers, and Compose's default 1 GiB of database shared memory. The separate
-release check spent 5 min 35 s on the two vector indexes with two parallel
-workers and 2 GiB of database shared memory. [Release check][embeddings-release-check]
+workers, and Compose's default 1 GiB of database shared memory. The
+[release workflow](../.github/workflows/pack-release.yml) uses two parallel
+workers and 2 GiB of database shared memory.
 
 The build selects Japanese sentences with no `sentence_hidden` entry.
 For the December 5, 2026 Tatoeba snapshot, a pinned list supplies the 1,523
@@ -139,5 +140,4 @@ The output covers eligible texts from the supplied packs. Use the full
 `ja` and `tatoeba` packs when preparing a release file.
 
 [embeddings-license]: https://creativecommons.org/licenses/by-sa/4.0/
-[embeddings-release-check]: https://github.com/jargon-io/jargon/actions/runs/52349197146/job/161912140107
 [embeddings-vectors]: https://github.com/jargon-io/jargon/releases/tag/embeddings-2026-12-17

@@ -133,7 +133,9 @@ type EndpointPrice = Partial<Record<PriceKey, string>> & { min_prompt_tokens?: n
 
 function checkReasoning(effort: ReasoningEffort | undefined, support: ReasoningSupport | undefined, subject: string) {
   if (effort === undefined || !support) return;
-  if ((effort === "none" && support.mandatory) || (support.supported_efforts && !support.supported_efforts.includes(effort))) {
+  const unsupported = effort === "none" ? support.mandatory
+    : support.supported_efforts && !support.supported_efforts.includes(effort);
+  if (unsupported) {
     throw new Error(`${subject} does not advertise reasoning effort ${effort}`);
   }
 }
@@ -146,7 +148,7 @@ export async function verifyRoute(run: Run, signal?: AbortSignal, send = fetch):
     const response = await send(`https://openrouter.ai/api/v1/models${path}`, {
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
-    if (response.status !== 200) throw new Error(httpMessage(`OpenRouter ${subject}`, response.status, await readError(response)));
+    if (!response.ok) throw new Error(httpMessage(`OpenRouter ${subject}`, response.status, await readError(response)));
     return response;
   };
   const response = await lookup(`/${modelPath}/endpoints`, "endpoint lookup");
@@ -168,7 +170,8 @@ export async function verifyRoute(run: Run, signal?: AbortSignal, send = fetch):
     checkReasoning(effort, data?.reasoning, "Selected model");
     if (endpoint.reasoning?.supported_efforts === undefined && data?.reasoning?.supported_efforts === undefined) {
       const catalog = await lookup("", "model lookup");
-      const { data: models } = await catalog.json() as { data: { id: string; reasoning?: ReasoningSupport }[] };
+      const { data: models } = await catalog.json() as { data?: { id: string; reasoning?: ReasoningSupport }[] };
+      if (!Array.isArray(models)) throw new Error("OpenRouter model lookup did not return a model list");
       checkReasoning(effort, models.find(({ id }) => id === run.model)?.reasoning, "Selected model");
     }
   }
@@ -180,7 +183,7 @@ export async function verifyRoute(run: Run, signal?: AbortSignal, send = fetch):
   const prices = [endpoint.pricing, ...(endpoint.pricing.overrides ?? []).filter(({ min_prompt_tokens }) =>
     (min_prompt_tokens ?? 0) <= (run.maxInputTokens ?? maximumInputTokens))];
   const caps: Partial<Record<PriceKey, number>> = { ...run.rates };
-  if (run.reasoning && run.reasoning.effort !== "none") caps.internal_reasoning = run.rates.completion;
+  if (run.reasoning?.effort !== "none") caps.internal_reasoning = run.rates.completion;
   if (run.cache) {
     caps.input_cache_read = run.cache.read;
     if (run.cache.write !== undefined) caps.input_cache_write = run.cache.write;
@@ -211,7 +214,7 @@ function verifyRun(run: Run): void {
   }
   if (run.reasoning !== undefined && (!run.reasoning || !reasoningEfforts.includes(run.reasoning.effort)
       || (run.reasoning.effort !== "none" && (!Number.isSafeInteger(run.reasoning.outputTokens)
-        || run.reasoning.outputTokens < 1 || run.reasoning.outputTokens >= maximumOutputTokens)))) {
+        || run.reasoning.outputTokens < 1 || run.reasoning.outputTokens > maximumOutputTokens - 512)))) {
     throw new Error("Invalid reasoning effort or output token allowance");
   }
   if (run.rejectionRate !== undefined && (!Number.isFinite(run.rejectionRate)
@@ -287,7 +290,7 @@ async function readError(response: Response): Promise<{ body?: ProviderError; me
   const message = body?.error?.message;
   const detail = body?.error?.metadata?.raw;
   return { body, message: [message, detail === message ? undefined : detail]
-    .filter((part) => typeof part === "string").join(" — ").replace(/\s+/gu, " ").trim().slice(0, 1024) };
+    .filter((part) => typeof part === "string").join(". ").replace(/\s+/gu, " ").trim().slice(0, 1024) };
 }
 
 function httpMessage(subject: string, status: number, { message }: { message: string }): string {
@@ -310,10 +313,10 @@ async function complete(
     body: JSON.stringify(body),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
-  if (response.status !== 200) {
+  if (!response.ok) {
     const { body: error, message } = await readError(response);
     const summary = httpMessage("OpenRouter", response.status, { message });
-    if (response.ok || error?.id || error?.usage || error?.choices?.length) {
+    if (error?.id || error?.usage || error?.choices?.length) {
       throw new Error(`${summary} (generation may exist). The reservation remains in the journal`);
     }
     if (response.status >= 500 && (typeof error?.error?.code !== "number" || typeof error.error.message !== "string")) {
@@ -338,7 +341,8 @@ async function getUsage(answer: Completion, generation: string, key: string, sen
   for (const delay of [0, 500, 1_000, 2_000]) {
     if (delay) await sleep(delay);
     const receipt = await send(url, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) });
-    if (receipt.status === 200) {
+    if (receipt.ok) {
+      receiptError = undefined;
       const { data } = await receipt.json() as { data?: { total_cost?: number; native_tokens_prompt?: number; native_tokens_completion?: number } };
       const usage = { cost: data?.total_cost, prompt_tokens: data?.native_tokens_prompt, completion_tokens: data?.native_tokens_completion };
       if (usable(usage)) return usage;

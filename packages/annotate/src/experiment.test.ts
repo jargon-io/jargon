@@ -116,6 +116,17 @@ it("checks advertised reasoning settings and reports provider refusals", async (
   }
 });
 
+it("checks default reasoning prices and permits explicitly disabling optional reasoning", async () => {
+  const send: typeof fetch = async () => Response.json({ data: { endpoints: [{ tag: "one",
+    supported_parameters: ["response_format", "structured_outputs", "max_tokens", "reasoning"],
+    context_length: 65_536, max_completion_tokens: null, reasoning: { mandatory: false, supported_efforts: ["low"] },
+    pricing: { prompt: "0.000001", completion: "0.000001", internal_reasoning: "0.000002" },
+  }] } });
+  await expect(verifyRoute(run, undefined, send)).rejects.toThrow("internal_reasoning price");
+  await expect(verifyRoute({ ...run, reasoning: { effort: "none" } }, undefined, send))
+    .resolves.toMatchObject({ context: 65_536 });
+});
+
 it("estimates a long prompt and requires rates that cover its pricing tier", async () => {
   const long = { ...run, prompt: () => "word ".repeat(24_000) };
   const send = vi.fn<typeof fetch>().mockImplementation(async () => new Response(JSON.stringify({ data: { endpoints: [{

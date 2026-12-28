@@ -57,7 +57,7 @@ export function Recording({ speech, className }: { speech: SentenceSpeech; class
         data-controller="audio" data-action="play->audio#pauseOtherPlayers">
         <source src={speech.url} type={speech.mime} />
       </audio>
-      <Link href={speech.url} className="text-xs">Open recording</Link>
+      <Link href={speech.url} aria-label={speaker ? `Open recording by ${speaker}` : undefined} className="text-xs">Open recording</Link>
       <MediaCredit media={speech} label={speaker ?? "Recording"} />
       {speech.machine && <p className="text-xs text-muted-foreground">Machine voice by {speech.machine}</p>}
     </div>

@@ -4,21 +4,23 @@ import { ListFrame, ResultList } from "./components/jargon/list.tsx";
 import { Header } from "./components/jargon/header.tsx";
 import { Link } from "./components/ui/link.tsx";
 import { cn } from "./lib/utils.ts";
+import { sourcePath, sourcesPath } from "./links.ts";
 import { CharacterPage } from "./pages/character.tsx";
-import { GrammarPage } from "./pages/grammar.tsx";
-import { SentencePage } from "./pages/sentence.tsx";
 import { EntryPage } from "./pages/entry.tsx";
+import { GrammarPage } from "./pages/grammar.tsx";
 import { HomePage } from "./pages/home.tsx";
+import { SentencePage } from "./pages/sentence.tsx";
+import { SourcesPage } from "./pages/sources.tsx";
 
 function SourcesFooter({ sources, width }: { sources: Source[]; width: string }) {
   if (!sources.length) return null;
   return (
     <footer className={cn("mx-auto space-y-2 px-4 pb-8 text-xs text-muted-foreground", width)}>
-      <h2 className="font-medium">Sources</h2>
+      <h2 className="font-medium"><Link href={sourcesPath}>Sources</Link></h2>
       <ul className="flex flex-wrap gap-x-3 gap-y-2">
         {sources.map((source) => (
           <li key={source.id} title={source.attribution}>
-            <Link href={source.url}>{source.name}</Link>{" "}<Link href={source.licenseUrl}>{source.license}</Link>
+            <Link href={sourcePath(source.id)}>{source.name}</Link>{" "}{source.licenseUrl ? <Link href={source.licenseUrl}>{source.license}</Link> : source.license}
           </li>
         ))}
       </ul>
@@ -41,6 +43,7 @@ function Body({ view }: { view: View }) {
     case "grammar": return <GrammarPage point={view.data} url={view.url} />;
     case "sentence": return <SentencePage sentence={view.data} url={view.url} />;
     case "home": return <HomePage home={view.data} />;
+    case "sources": return <SourcesPage sources={view.data.sources} />;
     case "error": return <h1 className="text-2xl font-medium">{view.title}</h1>;
     case "search": return (
       <>
@@ -63,7 +66,7 @@ export function App({ view }: { view: View }) {
       <main className={cn("mx-auto flex flex-col gap-8 px-4 py-8 sm:py-12", width)}>
         <Body view={view} />
       </main>
-      {view.kind !== "error" && <SourcesFooter sources={view.data.sources} width={width} />}
+      {view.kind !== "error" && view.kind !== "sources" && <SourcesFooter sources={view.data.sources} width={width} />}
     </>
   );
   return (

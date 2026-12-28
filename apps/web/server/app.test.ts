@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { serve } from "@hono/node-server";
 import type { Entry, SentenceDetail, SentenceSpeech, Source } from "@jargon/db";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { characterPath, entryPath, grammarPath, sentencePath } from "../src/links.ts";
+import { characterPath, entryPath, grammarPath, sentencePath, sourcePath, sourcesPath } from "../src/links.ts";
 import { render } from "../src/render.tsx";
 import { createApp } from "./app.ts";
 import type { PageDictionary } from "./routes.ts";
@@ -18,6 +18,7 @@ const entry: Entry = {
   headword: "Headword", language: "en", sourceId: source.id, ref: "part/whole",
   forms: [], readings: [], frequencies: [], levels: [], sources: [source],
 };
+const name: Entry = { ...entry, headword: "Name", sourceId: "names" };
 const speech: SentenceSpeech = {
   mediaId: 1, sourceId: source.id, page: source.url, url: "https://example.org/voice.ogg",
   mime: "audio/ogg", license: source.license, licenseUrl: source.licenseUrl,
@@ -29,11 +30,27 @@ const sentence: SentenceDetail = {
   speech: [speech],
   pictures: [{ ...speech, mediaId: 2, url: "https://example.org/picture.png", mime: "image/png" }],
 };
+const wordAddress = { sourceId: entry.sourceId, ref: entry.ref };
+const annotated: SentenceDetail = {
+  ...sentence,
+  ref: "annotated",
+  tokens: [{ text: "Sample ", entry: wordAddress }, { text: "sentence", entry: wordAddress }],
+  words: [{
+    ...wordAddress, headword: entry.headword, pos: [], rating: 1, positions: [0, 1], runs: [{ position: 0, length: 2 }],
+    sense: { index: 1, by: "model" }, gloss: "Chosen meaning",
+  }],
+  grammar: [{ slug: "sample-pattern", pattern: "Sample pattern", positions: [1] }],
+};
 const facet = { all: 0, values: [] };
 const dictionary: PageDictionary = {
   character: async () => undefined,
   grammarPoint: async () => undefined,
-  sentence: async (sourceId, ref) => sourceId === sentence.sourceId && ref === sentence.ref ? sentence : undefined,
+  sentence: async (sourceId, ref) => [sentence, annotated].find((item) => item.sourceId === sourceId && item.ref === ref),
+  name: async (sourceId, ref) => sourceId === name.sourceId && ref === name.ref ? name : undefined,
+  sourceList: async () => ({ sources: [{
+    ...source, kind: "model", licenseUrl: "", rows: [{ table: "sentence_token", rows: 42 }],
+    producer: { modelName: "Example model", method: "Example method", methodVersion: "1", given: "Text" },
+  }] }),
   word: async (sourceId, ref) => sourceId === entry.sourceId && ref === entry.ref ? entry : undefined,
   home: async () => ({ words: [], characters: [], sources: [] }),
   search: async (query) => ({
@@ -76,8 +93,11 @@ describe("HTTP pages", () => {
     ["/", 200, /<h1[^>]*>An open language graph/],
     ["/search?q=%3Cterm%3E", 200, /<h1[^>]*>&lt;term&gt;<\/h1>/],
     ["/entry/dictionary/part%2Fwhole", 200, /<h1[^>]*aria-label="Headword"/],
+    [entryPath(name), 200, /<h1[^>]*aria-label="Name"/],
+    ["/entry/names/missing", 404, /<h1[^>]*>No such entry<\/h1>/],
     ["/entry/dictionary/missing", 404, /<h1[^>]*>No such entry<\/h1>/],
     ["/entry/dictionary/%ZZ", 404, /<h1[^>]*>No such entry<\/h1>/],
+    [sourcesPath, 200, /<h1[^>]*>Sources<\/h1>/],
     ["/missing", 404, /<h1[^>]*>Page not found<\/h1>/],
   ])("%s answers %i with its main heading", async (path, status, heading) => {
     ready = true;
@@ -105,6 +125,29 @@ describe("HTTP pages", () => {
     expect(html).toMatch(/<\/audio><a[^>]*href="https:\/\/example\.org\/voice\.ogg"[^>]*>Open recording<\/a>/);
     expect(html).toMatch(/<form[^>]*method="dialog"/);
     expect(html).not.toMatch(/<h2[^>]*>(Words|Grammar)<\/h2>/);
+  });
+
+  test("renders a selected sense and matched grammar when annotated", async () => {
+    ready = true;
+    const response = await fetch(origin + sentencePath(annotated));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("Chosen meaning");
+    expect(html).toContain("Sense 2");
+    expect(html).toContain(`href="${grammarPath("sample-pattern")}"`);
+    expect(html.match(/data-positions="0,1"/g)).toHaveLength(3);
+  });
+
+  test("lists a source with its row counts, model, and license text", async () => {
+    ready = true;
+    const response = await fetch(origin + sourcesPath);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('id="dictionary"');
+    expect(html).toContain("42 sentence token");
+    expect(html).toContain("Example model");
+    expect(html).toContain("<dd>CC0-1.0</dd>");
+    expect(html).toContain("Dictionary attribution");
   });
 
   test("a failed frame request shows the error as a full document", async () => {
@@ -149,6 +192,28 @@ test.skipIf(!fixtureUrl || !fixtureId)("serves real pages from the fixture datas
     expect(html.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1]).toBe(sample.headword);
     expect(html).toContain(`href="${path}"`);
 
+    const name = await database.current()?.name("jmnedict", "5000000");
+    if (!name) throw new Error("The fixture name is missing");
+    const namePath = entryPath(name);
+    const nameSearch = await fetch(origin + `/search?q=${encodeURIComponent(name.headword)}&kind=name`);
+    expect(nameSearch.status).toBe(200);
+    expect(await nameSearch.text()).toContain(`href="${namePath}"`);
+
+    const namePage = await fetch(origin + namePath);
+    expect(namePage.status).toBe(200);
+    const nameHtml = await namePage.text();
+    expect(nameHtml.match(/<h1[^>]*aria-label="([^"]+)"/)?.[1]).toBe(name.headword);
+    expect(nameHtml).toContain(`href="${sourcePath(name.sourceId)}"`);
+    expect((await fetch(origin + entryPath({ ...name, ref: "missing" }))).status).toBe(404);
+
+    const sourceIndex = await fetch(origin + sourcesPath);
+    expect(sourceIndex.status).toBe(200);
+    const sourceHtml = await sourceIndex.text();
+    expect(sourceHtml).toMatch(/<h1[^>]*>Sources<\/h1>/);
+    expect(sourceHtml).toContain(`id="${name.sourceId}"`);
+    expect(sourceHtml).toContain("CC-BY-SA-4.0");
+    expect(sourceHtml).toContain("Electronic Dictionary Research and Development Group");
+
     const character = await database.current()?.character("一");
     const grammar = await database.current()?.grammarPoint("です");
     const sentence = await database.current()?.sentence("wikibooks-jlpt", "4567610-1");
@@ -159,12 +224,14 @@ test.skipIf(!fixtureUrl || !fixtureId)("serves real pages from the fixture datas
       [grammarPath(grammar.slug), grammar.pattern, false, grammarPath("missing")],
       [sentencePath(sentence), sentence.text, true, sentencePath({ sourceId: sentence.sourceId, ref: "missing" })],
     ] as const) {
-      const response = await fetch(origin + url, { headers: { "Turbo-Frame": "node-list" } });
+      const response = await fetch(origin + url);
       expect(response.status).toBe(200);
       const body = await response.text();
       const mainHeading = labelled ? body.match(/<h1[^>]*aria-label="([^"]+)"/)?.[1] : body.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1];
       expect(mainHeading).toBe(heading);
-      expect(body).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*<\/turbo-frame>/);
+      const frame = await fetch(origin + url, { headers: { "Turbo-Frame": "node-list" } });
+      expect(frame.status).toBe(200);
+      expect(await frame.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*<\/turbo-frame>/);
       const missingResponse = await fetch(origin + missing);
       expect(missingResponse.status).toBe(404);
       expect(await missingResponse.text()).toMatch(/<h1[^>]*>No such [^<]+<\/h1>/);

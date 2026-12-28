@@ -21,3 +21,6 @@ export function listHref(url: URL, changes: Record<string, string | number | und
   const query = params.toString();
   return url.pathname + (query ? `?${query}` : "");
 }
+
+export const sourcesPath = "/sources";
+export const sourcePath = (id: string) => `${sourcesPath}#${encodeURIComponent(id)}`;

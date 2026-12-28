@@ -727,6 +727,7 @@ export function SentenceOutline({
   beyond,
   compact = false,
   includeUnmatched = false,
+  linked = false,
   here,
   without,
   heading = "h1",
@@ -751,6 +752,8 @@ export function SentenceOutline({
   compact?: boolean;
   /** Show every non-punctuation token, including ones without a word or grammar point. */
   includeUnmatched?: boolean;
+  /** Link headline chunks to the nodes they spell. */
+  linked?: boolean;
   /** The page's own node, as its path: its row is no link. */
   here?: string;
   /** A node's path the outline leaves out. */
@@ -796,7 +799,7 @@ export function SentenceOutline({
             {text}
           </span>
         ) : (
-          <OutlinedSentence tokens={tokens} words={words} grammar={grammar} characters={characters} scope={scope} lang={lang} className={cn(compact && "text-lg", className)} {...(picked && { picked })} />
+          <OutlinedSentence tokens={tokens} words={words} grammar={grammar} characters={characters} scope={scope} lang={lang} linked={linked} className={cn(compact && "text-lg", className)} {...(picked && { picked })} />
         )}
       </Heading>
       {children}

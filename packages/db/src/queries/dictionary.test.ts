@@ -114,6 +114,23 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     expect(uncounted?.frequency).toMatchObject({ value: 1.5, derived: { from: "none" } });
   });
 
+  test("links a form's settled parts and lists each compound once", async () => {
+    const part = await dictionary.word("lexicon", "one", { kind: "word" });
+    expect(part?.list?.facets.kind.values).toContainEqual({ value: "word", count: 2 });
+    expect(part?.list?.items).toMatchObject([
+      { kind: "word", relation: "builtFrom", word: { ref: "two" } },
+      { kind: "word", relation: "builtFrom", word: { ref: "pair" } },
+    ]);
+    const compound = await dictionary.word("lexicon", "two");
+    expect(compound?.tokenized).toMatchObject([{
+      text: "猫達",
+      tokens: [{ text: "猫", entry: { sourceId: "lexicon", ref: "one" } }, { text: "達" }],
+      words: [{ sourceId: "lexicon", ref: "one", gloss: "cat", pos: ["n"], runs: [{ position: 0, length: 1 }], sense: { index: 0, by: "rule" } }],
+    }]);
+    expect(compound?.tokenized?.[0]?.tokens[1]?.entry).toBeUndefined();
+    expect(compound?.sources.map((source) => source.id)).toEqual(expect.arrayContaining(["span-rule", "sense-rule"]));
+  });
+
   test("lists a word's sentences in pages and hides examples flagged by the dataset", async () => {
     const page = await dictionary.word("lexicon", "one", { kind: "sentence", size: 1, page: 99, order: "easy" });
     expect(page?.list?.page).toEqual({ page: 2, size: 1, total: 2 });
@@ -344,6 +361,15 @@ const fixture = `
   INSERT INTO tag_usage (source_id, tag_source_id, tag, register) VALUES ('helper', 'lexicon', 'casual', 'informal');
   INSERT INTO sense_tag (source_id, sense_id, kind, tag) VALUES ('lexicon', 1, 'usage', 'casual');
   INSERT INTO sense_tag (source_id, sense_id, kind, tag) VALUES ('lexicon', 1, 'pos', 'n');
+
+  INSERT INTO form_token (source_id, written_form_id, position, surface, reading) VALUES
+    ('helper', 3, 0, '猫', 'ねこ'), ('helper', 3, 1, '達', 'たち'),
+    ('helper', 6, 0, '猫', 'ねこ'), ('helper', 6, 1, '組', 'ぐみ'),
+    ('helper', 7, 0, '猫', 'ねこ'), ('helper', 7, 1, '達', 'たち');
+  INSERT INTO form_part (source_id, written_form_id, position, length, part_lexeme_id, state, reason) VALUES
+    ('span-rule', 3, 0, 1, 1, 'linked', NULL), ('span-rule', 3, 1, 1, NULL, 'ambiguous', 'The suffix has multiple entries'),
+    ('span-rule', 6, 0, 1, 1, 'linked', NULL), ('span-rule', 7, 0, 1, 1, 'linked', NULL);
+  INSERT INTO form_sense VALUES ('sense-rule', 3, 0, 1, 1);
 
   INSERT INTO character VALUES (29483, 'characters', '猫'), (33495, 'characters', '苗'), (35987, 'characters', '貓');
   INSERT INTO character_variant_type VALUES ('characters', 'fixture-variant', 'fixture-variant', NULL, 'Variant');

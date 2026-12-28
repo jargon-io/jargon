@@ -52,7 +52,8 @@ export function EntryPage({ entry, url }: { entry: Entry; url: URL }) {
                 grammar={headline.grammar}
                 characters={readingsByCharacter}
                 lang={lang}
-                className="text-7xl"
+                linked
+                className="text-5xl sm:text-7xl"
               >
                 <MeaningLead meanings={meanings} />
               </SentenceOutline>

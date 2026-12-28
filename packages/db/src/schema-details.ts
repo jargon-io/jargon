@@ -93,6 +93,29 @@ CREATE TABLE grammar_point_match (
 
 CREATE INDEX grammar_point_match_by_sentence ON grammar_point_match(sentence_id);
 
+-- A sense chosen for a linked part, and grammar matches in the same form's outline.
+CREATE TABLE form_sense (
+  source_id       text COLLATE "C" NOT NULL REFERENCES source(id),
+  written_form_id integer NOT NULL,
+  position        integer NOT NULL,
+  length          integer NOT NULL,
+  sense_id        integer NOT NULL REFERENCES sense(id),
+  PRIMARY KEY (written_form_id, position, length),
+  FOREIGN KEY (written_form_id, position, length) REFERENCES form_part(written_form_id, position, length)
+);
+
+CREATE TABLE form_grammar_match (
+  source_id        text COLLATE "C" NOT NULL REFERENCES source(id),
+  grammar_point_id integer NOT NULL REFERENCES grammar_point(id),
+  written_form_id  integer NOT NULL,
+  position         integer NOT NULL,
+  length           integer NOT NULL CHECK (length >= 1),
+  PRIMARY KEY (grammar_point_id, written_form_id, position),
+  FOREIGN KEY (written_form_id, position) REFERENCES form_token(written_form_id, position)
+);
+
+CREATE INDEX form_grammar_match_form ON form_grammar_match(written_form_id);
+
 CREATE TABLE grammar_point_word (
   source_id        text COLLATE "C" NOT NULL REFERENCES source(id),
   grammar_point_id integer NOT NULL REFERENCES grammar_point(id),

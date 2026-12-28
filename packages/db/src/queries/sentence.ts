@@ -274,7 +274,7 @@ export async function readSentence(ctx: QueryContext, sourceId: string, ref: str
     ];
   });
 
-  const { tokens, words } = await outline(ctx, language, linked.tokens, links, inflected);
+  const { tokens, words } = await wordOutline(ctx, language, linked.tokens, links, inflected);
   const grammar = pointUses(matches, "grammar_point_id").flatMap(({ row, positions }): SentenceGrammar[] => {
     const point = summaries.get(Number(row.grammar_point_id));
     if (!point) return [];
@@ -333,8 +333,8 @@ async function wordLinks(ctx: QueryContext, { sentence }: { sentence: number }):
   );
 }
 
-/** The sentence's tokens, lexeme links and inflections. */
-async function outline(ctx: QueryContext,
+/** A sentence's or written form's tokens, lexeme links and inflections. */
+export async function wordOutline(ctx: QueryContext,
   language: string,
   linkedTokens: SentenceToken[],
   useRows: Row[],
@@ -344,7 +344,7 @@ async function outline(ctx: QueryContext,
   const lexemeIds = [...new Set(uses.map((u) => u.lexemeId))];
   const [headwords, senseRows] = await Promise.all([
     readHeadwords(ctx, lexemeIds),
-    ctx.all(
+    lexemeIds.length === 0 ? [] : ctx.all(
       `WITH lead AS MATERIALIZED (SELECT ids.value AS lexeme_id, ${leadSense("ids.value")} AS id FROM unnest($1::int[]) AS ids(value))
        SELECT s.lexeme_id, s.id, ${firstSenseGloss("s.id")} AS gloss, ${partsOfSpeech("s.id")} AS pos, s.id = lead.id AS lead
        FROM sense s JOIN lead ON lead.lexeme_id = s.lexeme_id WHERE s.lexeme_id = ANY($1::int[]) ORDER BY s.lexeme_id, s.position, s.id`,

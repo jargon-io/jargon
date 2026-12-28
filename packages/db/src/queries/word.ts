@@ -4,6 +4,7 @@ import { readForms } from "./bounds.ts";
 import { entryCharacters } from "./character.ts";
 import type { QueryContext, Row } from "./context.ts";
 import { mentionedIn } from "./explanation-links.ts";
+import { builtFrom, projectHeadwordParts, readFormParts } from "./form-parts.ts";
 import { frequencyStats } from "./frequency-stats.ts";
 import { linkedGrammar } from "./grammar.ts";
 import { byLevel, formLevel, ratingLevel, shareCuts } from "./levels.ts";
@@ -146,9 +147,8 @@ export async function hits(ctx: QueryContext, lexemeIds: number[]): Promise<Sear
 
 /**
  * The lexeme with this stable key and its complete forms, readings, senses and node list. The list includes
- * alternative forms, grammar points built on it, its characters, and the
- * words and names read as its headword is, the same name in its other spellings, and its sentences, one page of them
- * as `request` filters them.
+ * alternative forms, grammar points built on it, its characters, compounds that use it, and the words and names
+ * read as its headword is, the same name in its other spellings, and its sentences, one page as `request` filters them.
  */
 export async function readEntry(ctx: QueryContext, sourceId: string, ref: string, request: ListRequest = {}, kind?: "word" | "name"): Promise<Entry | undefined> {
   const [lexeme] = await ctx.all(
@@ -165,7 +165,8 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
   const tags = (rows: Row[] = []): Tag[] => rows.map((r) => ({ code: str(r.code), description: str(r.description) }));
   const texts = (rows: Row[] = []): string[] => rows.map((r) => str(r.text));
 
-  const [formRows, readingRows, senseRows, levelRows, frequencyRows, spellingSourceRows, [summary], headwords, stats, grammar, mentioned, dictionaries] = await Promise.all([
+  const language = str(lexeme.language);
+  const [formRows, readingRows, senseRows, levelRows, frequencyRows, spellingSourceRows, [summary], headwords, stats, grammar, mentioned, dictionaries, parts, compounds] = await Promise.all([
     ctx.all("SELECT id, text, script FROM written_form WHERE lexeme_id = $1 ORDER BY position", id),
     ctx.all("SELECT id, text, system FROM reading WHERE lexeme_id = $1 ORDER BY position", id),
     // How many of the word's listed sentences each sense is the chosen one in (`sentence_sense`), for its level: the
@@ -195,10 +196,12 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
       id,
     ),
     readHeadwords(ctx, [id]),
-    frequencyStats(ctx, str(lexeme.language)),
+    frequencyStats(ctx, language),
     linkedGrammar(ctx, { lexeme: id }),
     mentionedIn(ctx, `word:${str(lexeme.source_id)}/${str(lexeme.source_ref)}`),
     dictionaryEntries(ctx, id),
+    readFormParts(ctx, id, language),
+    builtFrom(ctx, id),
   ]);
   const formIds = formRows.map((f) => Number(f.id));
   const readingIds = readingRows.map((r) => Number(r.id));
@@ -339,10 +342,12 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
     ...spellingSourceRows.map((r) => str(r.source_id)),
     ...senseSources,
     ...grammar.sources,
+    ...parts.sources,
     ...dictionaries.sources,
     ...labelSources(ctx, [...[...labelsOf.values()].map((l) => l.labels), ...dictionaries.entries.flatMap((e) => e.senses.map((sense) => sense.labels))]),
   ];
   const headword = headwords.get(id)!;
+  const headwordParts = language === "ja" ? projectHeadwordParts(headword.text, parts.forms, readings) : undefined;
   const [zipf] = frequencies.filter((f) => f.scheme === "zipf")
     .sort((a, b) => b.value - a.value || Number(a.form === undefined) - Number(b.form === undefined));
   const rating = lexeme.rating == null ? undefined : Number(lexeme.rating);
@@ -361,12 +366,13 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
         : undefined;
   // The headword's characters first, for its reading character by character, then the other forms', for their furigana.
   const headwordCharacters = forms.find((f) => f.text === headword.text)?.characters ?? [];
-  const characters = await entryCharacters(ctx, [...new Set([...headwordCharacters, ...forms.flatMap((f) => f.characters)])], str(lexeme.language));
+  const characters = await entryCharacters(ctx, [...new Set([...headwordCharacters, ...forms.flatMap((f) => f.characters)])], language);
   const readingList = readings.map((r) => r.text);
   const head = new Set(headwordCharacters);
   const headForm = forms.find((f) => f.text === headword.text);
   const reading = headword.reading ?? (kanaOnly.test(headword.text) ? headword.text : readingList[0]);
-  const related = await relatedWords(ctx, id, str(lexeme.language), reading, lexeme.kind === "name" && firstSenseId !== undefined ? glossesOf(firstSenseId)[0]?.text : undefined);
+  const related = await relatedWords(ctx, id, language, reading, lexeme.kind === "name" && firstSenseId !== undefined ? glossesOf(firstSenseId)[0]?.text : undefined);
+  const compoundIds = new Set(compounds.map((r) => Number(r.lexeme_id)));
   const homophone = reading !== undefined && readingList.includes(reading) ? reading : undefined;
   // Its senses in the order its page lists them, beside its list: by their score (`senseScore`), ties in the source's
   // order. The first is the leading sense, whose glosses lead the page.
@@ -402,7 +408,14 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
       const relation = head.has(c.text) ? "headwordCharacter" : "formCharacter";
       return { kind: "character", key: `character/${c.text}`, id: c.text, relation, ...rated(c.rating, ratingLevel), tie: listRelation[relation], readings: [], place: i };
     }),
-    ...related.map((r, i): Feature => ({
+    ...compounds.map((r, i): Feature => {
+      const kana = katakanaToHiragana(str(r.reading ?? ""));
+      return {
+        ...wordFeature(r, "builtFrom", i),
+        readings: readingList.filter((r) => kana.includes(katakanaToHiragana(r))).slice(0, 1),
+      };
+    }),
+    ...related.filter((r) => !compoundIds.has(Number(r.lexeme_id))).map((r, i): Feature => ({
       ...wordFeature(r, r.relation, i),
       readings: r.relation === "homophone" && homophone ? [homophone] : [],
     })),
@@ -410,6 +423,7 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
   const sentences = await sentenceFeatures(ctx, { lexeme: id }, readingList);
   const listSources: string[] = [
     ...((summary?.listed_by ?? []) as unknown[]).map(str),
+    ...compounds.flatMap((r) => (r.source_ids as unknown[]).map(str)),
   ];
   const list = await nodeList(ctx, "entry", features, readingList, request, sentences, async (placed) => {
     const payloads = await listDetails(ctx, placed, { lexeme: id }, listSources);
@@ -423,7 +437,7 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
   return {
     sourceId: lexemeSource,
     ref: str(lexeme.source_ref),
-    language: str(lexeme.language),
+    language,
     headword: headword.text,
     ...(headword.reading === undefined ? {} : { reading: headword.reading }),
     forms,
@@ -441,6 +455,8 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
     ...(frequency === undefined ? {} : { frequency }),
     characters,
     grammar: grammar.points,
+    ...(parts.forms.length === 0 ? {} : { tokenized: parts.forms }),
+    ...(headwordParts === undefined ? {} : { headwordParts }),
     ...(dictionaries.entries.length > 0 ? { dictionaryEntries: dictionaries.entries } : {}),
     sources: [source, ...selectSources(ctx, [...new Set([...others, ...listSources])].filter((s) => s !== lexemeSource))],
   };

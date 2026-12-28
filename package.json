@@ -4,6 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@10.34.9",
   "scripts": {
+    "fixture": "node packages/build/src/fixture-cli.ts fixtures",
     "typecheck": "pnpm --recursive run typecheck",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run"

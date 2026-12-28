@@ -37,7 +37,11 @@ importers:
 
   packages/annotate: {}
 
-  packages/build: {}
+  packages/build:
+    dependencies:
+      '@jargon/db':
+        specifier: workspace:*
+        version: link:../db
 
   packages/db:
     dependencies:

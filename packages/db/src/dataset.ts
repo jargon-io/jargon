@@ -60,6 +60,13 @@ export async function analyzeDataset(db: TransactionSql): Promise<void> {
   if (tables.length) await db.unsafe(`ANALYZE ${tables.map(({ name }) => name).join(", ")}`);
 }
 
+/** The writable columns in the order used by binary COPY files. */
+export async function copyColumns(db: Db, table: string): Promise<{ name: string; sqlName: string; identity: boolean }[]> {
+  return db<{ name: string; sqlName: string; identity: boolean }[]>`
+    SELECT attname AS name, quote_ident(attname) AS "sqlName", attidentity <> '' AS identity FROM pg_attribute
+    WHERE attrelid = ${table}::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '' ORDER BY attnum`;
+}
+
 /**
  * Drops foreign keys, unique and check constraints, and secondary indexes from the dataset.
  * The returned function restores them after `COPY` so Postgres checks the complete tables in bulk.

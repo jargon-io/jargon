@@ -1,34 +1,51 @@
-import { readdir } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { analyzeDataset, connect, createDatasetSchema, deferConstraints, ensureVector } from "./dataset.ts";
+import { analyzeDataset, connect, copyColumns, createDatasetSchema, deferConstraints, ensureVector } from "./dataset.ts";
 import { readCopy } from "./export.ts";
 import { buildSchema, datasetId, datasetSchema, datasetsKept, finishDataset, hasDataset, pruneDatasets, publishDataset, type FinishOptions, type Published } from "./finish.ts";
 import { tables } from "./schema.ts";
 import { schemaVersion } from "./versions.ts";
 
 const suffix = ".copy.zst";
+export const packManifestFile = "manifest.json";
 
 export interface LoadOptions extends FinishOptions {
-  schemaVersion: string;
+  schemaVersion?: string;
   keep?: number;
+}
+
+function requireSchema(version: string): void {
+  if (version !== schemaVersion) {
+    throw new Error(`Dataset schema ${version} differs from the required schema ${schemaVersion}`);
+  }
 }
 
 /**
  * Loads a directory of per-table binary COPY streams compressed with zstd.
- * Each file uses its table's column order in the declared schema version. Omitted tables start empty.
+ * A pack declares the schema version in its manifest. For bare COPY files, pass the version explicitly.
+ * Each file uses its table's writable column order. Omitted tables start empty.
  */
-export async function loadDataset(url: string, directory: string, options: LoadOptions): Promise<Published> {
-  if (options.schemaVersion !== schemaVersion) {
-    throw new Error(`Dataset schema ${options.schemaVersion} differs from the required schema ${schemaVersion}`);
-  }
+export async function loadDataset(url: string, directory: string, options: LoadOptions = {}): Promise<Published> {
+  if (options.schemaVersion !== undefined) requireSchema(options.schemaVersion);
   const files = new Set<string>();
+  let hasManifest = false;
   for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (entry.name === packManifestFile && entry.isFile()) {
+      const manifest: unknown = JSON.parse(await readFile(join(directory, entry.name), "utf8"));
+      if (!manifest || typeof manifest !== "object" || !("schemaVersion" in manifest) || typeof manifest.schemaVersion !== "string") {
+        throw new Error("Pack manifest requires a schemaVersion");
+      }
+      requireSchema(manifest.schemaVersion);
+      hasManifest = true;
+      continue;
+    }
     const table = entry.name.slice(0, -suffix.length);
     if (!entry.name.endsWith(suffix) || !entry.isFile() || !tables.includes(table)) {
       throw new Error(`Invalid dataset member ${entry.name}`);
     }
     files.add(table);
   }
+  if (!hasManifest && options.schemaVersion === undefined) throw new Error("A schema version is required for bare COPY files");
   if (files.size === 0) throw new Error(`No dataset COPY files in ${directory}`);
 
   const { keep = datasetsKept, workers = 0, vectorIndexes = true } = options;
@@ -48,11 +65,9 @@ export async function loadDataset(url: string, directory: string, options: LoadO
       const restore = await deferConstraints(db);
       for (const table of tables) {
         if (!files.has(table)) continue;
-        const columns = await db<{ name: string; identity: boolean }[]>`
-          SELECT attname AS name, attidentity <> '' AS identity FROM pg_attribute
-          WHERE attrelid = ${table}::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '' ORDER BY attnum`;
+        const columns = await copyColumns(db, table);
         options.log?.(`load: ${table}`);
-        await readCopy(db, table, columns.map(({ name }) => name), join(directory, table + suffix));
+        await readCopy(db, table, columns.map(({ sqlName }) => sqlName), join(directory, table + suffix));
         for (const { name } of columns.filter(({ identity }) => identity)) {
           await db`SELECT setval(pg_get_serial_sequence(${table}, ${name}), max(${db(name)})) FROM ${db(table)}`;
         }

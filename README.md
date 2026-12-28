@@ -32,6 +32,24 @@ Run `actionlint` when you change a GitHub Actions workflow. CI pins its version
 and checksum in [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 Follow the [actionlint installation guide](https://github.com/rhysd/actionlint/blob/main/docs/install.md) to install it locally.
 
+### Fixture dataset
+
+Set `DATABASE_URL` to a local Postgres database with pgvector 0.7 or newer.
+The user needs permission to create schemas and install the extension.
+
+```sh
+pnpm fixture
+```
+
+The command uses the checked-in samples and prints the published dataset ID.
+It prints the pack directory on stderr. Pass a new directory as an argument
+to keep the pack at a specific path. See [the fixture sources](fixtures/).
+
+To run the database suite against the loaded fixture, set
+`JARGON_TEST_DATABASE_URL` to the same URL and `JARGON_TEST_FIXTURE_ID` to the
+printed ID before running `pnpm test`. The test user also needs permission to
+create temporary databases for the loader tests.
+
 ## Layout
 
 | Directory | Role |

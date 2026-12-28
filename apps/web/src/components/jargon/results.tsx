@@ -1,7 +1,7 @@
-import type { ListedNode, NodeListItem, SearchHit, SentenceSpeech } from "@jargon/db";
+import type { GrammarExplanation, ListedNode, NodeListItem, SearchHit } from "@jargon/db";
 import type { ReactNode } from "react";
 import { characterPath, entryPath, grammarPath, sentencePath } from "../../links.ts";
-import { Link } from "../ui/link.tsx";
+import { Recording } from "./media.tsx";
 import { Furigana, alignFurigana } from "./furigana.tsx";
 import { standingClass, wordRole } from "./roles.tsx";
 
@@ -20,31 +20,13 @@ export function WordResult({ word }: { word: SearchHit }) {
 }
 
 function Result({ href, children, detail, extra }: { href?: string; children: ReactNode; detail?: string; extra?: ReactNode }) {
-  const content = <>{children}{detail && <span className="block text-sm text-muted-foreground">{detail}</span>}</>;
+  const content = <>{children}{detail && <span className="block overflow-x-auto wrap-normal text-sm text-muted-foreground">{detail}</span>}</>;
   const className = "block min-w-0 px-4 py-3 break-words";
   return (
     <li className="overflow-hidden rounded-md border">
       {href ? <a href={href} className={`${className} hover:bg-accent`}>{content}</a> : <div className={className}>{content}</div>}
       {extra}
     </li>
-  );
-}
-
-function Recording({ speech }: { speech: SentenceSpeech }) {
-  const speaker = speech.voice ?? speech.author;
-  return (
-    <div className="px-4 pb-3">
-      <audio controls preload="none" className="h-9 w-full max-w-64" aria-label={speaker ? `Sentence spoken by ${speaker}` : "Sentence recording"}
-        data-controller="audio" data-action="play->audio#pauseOtherPlayers">
-        <source src={speech.url} type={speech.mime} />
-        <a href={speech.url}>Open recording</a>
-      </audio>
-      <p className="mt-1 text-xs text-muted-foreground">
-        <Link href={speech.page}>{speaker ?? speech.title ?? "Recording"}</Link>{" "}
-        {speech.machine && <span>Machine voice by {speech.machine} · </span>}
-        <Link href={speech.licenseUrl}>{speech.license}</Link>
-      </p>
-    </div>
   );
 }
 
@@ -60,7 +42,9 @@ export function nodeKey(node: ListedNode | NodeListItem): string {
   }
 }
 
-export function NodeResult({ node }: { node: ListedNode | NodeListItem }) {
+export function NodeResult({ node, explanations }: {
+  node: ListedNode | NodeListItem; explanations?: readonly GrammarExplanation[];
+}) {
   switch (node.kind) {
     case "word":
     case "name": return <WordResult word={node.word} />;
@@ -79,7 +63,7 @@ export function NodeResult({ node }: { node: ListedNode | NodeListItem }) {
       const speech = sentence.speech?.[0];
       return (
         <Result href={sentencePath(sentence)} detail={sentence.translations[0]?.text}
-          extra={speech && <Recording speech={speech} />}>
+          extra={speech && <Recording speech={speech} className="px-4 pb-3" />}>
           <span className="text-xl" lang={sentence.language}>{sentence.text}</span>
         </Result>
       );
@@ -94,6 +78,16 @@ export function NodeResult({ node }: { node: ListedNode | NodeListItem }) {
         />
       </Result>
     );
-    case "explanation": return <Result>{node.explanation.heading}</Result>;
+    case "explanation": {
+      const { sourceId, ref, heading } = node.explanation;
+      const explanation = explanations?.find((item) => item.sourceId === sourceId && item.ref === ref);
+      const paragraphs = explanation?.format !== "jargon" ? explanation?.text.split(/\n\s*\n/u) : undefined;
+      return (
+        <li className="col-span-full space-y-2 rounded-md border px-4 py-3" lang={explanation?.language}>
+          <h2 className="font-medium">{heading}</h2>
+          {paragraphs?.map((paragraph, index) => <p key={index} className="text-sm whitespace-pre-line">{paragraph}</p>)}
+        </li>
+      );
+    }
   }
 }

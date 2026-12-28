@@ -1,6 +1,7 @@
-import { lastPage, type ListedNode, type NodeListFilter, type NodeListItem, type NodeListFacets, type Page } from "@jargon/db";
+import { lastPage, type GrammarExplanation, type ListedNode, type NodeListFilter, type NodeListItem, type NodeListFacets, type Page } from "@jargon/db";
 import { createElement, type ReactNode } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu.tsx";
+import { listHref } from "../../links.ts";
 import { selectedLevels, toggleLevel } from "../../levels.ts";
 import { NodeResult, nodeKey } from "./results.tsx";
 
@@ -21,16 +22,6 @@ export function ListFrame({ children }: { children: ReactNode }) {
     "data-controller": "list",
     "data-action": "turbo:frame-load->list#focus",
   }, children);
-}
-
-export function listHref(url: URL, changes: Record<string, string | number | undefined>): string {
-  const params = new URLSearchParams(url.search);
-  for (const [key, value] of Object.entries(changes)) {
-    if (value === undefined) params.delete(key);
-    else params.set(key, String(value));
-  }
-  const query = params.toString();
-  return url.pathname + (query ? `?${query}` : "");
 }
 
 function Facet({
@@ -123,8 +114,9 @@ function Pager({ page, url, frame }: { page: Page; url: URL; frame?: string }) {
   );
 }
 
-export function ResultList({ items, filter, facets, page, url, frame, empty }: {
+export function ResultList({ items, filter, facets, page, url, frame, empty, explanations }: {
   items: readonly (ListedNode | NodeListItem)[];
+  explanations?: readonly GrammarExplanation[];
   filter: NodeListFilter;
   facets: NodeListFacets;
   page: Page;
@@ -140,7 +132,7 @@ export function ResultList({ items, filter, facets, page, url, frame, empty }: {
       {frame && filter.kind && facets.kind.values.length > 0 && <Sort url={url} frame={frame} order={filter.order} />}
       {items.length > 0 ? (
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
-          {items.map((node) => <NodeResult node={node} key={nodeKey(node)} />)}
+          {items.map((node) => <NodeResult node={node} key={nodeKey(node)} explanations={explanations} />)}
         </ul>
       ) : <p className="text-muted-foreground">{empty}</p>}
       <Pager page={page} url={url} frame={frame} />

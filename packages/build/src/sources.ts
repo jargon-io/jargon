@@ -5,7 +5,7 @@ import { gunzipSync } from "node:zlib";
 
 export interface SourcePin {
   readonly filename: string;
-  readonly url: string;
+  readonly url?: string;
   readonly sha256: string;
 }
 
@@ -30,18 +30,25 @@ export async function fetchPinned(pin: SourcePin, options: { directory?: string;
     const file = join(options.directory, pin.filename);
     return verify(await readFile(file), pin, file);
   }
+  const mirror = options.mirror;
+  if (!pin.url) {
+    if (!mirror) throw new Error(`${pin.filename}: set JARGON_SOURCE_DIR or JARGON_SOURCE_MIRROR`);
+    return download(mirrorUrl(mirror, pin), pin);
+  }
   try {
     return await download(pin.url, pin);
   } catch (upstream) {
-    if (!options.mirror) throw upstream;
-    const mirror = new URL(`${options.mirror.replace(/\/+$/, "")}/`);
-    const url = new URL(`sha256/${pin.sha256}`, mirror).href;
+    if (!mirror) throw upstream;
     try {
-      return await download(url, pin);
+      return await download(mirrorUrl(mirror, pin), pin);
     } catch (fallback) {
       throw new AggregateError([upstream, fallback], `Cannot fetch pinned ${pin.filename} (${upstream}). Mirror failed (${fallback}).`);
     }
   }
+}
+
+function mirrorUrl(base: string, pin: SourcePin): string {
+  return new URL(`sha256/${pin.sha256}`, `${base.replace(/\/+$/, "")}/`).href;
 }
 
 /** Reads the named regular JSON member of a verified gzip-compressed tar archive. */

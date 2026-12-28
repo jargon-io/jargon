@@ -24,9 +24,9 @@ const speech: SentenceSpeech = {
   mime: "audio/ogg", license: source.license, licenseUrl: source.licenseUrl,
 };
 const sentence: SentenceDetail = {
-  sourceId: source.id, ref: "sample", language: "en", text: "Sample sentence", license: source.license,
+  sourceId: source.id, ref: "sample", language: "en", text: "Sample sentence", author: "Sentence contributor", license: source.license,
   tokens: [], words: [], grammar: [], characters: [], sources: [source],
-  translations: [{ sourceId: source.id, ref: "translation", language: "en", text: "A translation", license: source.license }],
+  translations: [{ sourceId: source.id, ref: "translation", language: "en", text: "A translation", author: "Translation contributor", license: "CC-BY-2.0-FR" }],
   speech: [speech],
   pictures: [{ ...speech, mediaId: 2, url: "https://example.org/picture.png", mime: "image/png" }],
 };
@@ -120,6 +120,8 @@ describe("HTTP pages", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain("A translation");
+    expect(html).toMatch(/Sentence contributor[^<]*<a[^>]*>Dictionary<\/a> · <a[^>]*>CC0-1\.0<\/a>/);
+    expect(html).toMatch(/Translation contributor[^<]*<a[^>]*>Dictionary<\/a> · CC-BY-2\.0-FR/);
     expect(html).toMatch(/<audio[^>]*controls=""[^>]*>[\s\S]*voice\.ogg/);
     expect(html).toContain('<a href="https://example.org/picture.png"');
     expect(html).toMatch(/<\/audio><a[^>]*href="https:\/\/example\.org\/voice\.ogg"[^>]*>Open recording<\/a>/);

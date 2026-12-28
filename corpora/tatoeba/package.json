@@ -1,0 +1,11 @@
+{
+  "name": "@jargon/tatoeba",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "dependencies": {
+    "@jargon/build": "workspace:*"
+  }
+}

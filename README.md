@@ -94,6 +94,27 @@ at `sha256/<digest>`. For an offline build, set `JARGON_SOURCE_DIR` to a directo
 with all three original archives under the filenames in the pins. The same
 hash checks apply to mirror and local files.
 
+### Tatoeba sentence pack
+
+Build the Japanese sentences and their direct English translations with the same
+`DATABASE_URL` as the dictionary pack. Place the [pinned snapshot](corpora/tatoeba/src/pin.ts)
+in `JARGON_SOURCE_DIR`, or serve its original gzip bytes from `JARGON_SOURCE_MIRROR`
+at `sha256/<digest>`. The build verifies the gzip's SHA-256. The snapshot bundles
+one week's Japanese and English detailed sentences, direct links and CC0 lists.
+The [weekly exports](https://tatoeba.org/en/downloads) are replaced in place.
+
+```sh
+pnpm pack:tatoeba ./pack-tatoeba
+pnpm --filter @jargon/db dataset:load ./pack-ja ./pack-tatoeba
+pnpm --filter @jargon/web dev
+```
+
+The build keeps `CC-BY-2.0-FR` sentences with a recorded contributor and `CC0-1.0`
+sentences even when the contributor is absent. It skips sentences with a missing
+or unrecognized license. It removes links to skipped sentences and includes an
+English sentence only when it translates an included Japanese sentence. A
+Japanese sentence can have zero English translations.
+
 ### Load multiple packs
 
 Pass the pack directories to `dataset:load`, or set `JARGON_PACKS` to a

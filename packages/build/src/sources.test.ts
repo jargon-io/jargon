@@ -39,6 +39,18 @@ test("verifies mirror bytes after the publisher replaces its archive", async () 
   await expect(fetchPinned(pin, { mirror: "https://mirror.example/raw" })).rejects.toThrow(/Mirror failed.*SHA-256/);
 });
 
+test("verifies a mirror-only archive and names the settings when no source is configured", async () => {
+  const { filename, sha256 } = pin;
+  const archive = { filename, sha256 };
+  await expect(fetchPinned(archive)).rejects.toThrow(/JARGON_SOURCE_DIR or JARGON_SOURCE_MIRROR/);
+  const fetch = vi.fn().mockResolvedValueOnce(new Response("pinned bytes")).mockResolvedValueOnce(new Response("changed bytes"));
+  vi.stubGlobal("fetch", fetch);
+  const mirror = "https://mirror.example/raw/";
+  await expect(fetchPinned(archive, { mirror })).resolves.toEqual(bytes);
+  expect(fetch).toHaveBeenCalledWith(`${mirror}sha256/${sha256}`, expect.anything());
+  await expect(fetchPinned(archive, { mirror })).rejects.toThrow(/SHA-256 .* expected/);
+});
+
 test("reads only the named regular archive member", () => {
   const tar = Buffer.alloc(2048);
   const name = "dictionary.json";

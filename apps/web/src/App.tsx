@@ -102,8 +102,8 @@ export function Header({
 
 /**
  * The foot of every page: the sources of the data on screen by name, each linked to its credit, the models that made or
- * decided some of it, each linked to its section on the models page, links to both pages, and each record on screen
- * that its source asks to be credited one by one, linked to its page there with its author and license.
+ * decided some of it, each linked to its section on the models page, and links to both pages and the GitHub repository.
+ * Each record that its source asks to be credited one by one links to its page there with its author and license.
  * EDRDG's licence asks a site to acknowledge its files on each screen that shows their words, at the foot of the page.
  * A page's body credits no source: the footer does it, on a node's own page too.
  */
@@ -254,8 +254,8 @@ function Names({ items }: { items: ReactNode[] }) {
 
 /**
  * `sources` by name, each linked to its credit, the models among them by their short names, each linked to its section
- * on the models page, and links to the sources and models pages, the one on screen marked as current. `records` are
- * credited one by one under them, each with its author and license.
+ * on the models page, and links to the sources and models pages and the GitHub repository. The page on screen is marked
+ * as current. `records` are credited one by one under them, each with its author and license.
  * `credits` are sources the sources page doesn't list, such as a story's fixtures: each shows its credit in full.
  */
 export function SourcesFooter({
@@ -297,6 +297,8 @@ export function SourcesFooter({
         <Link href="/models" aria-current={current === "models" ? "page" : undefined}>
           Models
         </Link>
+        {" · "}
+        <Link href="https://github.com/jargon-io/jargon">GitHub</Link>
       </p>
       {records.length > 0 && (
         <ul aria-label="Credits" className="flex flex-col gap-1">

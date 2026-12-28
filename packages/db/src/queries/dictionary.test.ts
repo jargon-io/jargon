@@ -164,6 +164,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     const word = await dictionary.word("lexicon", "two", { kind: "sentence" });
     expect(word?.list?.items).toMatchObject([{ kind: "sentence", sentence: { ref: "b",
       tokens: [{ text: "猫", marked: true }, { text: "達", marked: true }, { text: "で" }, { text: "す" }, { text: "。" }],
+      words: expect.arrayContaining([expect.objectContaining({ positions: [0, 1], pos: [] })]),
     } }]);
     const sql = connect(url, { schema: datasetSchema(dataset) });
     try {
@@ -372,7 +373,7 @@ const fixture = `
     ('helper', 2, 'en', 'Copula', 'States what something is.');
   INSERT INTO grammar_point_match VALUES ('match-rule', 2, 2, 8, 2);
   INSERT INTO sentence_span VALUES ('span-rule', 2, 2, 2, 2);
-  INSERT INTO sentence_sense VALUES ('sense-rule', 2, 2, 1, 2);
+  INSERT INTO sentence_sense VALUES ('sense-rule', 2, 2, 1, 2), ('sense-rule', 2, 2, 2, 1);
   INSERT INTO grammar_explanation (source_id, grammar_point_id, source_ref, heading, language, text) VALUES
     ('helper', 1, 'explain', 'Presence', 'en', 'Indicates presence in a place.');
   INSERT INTO grammar_explanation (source_id, grammar_point_id, source_ref, heading, language, text, format) VALUES

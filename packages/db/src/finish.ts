@@ -512,7 +512,12 @@ export async function finishDataset(db: TransactionSql, options: Pick<FinishOpti
     await rate(db);
     await listedTranslations(db);
     for (const statement of sentenceFacts) await db.unsafe(statement);
+    // Tokens stored in sentence order can make ANALYZE underestimate distinct sentence IDs.
+    // After the hidden-sentence anti-join, that estimate can make a repeated scan of lexeme_copy look cheap.
+    const [planner] = await db<{ enable_nestloop: string }[]>`SHOW enable_nestloop`;
+    await db.unsafe("SET LOCAL enable_nestloop = off");
     for (const statement of sentenceLists) await db.unsafe(statement);
+    await db`SELECT set_config('enable_nestloop', ${planner!.enable_nestloop}, true)`;
     await characterSentences(db);
     await db.unsafe("DROP TABLE listed_translation, sentence_words, sentence_twin");
   });

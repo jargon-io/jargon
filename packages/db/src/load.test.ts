@@ -195,4 +195,72 @@ describe.skipIf(!adminUrl)("dataset load", () => {
       await rm(dir, { recursive: true, force: true });
     }
   }, 30_000);
+
+  test("disables nested loops only while building the lexeme sentence lists", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "jargon-clustered-tokens-"));
+    const database = new URL(url);
+    // Sample few token rows so the long, contiguous runs dominate the distinct count.
+    database.searchParams.set("options", "-c default_statistics_target=1 -c enable_nestloop=on");
+    const sql = connect(database.href);
+    try {
+      await sql.begin(async (source) => {
+        await createDatasetSchema(source, "clustered_tokens");
+        await insertSource(source, ["clustered", "Clustered tokens", "Fixture", "1", "", "", "", "CC0-1.0", "", ""]);
+        await source.unsafe(`
+          INSERT INTO lexeme (id, source_id, source_ref, language, kind)
+            VALUES (1, 'clustered', 'word', 'ja', 'word');
+          INSERT INTO sentence (id, source_id, source_ref, language, text, license)
+            SELECT id, 'clustered', id::text, 'ja', id::text, 'CC0-1.0' FROM generate_series(1, 2000) AS s(id);
+          INSERT INTO sentence_token (sentence_id, position, source_id, surface, lexeme_id)
+            SELECT s.id, t.position, 'clustered', '語', 1 FROM sentence s
+            CROSS JOIN LATERAL generate_series(0, CASE WHEN s.id <= 8 THEN 999 ELSE 0 END) AS t(position);
+          INSERT INTO sentence_hidden (sentence_id, source_id, kind)
+            SELECT id, 'clustered', 'other' FROM sentence WHERE id > 1000;
+        `);
+        for (const table of ["source", "lexeme", "sentence", "sentence_token", "sentence_hidden"]) {
+          const order = table === "sentence_token" ? " ORDER BY sentence_id, position" : "";
+          await writeCopy(source, `SELECT * FROM ${table}${order}`, join(dir, `${table}.copy.zst`));
+        }
+      });
+
+      // Observe the setting in the loader's transaction as each relevant table is created.
+      await sql.unsafe(`
+        CREATE TABLE public.finish_settings (relation text PRIMARY KEY, nestloop text NOT NULL);
+        CREATE FUNCTION public.record_finish_setting() RETURNS event_trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          INSERT INTO public.finish_settings
+            SELECT c.relname, current_setting('enable_nestloop')
+            FROM pg_event_trigger_ddl_commands() d JOIN pg_class c ON c.oid = d.objid
+            WHERE d.classid = 'pg_class'::regclass
+              AND c.relname IN ('sentence_words', 'lexeme_copy', 'lexeme_sentence', 'character_sentence_link');
+        END
+        $$;
+        CREATE EVENT TRIGGER record_finish_setting ON ddl_command_end
+          WHEN TAG IN ('CREATE TABLE', 'CREATE TABLE AS') EXECUTE FUNCTION public.record_finish_setting();
+      `);
+
+      const messages: string[] = [];
+      const { schema } = await loadDataset(database.href, dir, { ...options, vectorIndexes: false, log: (line) => messages.push(line) });
+      expect(await sql`SELECT relation, nestloop FROM public.finish_settings ORDER BY relation`).toEqual([
+        { relation: "character_sentence_link", nestloop: "on" },
+        { relation: "lexeme_copy", nestloop: "off" },
+        { relation: "lexeme_sentence", nestloop: "off" },
+        { relation: "sentence_words", nestloop: "on" },
+      ]);
+      const [stats] = await sql<{ estimate: number; hidden: number; visible: number }[]>`
+        SELECT CASE WHEN s.n_distinct < 0 THEN -s.n_distinct * c.reltuples ELSE s.n_distinct END AS estimate,
+          (SELECT count(*) FROM ${sql(schema)}.sentence_hidden) AS hidden,
+          (SELECT count(*) FROM ${sql(schema)}.lexeme_sentence) AS visible
+        FROM pg_stats s JOIN pg_class c ON c.oid = ${schema + ".sentence_token"}::regclass
+        WHERE s.schemaname = ${schema} AND s.tablename = 'sentence_token' AND s.attname = 'sentence_id'`;
+      expect(stats!.estimate).toBeLessThan(stats!.hidden);
+      expect(stats!.visible).toBe(1000);
+      expect(messages.filter((line) => line.startsWith("finish: "))).toEqual(
+        ["search", "ratings", "indexes", "analyze"].map((step) => expect.stringMatching(new RegExp(`^finish: ${step} [\\d.]+ s$`))),
+      );
+    } finally {
+      await sql.end();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

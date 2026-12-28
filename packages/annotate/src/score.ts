@@ -1,4 +1,4 @@
-import { compareSpans, type DroppedField, type Fields } from "./record.ts";
+import { compareSpans, hash, type DroppedField, type Fields } from "./record.ts";
 
 export const fieldNames = ["segmentation", "entry", "sense", "reading", "grammar"] as const;
 export type Field = typeof fieldNames[number];
@@ -59,6 +59,48 @@ function sameRecord(a: ScoredFields, b: ScoredFields): boolean {
 type GoldRecord = { fields: Positions; grammarAbsenceKnown: boolean };
 type Gold = Map<string, GoldRecord>;
 
+export type GoldRow = {
+  key: string;
+  text: string;
+  split: "development" | "held-out";
+  grammarAbsenceKnown: boolean;
+  fields: Record<Field, [string, string | null][]>;
+};
+
+export function readGold(rows: Iterable<unknown>) {
+  const gold: Gold = new Map();
+  const heldOut: string[] = [];
+  let number = 0;
+  for (const row of rows) {
+    number++;
+    if (!row || typeof row !== "object") throw new Error(`Expected a gold record object at row ${number}`);
+    const { key, text, split, grammarAbsenceKnown, fields } = row as GoldRow;
+    if (typeof text !== "string" || hash(text) !== key || gold.has(key)
+        || (split !== "development" && split !== "held-out") || typeof grammarAbsenceKnown !== "boolean"
+        || !fields || typeof fields !== "object") {
+      throw new Error(`Invalid or duplicate gold record at row ${number}`);
+    }
+    const positions = byField(() => new Map<string, FieldValue>());
+    for (const field of fieldNames) {
+      if (!Array.isArray(fields[field])) throw new Error(`Missing gold field in ${key} (${field})`);
+      for (const position of fields[field]) {
+        if (!Array.isArray(position) || position.length !== 2) {
+          throw new Error(`Invalid gold position in ${key} (${field})`);
+        }
+        const [at, value] = position;
+        if (typeof at !== "string" || (value !== null && typeof value !== "string") || positions[field].has(at)) {
+          throw new Error(`Invalid or duplicate gold position in ${key} (${field})`);
+        }
+        positions[field].set(at, value);
+      }
+    }
+    gold.set(key, { fields: positions, grammarAbsenceKnown });
+    if (split === "held-out") heldOut.push(key);
+  }
+  if (!gold.size) throw new Error("Expected at least one gold record");
+  return { gold, all: [...gold.keys()], heldOut };
+}
+
 function incompleteGrammar(answer: Positions): boolean {
   return answer.grammar.has("invalid:0");
 }
@@ -81,6 +123,18 @@ function majority(reviewers: Positions[]) {
     }
   }
   return { fields, grammarAbsenceKnown: reviewers.filter((answer) => !incompleteGrammar(answer)).length >= 2 };
+}
+
+export function buildGold(keys: readonly string[], reviewers: readonly Annotations[]): Gold {
+  const gold: Gold = new Map();
+  for (const key of keys) {
+    const answers = reviewers.flatMap((reviewer) => {
+      const answer = reviewer.get(key);
+      return answer ? [positions(answer)] : [];
+    });
+    if (answers.length >= 2) gold.set(key, majority(answers));
+  }
+  return gold;
 }
 
 function goldValue(expected: GoldRecord, field: Field, at: string) {
@@ -213,15 +267,10 @@ export function scoreExperiment(input: {
   cheap: Trials;
   unanimousReviewers?: readonly [Annotations, Annotations, Annotations];
 }) {
-  const gold: Gold = new Map();
+  const gold = buildGold(input.goldKeys, input.reviewers);
   const unanimous: string[] = [];
   const disputes: string[] = [];
   for (const key of input.goldKeys) {
-    const answers = input.reviewers.flatMap((reviewer) => {
-      const answer = reviewer.get(key);
-      return answer ? [positions(answer)] : [];
-    });
-    if (answers.length >= 2) gold.set(key, majority(answers));
     const [a, b, c] = (input.unanimousReviewers ?? input.reviewers).map((reviewer) => reviewer.get(key));
     if (a && b && c && sameRecord(a, b) && sameRecord(a, c)) unanimous.push(key);
     else disputes.push(key);

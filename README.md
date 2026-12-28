@@ -59,6 +59,7 @@ See the [installation guide](https://github.com/rhysd/actionlint/blob/main/docs/
 | [`corpora`](corpora/) | One directory per sentence corpus, such as [Tatoeba](corpora/tatoeba/README.md) |
 
 [Data packs](docs/packs.md) explains how data is built, released and loaded.
+See [Contribute sentence annotations](languages/ja/ANNOTATION.md#contribute-sentence-annotations) for the Japanese annotation workflow.
 [AGENTS.md](AGENTS.md) has the conventions for people and coding agents.
 
 ## License

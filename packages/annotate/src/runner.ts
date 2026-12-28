@@ -4,8 +4,9 @@ import { dirname, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Tiktoken } from "js-tiktoken/lite";
 import o200k from "js-tiktoken/ranks/o200k_base";
-import { auditJournal, Journal, nanosPerDollar, type Result } from "./journal.ts";
-import { addGrammarBySense, batchAnswers, hash, responseFormat, validate, type DroppedField,
+import { annotationRequest } from "./batch.ts";
+import { auditJournal, Journal, nanosPerDollar } from "./journal.ts";
+import { checkBatch, grammarRule, hash, isFullModelId, qualifiedModelPattern, responseFormat,
   type GrammarBySense, type Reference } from "./record.ts";
 
 export type Item = { text: string; hints: number };
@@ -44,6 +45,7 @@ const defaultLimits: RequestLimits = { context: maximumInputTokens + maximumOutp
 
 type Completion = {
   id?: string;
+  model?: string;
   usage?: { cost?: number; prompt_tokens?: number; completion_tokens?: number };
   choices?: { message?: { content?: string }; finish_reason?: string }[];
 };
@@ -58,9 +60,9 @@ function perMillion(rate: number): string {
   return Number((rate * 1e6).toPrecision(12)).toString();
 }
 
-function systemMessage(run: Run) {
-  const content = run.cache?.write === undefined ? run.system : [
-    { type: "text", text: run.system, cache_control: { type: "ephemeral" } },
+function systemMessage(system: string, cache: Run["cache"]) {
+  const content = cache?.write === undefined ? system : [
+    { type: "text", text: system, cache_control: { type: "ephemeral" } },
   ];
   return { role: "system", content };
 }
@@ -71,10 +73,10 @@ function coldPromptRate(run: Run): number {
 }
 
 function request(run: Run, items: Item[]) {
-  const user = run.prompt(items);
+  const { system, user, outputSchema } = annotationRequest(run, items);
   // A UTF-8 byte bound covers byte-level tokenization, with room for message
   // framing and any schema included before the cache breakpoint.
-  const prefixLimit = Buffer.byteLength(run.system) + responseBytes + 1024;
+  const prefixLimit = Buffer.byteLength(system) + responseBytes + 1024;
   const inputLimit = prefixLimit + Buffer.byteLength(user);
   const answerEstimate = 32 + items.reduce((n, item) => n + 30 + 44 * item.hints, 0);
   const reasoningTokens = run.reasoning && run.reasoning.effort !== "none" ? run.reasoning.outputTokens : 0;
@@ -84,8 +86,8 @@ function request(run: Run, items: Item[]) {
   const completionPrice = perMillion(run.rates.completion);
   const body = {
     model: run.model,
-    messages: [systemMessage(run), { role: "user", content: user }],
-    response_format: responseFormat,
+    messages: [systemMessage(system, run.cache), { role: "user", content: user }],
+    response_format: { ...responseFormat, json_schema: { ...responseFormat.json_schema, schema: outputSchema } },
     max_tokens: outputLimit,
     ...(run.reasoning ? { reasoning: { effort: run.reasoning.effort } } : {}),
     usage: { include: true },
@@ -201,6 +203,7 @@ export async function verifyRoute(run: Run, signal?: AbortSignal, send = fetch):
 }
 
 function verifyRun(run: Run): void {
+  if (!qualifiedModelPattern.test(run.model)) throw new Error("Run needs a model ID in vendor/model form");
   if (!run.items.length) throw new Error("No sentences in the run");
   if (new Set(run.items.map(({ text }) => text)).size !== run.items.length) throw new Error("Duplicate sentence text");
   if (!Number.isSafeInteger(run.batchSize) || run.batchSize < 1 || !Number.isSafeInteger(run.attempts) || run.attempts < 1) {
@@ -236,7 +239,7 @@ export function estimate(run: Run, inputCounts = new Map<string, number>()) {
   let reserved = 0;
   const prefixTokens = run.cache ? tokenizer.encode(run.system, [], []).length : 0;
   const price = (call: ReturnType<typeof request>) => {
-    const payload = JSON.stringify([call.body.messages, responseFormat]);
+    const payload = JSON.stringify([call.body.messages, call.body.response_format]);
     const key = hash(payload);
     let input = inputCounts.get(key);
     if (input === undefined) {
@@ -357,35 +360,17 @@ async function getUsage(answer: Completion, generation: string, key: string, sen
 }
 
 function checkAnswers(answer: Completion, batch: Item[], run: Run) {
-  const records: Result[] = [];
-  const rejected: { key: string; error: string }[] = [];
-  let answers = new Map<number, unknown>();
+  let value: unknown;
   try {
     const choice = answer.choices?.[0];
     if (choice?.finish_reason === "stop" && typeof choice.message?.content === "string") {
-      answers = batchAnswers(JSON.parse(choice.message.content), batch.length);
+      value = JSON.parse(choice.message.content);
     }
   } catch {
     // A malformed completion is billed and its sentences can be retried.
   }
-  const rule = grammarRule(run);
-  for (const [index, { text }] of batch.entries()) {
-    const key = hash(text);
-    try {
-      const value = answers.get(index + 1);
-      if (!value) throw new Error("Missing or duplicate answer");
-      const dropped: DroppedField[] = [];
-      const fields = validate(value, text, run.reference, dropped);
-      if (run.grammarBySense) fields.grammar = addGrammarBySense(fields, run.grammarBySense, run.reference.points);
-      records.push({ key, annotation: { text, ...fields, by: {
-        model: run.model, prompt: run.promptVersion, lexicon: run.lexiconVersion,
-        ...(rule ? { grammarRule: rule } : {}),
-      } }, ...(dropped.length ? { dropped } : {}) });
-    } catch (error) {
-      rejected.push({ key, error: error instanceof Error ? error.message : "Invalid annotation" });
-    }
-  }
-  return { records, rejected };
+  const model = answer.model ?? run.model;
+  return checkBatch(value, batch.map(({ text }) => text), run, isFullModelId(model) ? model : undefined, "openrouter");
 }
 
 export function writeRecords(path: string, rows: Iterable<unknown>): void {
@@ -393,10 +378,6 @@ export function writeRecords(path: string, rows: Iterable<unknown>): void {
   const temporary = `${path}.${process.pid}.tmp`;
   writeFileSync(temporary, Array.from(rows, (row) => JSON.stringify(row) + "\n").join(""));
   renameSync(temporary, path);
-}
-
-function grammarRule(run: Run): string | undefined {
-  return run.grammarBySense ? `sense@${hash(JSON.stringify(run.grammarBySense))}` : undefined;
 }
 
 function fingerprint(run: Run) {
@@ -482,7 +463,12 @@ export async function annotate(
     };
   } finally {
     try {
-      writeRecords(options.output, keys.flatMap((key) => journal.records.get(key) ?? []));
+      writeRecords(options.output, keys.flatMap((key) => {
+        const result = journal.records.get(key);
+        if (!result) return [];
+        const { annotation } = result;
+        return { ...result, annotation: { ...annotation, by: { ...annotation.by, route: "openrouter" } } };
+      }));
     } finally {
       journal.close();
     }

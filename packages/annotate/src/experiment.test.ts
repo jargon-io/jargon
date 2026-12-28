@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { annotate, auditRun, estimate, hash, scoreExperiment, validate, verifyRoute,
+import { annotate, auditRun, estimate, hash, makeBatch, scoreExperiment, validate, verifyRoute,
   type DroppedField, type Fields, type Run, type ScoredFields } from "./index.ts";
 
 const linked = { span: [0, 1], entry: "source/one", sense: 1, reading: "a" } as const;
@@ -40,6 +40,15 @@ it("reserves before sending, journals a rejected reply, and skips a completed re
     expect(send).toHaveBeenCalledTimes(0);
     const paid = { ...options, budget: 2 * firstPassCeilingUsd };
     expect(await annotate(run, paid, send)).toMatchObject({ records: 1, spentUsd: 0.0002 });
+    const key = hash(run.items[0]!.text);
+    const batch = makeBatch({ ...run, texts: new Map([[key, run.items[0]!.text]]),
+      prompt: () => run.prompt(run.items) }, "00000000-0000-0000-0000-000000000001", [key]);
+    const request = JSON.parse(String(send.mock.calls[0]?.[1]?.body));
+    expect({ system: batch.system, user: batch.user }).toEqual({ system: "Annotate.", user: "a" });
+    expect(request.messages).toEqual([{ role: "system", content: "Annotate." }, { role: "user", content: "a" }]);
+    expect(request.response_format).toEqual({ type: "json_schema", json_schema: { name: "sentence_annotations", strict: true,
+      schema: { type: "object", required: ["annotations"], additionalProperties: false,
+        properties: { annotations: batch.answerSchema.properties.annotations } } } });
     expect(auditRun(run, options.journal).calls.map(({ rejected }) => rejected)).toEqual([1, 0]);
     expect(await annotate(run, paid, send)).toMatchObject({ records: 1, spentUsd: 0.0002 });
     expect(new URL(String(send.mock.calls[2]?.[0])).pathname).toBe("/api/v1/generation");
@@ -78,6 +87,24 @@ it("journals mapped grammar once per occurrence and binds the rule to the run", 
     expect(() => auditRun({ ...mapped, grammarBySense: undefined }, options.journal)).toThrow("different run");
     await annotate(mapped, options, send);
     expect(send).toHaveBeenCalledTimes(1);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+it("records the full model reported by OpenRouter when the request uses an alias", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "annotate-"));
+  const routed = { ...run, model: "openrouter/auto" };
+  const send = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({
+    id: "id", model: "example/model-v2", usage: { cost: 0.0001, prompt_tokens: 3, completion_tokens: 5 },
+    choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ annotations: [{ number: 1, ...fields }] }) } }],
+  }));
+  const options = { journal: join(tmp, "work.jsonl"), output: join(tmp, "records.jsonl"), apiKey: "test-key",
+    budget: estimate(routed).firstPassCeilingUsd };
+  try {
+    await annotate(routed, options, send);
+    const result = JSON.parse(readFileSync(options.output, "utf8"));
+    expect(result.annotation.by).toMatchObject({ model: "example/model-v2", route: "openrouter" });
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

@@ -3,5 +3,7 @@ export function packageName(): string {
 }
 
 export * from "./record.ts";
+export * from "./batch.ts";
+export * from "./batch-queue.ts";
 export * from "./score.ts";
 export * from "./runner.ts";

@@ -7,3 +7,6 @@ export const characterPath = (text: string) => `/character/${encodeURIComponent(
 export const grammarPath = (slug: string) => `/grammar/${encodeURIComponent(slug)}`;
 export const sentencePath = ({ sourceId, ref }: { sourceId: string; ref: string }) =>
   `/sentence/${encodeURIComponent(sourceId)}/${encodeURIComponent(ref)}`;
+
+export const sourcesPath = "/sources";
+export const sourcePath = (id: string) => `${sourcesPath}#${encodeURIComponent(id)}`;

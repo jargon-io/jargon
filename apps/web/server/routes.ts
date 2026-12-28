@@ -1,15 +1,16 @@
-import type { Dictionary, Entry, Home, ListRequest, NodeListFilter, SearchResponse } from "@jargon/db";
+import type { Dictionary, Entry, Home, ListRequest, NodeListFilter, SearchResponse, SourceList } from "@jargon/db";
 import { boundEntry } from "../src/bounds.ts";
 import { levelQuery } from "../src/levels.ts";
-import { entryPattern } from "../src/links.ts";
+import { entryPattern, sourcesPath } from "../src/links.ts";
 
 export type View =
   | { kind: "entry"; data: Entry; title: string; url: URL }
   | { kind: "home"; data: Home; title: string; url: URL }
   | { kind: "search"; data: SearchResponse; title: string; url: URL }
+  | { kind: "sources"; data: SourceList; title: string; url: URL }
   | { kind: "error"; title: string; url: URL };
 
-export type PageDictionary = Pick<Dictionary, "home" | "search" | "word">;
+export type PageDictionary = Pick<Dictionary, "home" | "search" | "word" | "name" | "sourceList">;
 
 interface Page {
   paths: readonly string[];
@@ -59,7 +60,8 @@ export const pages: Page[] = [
     missing: "No such entry",
     async load(dictionary, { source, ref }, url) {
       if (!source || !ref || source.includes("\0") || ref.includes("\0")) return;
-      const entry = await dictionary.word(source, ref, listRequest(url));
+      const request = listRequest(url);
+      const entry = await dictionary.word(source, ref, request) ?? await dictionary.name(source, ref, request);
       if (!entry) return;
       const data = boundEntry(entry, {
         senses: value(url, "senses") === "all",
@@ -67,6 +69,12 @@ export const pages: Page[] = [
         readings: value(url, "readings") === "all",
       });
       return { kind: "entry", data, title: data.headword, url };
+    },
+  },
+  {
+    paths: [sourcesPath],
+    async load(dictionary, _params, url) {
+      return { kind: "sources", data: await dictionary.sourceList(), title: "Sources", url };
     },
   },
 ];

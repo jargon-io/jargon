@@ -95,10 +95,14 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     expect(word?.tokenized).toBeUndefined();
     expect(word?.headwordParts).toBeUndefined();
     expect((await dictionary.word("lexicon", "two"))?.senses?.[0]?.usage).toBeUndefined();
-    const uncounted = await dictionary.word("lexicon", "pair");
-    expect(uncounted).toBeDefined();
-    expect(uncounted?.frequency).toMatchObject({ value: 1.5, derived: { from: "none" } });
     expect(await dictionary.word("lexicon", "missing")).toBeUndefined();
+  });
+
+  test("identifies listed levels and the rating floor as separate frequency estimates", async () => {
+    const listed = await dictionary.word("lexicon", "pair");
+    expect(listed?.frequency).toMatchObject({ value: 3, derived: { from: "level" } });
+    const uncounted = await dictionary.name("lexicon", "name");
+    expect(uncounted?.frequency).toMatchObject({ value: 1.5, derived: { from: "none" } });
   });
 
   test("lists a word's sentences in pages and hides examples flagged by the dataset", async () => {
@@ -294,6 +298,7 @@ const fixture = `
     ('characters', 33495, 'ja', 0, 'en', 'seedling');
   INSERT INTO character_level VALUES ('characters', 29483, 'ja', 'fixture-level', 'A', 1);
   INSERT INTO character_stroke_count VALUES ('characters', 29483, 'ja', 11);
+  INSERT INTO lexeme_level VALUES ('helper', 4, 'jlpt', 'N1', 5);
   INSERT INTO lexeme_frequency VALUES ('helper', 1, 'zipf', 5, 1), ('helper', 2, 'zipf', 4, 3);
   INSERT INTO written_form_frequency (source_id, written_form_id, scheme, key, value) VALUES
     ('counts', 1, 'zipf', '猫', 6), ('helper', 1, 'zipf', '猫', 5),

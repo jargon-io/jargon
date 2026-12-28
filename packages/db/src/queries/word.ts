@@ -1,4 +1,4 @@
-import { wordRating, zipfOfRating } from "../difficulty.ts";
+import { wordRating, zipfOfLevels, zipfOfRating } from "../difficulty.ts";
 import { searchText } from "../search.ts";
 import { readForms } from "./bounds.ts";
 import { entryCharacters } from "./character.ts";
@@ -13,7 +13,7 @@ import { listRelation, listWeights } from "./ranking.ts";
 import { hiraganaToKatakana, katakanaToHiragana } from "./romaji.ts";
 import { groupBy, kanaOnly, mentionFeature, rated, str, wordFeature } from "./shared.ts";
 import { selectSources } from "./source.ts";
-import type { DictionaryEntry, Entry, EntryGloss, EntrySenseTag, SearchHit, Tag } from "./types.ts";
+import type { DictionaryEntry, Entry, EntryGloss, EntrySenseTag, LevelBasis, SearchHit, Tag } from "./types.ts";
 import { labelSources, senseLabels, tagKey, wordLabels } from "./usage.ts";
 import { formTie, senseDecay, senseScore } from "./wall.ts";
 
@@ -346,12 +346,18 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
   const [zipf] = frequencies.filter((f) => f.scheme === "zipf")
     .sort((a, b) => b.value - a.value || Number(a.form === undefined) - Number(b.form === undefined));
   const rating = lexeme.rating == null ? undefined : Number(lexeme.rating);
+  const storedRating = rating === undefined ? undefined : Math.fround(rating);
+  // Match the precision of the dataset's `real` rating column.
+  const ratingBasis: LevelBasis = {
+    from: zipfOfLevels(levels) !== undefined && storedRating === Math.fround(wordRating(undefined, levels)) ? "level"
+      : storedRating === Math.fround(wordRating(undefined)) ? "none" : "sentences",
+  };
   const frequency = stats.wordCount === 0
     ? undefined
     : zipf !== undefined
       ? { ...stats.word(zipf.value), ...(zipf.form === undefined ? { derived: { from: "sentences" as const } } : {}) }
       : rating !== undefined
-        ? { ...stats.word(zipfOfRating(rating)), derived: rating === wordRating(undefined) ? { from: "none" as const } : { from: "sentences" as const } }
+        ? { ...stats.word(zipfOfRating(rating)), derived: ratingBasis }
         : undefined;
   // The headword's characters first, for its reading character by character, then the other forms', for their furigana.
   const headwordCharacters = forms.find((f) => f.text === headword.text)?.characters ?? [];

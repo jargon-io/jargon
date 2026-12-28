@@ -37,7 +37,7 @@ export interface Level {
 }
 
 /** The Zipf the easiest of `levels` stands for, or undefined when no scheme has a mapping. */
-function zipfOfLevels(levels: readonly Level[]): number | undefined {
+export function zipfOfLevels(levels: readonly Level[]): number | undefined {
   const values = levels.flatMap((l) => (levelZipf[l.scheme] ? [levelZipf[l.scheme]!(l.rank)] : []));
   return values.length > 0 ? Math.max(...values) : undefined;
 }

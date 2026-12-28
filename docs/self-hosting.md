@@ -37,14 +37,21 @@ After a crash or power loss, run
 - Your own Postgres: set `DATABASE_URL` on `load` and `web`, then remove the
   `db` service and `load`'s `depends_on`. Your Postgres needs pgvector
   0.7 or newer and a user who can create schemas and install the extension.
-- Search by meaning: add `embeddings` to `JARGON_PACKS` on `load` alongside
-  `ja` and `tatoeba`, set `OPENROUTER_API_KEY` on `web`, then
-  [reload the dataset](#update). The default Compose setup serves text search.
-  The pack adds a 241 MiB download. Allow about 2 GiB of Postgres storage.
-  Building the vector indexes took 5 min 35 s in the release check, with two
-  parallel workers. The default setup uses none, so expect it to take longer. To
-  use two, set `JARGON_INDEX_WORKERS: "2"` on `load` and raise `db`'s
-  `shm_size` to `2g`.
+- Search by meaning: add `embeddings` to `JARGON_PACKS` on `load`, keeping
+  `ja` and `tatoeba`. With the default packs, the value is
+  `ja,kanjivg,kradfile,tatoeba,embeddings`. Set `OPENROUTER_API_KEY` on `web`,
+  then [reload the dataset](#update). The default Compose setup serves text search.
+  The pack adds a 241 MiB download. On a VM with 4 vCPUs (AMD Ryzen 7 4800U)
+  and 8 GiB RAM, one fresh load of the four default packs took 5 min 42 s
+  and left a 1.63 GiB database. With `embeddings`, the load took 39 min 44 s
+  and left a 3.45 GiB database. Timing starts after the pack archives are
+  downloaded and unpacked. Allow extra disk space for downloaded and unpacked
+  packs, PostgreSQL WAL, temporary files, and any datasets retained from earlier
+  loads.
+  Both vector indexes built with the defaults of 1 GiB of database shared
+  memory, 1 GiB of index-build memory, and no parallel workers. To use two
+  parallel workers as in the release workflow, set `JARGON_INDEX_WORKERS: "2"`
+  on `load` and raise `db`'s `shm_size` to `2g`.
   Each new query sent to OpenRouter is a paid call.
   [Pack details](packs.md#search-by-meaning)
 - Image version: each build is also tagged

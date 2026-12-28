@@ -1,8 +1,7 @@
 import { createReadStream } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
-import { readPackManifest, stagePackTable, tatoebaExcludedRefs, withPackSchema } from "@jargon/build";
+import { lfLines, readPackManifest, stagePackTable, tatoebaExcludedRefs, withPackSchema } from "@jargon/build";
 import { pickSample } from "./sample-coverage.ts";
 import type { Input, Lexeme, Point, Sample, Token } from "./annotation.ts";
 
@@ -12,8 +11,7 @@ async function analyzerHints(path: string | undefined, samples: { sourceRef: str
   const hints = new Map<string, Token[]>();
   if (path === undefined) return hints;
   const selected = new Map(samples.map(({ sourceRef, text }) => [sourceRef, text]));
-  const lines = createInterface({ input: createReadStream(path), crlfDelay: Infinity });
-  for await (const line of lines) {
+  for await (const line of lfLines(createReadStream(path))) {
     const { sourceRef, text, tokens } = JSON.parse(line) as Pick<Sample, "sourceRef" | "text" | "tokens">;
     if (selected.get(sourceRef) !== text) continue;
     if (hints.has(sourceRef) || !tokens.length || tokens.some(({ position }, i) => position !== i)

@@ -1,8 +1,7 @@
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
-import { buildPack, CopyRows, fetchPinned, insertSource, type Db, type PackManifest } from "@jargon/build";
-import { lfLines } from "./lines.ts";
+import { lfLines, buildPack, CopyRows, fetchPinned, insertSource, type Db, type PackManifest } from "@jargon/build";
 import { cc0, license, pin, release } from "./pin.ts";
 
 const sourceId = "tatoeba";

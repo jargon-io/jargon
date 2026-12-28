@@ -1,16 +1,19 @@
-import type { Dictionary, Entry, Home, ListRequest, NodeListFilter, SearchResponse, SourceList } from "@jargon/db";
-import { boundEntry } from "../src/bounds.ts";
+import type { Character, Dictionary, Entry, GrammarPoint, Home, ListRequest, NodeListFilter, SearchResponse, SentenceDetail, SourceList } from "@jargon/db";
+import { boundCharacter, boundEntry, boundSentence } from "../src/bounds.ts";
 import { levelQuery } from "../src/levels.ts";
-import { entryPattern, sourcesPath } from "../src/links.ts";
+import { characterPattern, entryPattern, grammarPattern, sentencePattern, sourcesPath } from "../src/links.ts";
 
 export type View =
   | { kind: "entry"; data: Entry; title: string; url: URL }
+  | { kind: "character"; data: Character; title: string; url: URL }
+  | { kind: "grammar"; data: GrammarPoint; title: string; url: URL }
+  | { kind: "sentence"; data: SentenceDetail; title: string; url: URL }
   | { kind: "home"; data: Home; title: string; url: URL }
   | { kind: "search"; data: SearchResponse; title: string; url: URL }
   | { kind: "sources"; data: SourceList; title: string; url: URL }
   | { kind: "error"; title: string; url: URL };
 
-export type PageDictionary = Pick<Dictionary, "home" | "search" | "word" | "name" | "sourceList">;
+export type PageDictionary = Pick<Dictionary, "home" | "search" | "word" | "name" | "sourceList" | "character" | "grammarPoint" | "sentence">;
 
 interface Page {
   paths: readonly string[];
@@ -69,6 +72,37 @@ export const pages: Page[] = [
         readings: value(url, "readings") === "all",
       });
       return { kind: "entry", data, title: data.headword, url };
+    },
+  },
+  {
+    paths: [characterPattern],
+    missing: "No such character",
+    async load(dictionary, { text }, url) {
+      if (!text || [...text].length !== 1 || text === "\0") return;
+      const character = await dictionary.character(text, listRequest(url));
+      if (!character) return;
+      const data = boundCharacter(character, value(url, "readings") === "all");
+      return { kind: "character", data, title: data.text, url };
+    },
+  },
+  {
+    paths: [grammarPattern],
+    missing: "No such grammar point",
+    async load(dictionary, { slug }, url) {
+      if (!slug || slug.includes("\0")) return;
+      const data = await dictionary.grammarPoint(slug, listRequest(url));
+      if (data) return { kind: "grammar", data, title: data.pattern, url };
+    },
+  },
+  {
+    paths: [sentencePattern],
+    missing: "No such sentence",
+    async load(dictionary, { source, ref }, url) {
+      if (!source || !ref || source.includes("\0") || ref.includes("\0")) return;
+      const sentence = await dictionary.sentence(source, ref, listRequest(url));
+      if (!sentence) return;
+      const data = boundSentence(sentence, value(url, "translations") === "all");
+      return { kind: "sentence", data, title: data.text, url };
     },
   },
   {

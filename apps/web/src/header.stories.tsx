@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Header } from "./App.tsx";
+import { Header } from "./components/jargon/header.tsx";
 
 const meta = {
   title: "Jargon/Header",

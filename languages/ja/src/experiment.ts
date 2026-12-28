@@ -72,7 +72,8 @@ async function main() {
   const selected: readonly RunName[] = chosen ? [chosen] : runNames;
 
   if (values.estimate) {
-    console.log(json(selected.map((name) => ({ run: name, ...estimate(runs.get(name)!) }))));
+    const inputCounts = new Map<string, number>();
+    console.log(json(selected.map((name) => ({ run: name, ...estimate(runs.get(name)!, inputCounts) }))));
     return;
   }
   const out = values.out;

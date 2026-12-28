@@ -91,9 +91,14 @@ function request(run: Run, items: Item[]) {
       },
     },
   };
-  const priceCeiling = { prompt: Math.max(coldPromptRate(run), Number(promptPrice) / 1e6),
+  const priceCeiling = { prompt: Math.max(run.rates.prompt, Number(promptPrice) / 1e6),
     completion: Math.max(run.rates.completion, Number(completionPrice) / 1e6), request: run.rates.request };
-  return { body, inputLimit, outputEstimate, maximum: costInNanos(priceCeiling, inputLimit, outputLimit) };
+  // Providers can include message framing and the schema before the breakpoint.
+  const prefixLimit = inputLimit - Buffer.byteLength(user);
+  const writePremium = Math.max(0, coldPromptRate(run) - priceCeiling.prompt);
+  const maximum = costInNanos(priceCeiling, inputLimit, outputLimit)
+    + Math.ceil(prefixLimit * writePremium * nanosPerDollar);
+  return { body, inputLimit, outputEstimate, maximum };
 }
 
 function fits(run: Run, call: ReturnType<typeof request>, limits: RequestLimits): boolean {
@@ -178,7 +183,7 @@ function verifyRun(run: Run): void {
       || run.maxInputTokens < 1 || run.maxInputTokens > maximumInputTokens)) throw new Error("Invalid input token limit");
 }
 
-export function estimate(run: Run) {
+export function estimate(run: Run, inputCounts = new Map<string, number>()) {
   verifyRun(run);
   let calls = 0;
   let inputTokens = 0;
@@ -189,7 +194,13 @@ export function estimate(run: Run) {
   const prefixTokens = run.cache ? tokenizer.encode(run.system, [], []).length : 0;
   for (const batch of batches(run, run.items, run.batchSize)) {
     const call = request(run, batch);
-    const input = tokenizer.encode(JSON.stringify([call.body.messages, responseFormat]), [], []).length;
+    const payload = JSON.stringify([call.body.messages, responseFormat]);
+    const key = hash(payload);
+    let input = inputCounts.get(key);
+    if (input === undefined) {
+      input = tokenizer.encode(payload, [], []).length;
+      inputCounts.set(key, input);
+    }
     calls++;
     inputTokens += input;
     outputTokens += call.outputEstimate;

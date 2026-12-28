@@ -45,6 +45,14 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm build
+      - name: Load the fixture pack
+        id: fixture
+        run: |
+          id=$(pnpm --silent fixture "$RUNNER_TEMP/jargon-fixture")
+          echo "dataset_id=$id" >> "$GITHUB_OUTPUT"
+        env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/jargon_test
       - run: pnpm test
         env:
           JARGON_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/jargon_test
+          JARGON_TEST_FIXTURE_ID: ${{ steps.fixture.outputs.dataset_id }}

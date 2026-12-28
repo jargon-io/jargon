@@ -6,7 +6,7 @@ const [directory, version] = process.argv.slice(2);
 if (directory === "--schema-version") {
   console.log(schemaVersion);
 } else {
-  if (!directory || !version) throw new Error("usage: dataset:load <copy directory> <schema version>");
+  if (!directory) throw new Error("usage: dataset:load <pack or COPY directory> [schema version]");
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is required");
   const { id } = await loadDataset(url, resolve(process.env.INIT_CWD ?? process.cwd(), directory), {

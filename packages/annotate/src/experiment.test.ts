@@ -2,7 +2,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { annotate, auditRun, estimate, hash, scoreExperiment, validate, verifyRoute, type DroppedField, type Fields, type Run } from "./index.ts";
+import { annotate, auditRun, estimate, hash, scoreExperiment, validate, verifyRoute,
+  type DroppedField, type Fields, type Run, type ScoredFields } from "./index.ts";
 
 const linked = { span: [0, 1], entry: "source/one", sense: 1, reading: "a" } as const;
 const fields: Fields = { units: [{ ...linked, span: [0, 1] }], grammar: [{ point: "point", spans: [[0, 1]] }] };
@@ -90,6 +91,26 @@ it("scores majority absence as an extra and counts a missing reading for a match
   expect(outcome.accuracy.annotator.grammar).toEqual({ correct: 0, total: 1 });
   expect(outcome.cheapAgreement.agreedFieldAccuracy.grammar).toEqual({ correct: 0, total: 1 });
   expect(outcome.readingWhenEntryMatches.annotator).toEqual({ correct: 0, total: 1, missing: 1 });
+});
+
+it("excludes undecided grammar when a reviewer dropped a grammar field", () => {
+  const key = hash("a");
+  const answer = new Map([[key, fields]]);
+  const absent = new Map([[key, { ...fields, grammar: [] }]]);
+  const repaired = new Map<string, ScoredFields>([[key, { ...fields, grammar: [], dropped: [{ kind: "grammar" }] }]]);
+  const outcome = scoreExperiment({ sampleKeys: [key], goldKeys: [key], reviewers: [answer, absent, repaired],
+    baseline: absent, annotator: answer, cheap: [answer, answer] });
+  expect(outcome.goldFields.grammar).toEqual({ items: 0, undecided: 1 });
+  expect(outcome.accuracy.annotator.grammar).toEqual({ correct: 0, total: 0 });
+});
+
+it("requires 100 gold items in each field and coverage of the scored gold sentences", () => {
+  const keys = Array.from({ length: 100 }, (_, index) => hash(String(index)));
+  const gold = new Map(keys.map((key) => [key, fields]));
+  const input = { sampleKeys: keys, goldKeys: [...keys, hash("missing")], reviewers: [gold, gold, gold] as const,
+    baseline: gold, annotator: gold, cheap: [gold, gold] as const };
+  expect(scoreExperiment(input).pass).toBe(true);
+  expect(scoreExperiment({ ...input, goldKeys: keys.slice(0, 99) }).pass).toBeNull();
 });
 
 it("records an overrun and prevents new calls without losing the recorded charge", async () => {

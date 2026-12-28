@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { annotate, auditRun, compareSpans, estimate, fieldNames, goldSummary, hash, passesBaseline, scoreAgainstGold,
   scoreExperiment, validate, verifyRoute, writeRecords,
@@ -125,6 +125,9 @@ async function main() {
   }
   const out = values.out;
   if (!out) throw new Error("Pass --out for journals and records");
+  if (followupResults && resolve(followupResults) === resolve(out)) {
+    throw new Error("--followup-results must be separate from --out");
+  }
   const audit = (name: RunName) => auditRun(runs.get(name)!, join(out, `${name}.journal.jsonl`));
   const describe = (name: RunName, run = runs.get(name)!, result = audit(name), includeReservations = true) => {
     const { records, calls, spentUsd, unsettledCalls, reservedUsd, started, overruns,
@@ -175,14 +178,17 @@ async function main() {
       variants.grammarPrompt = normalized(records(followup));
     }
     const split = Math.ceil(goldKeys.length / 2);
+    const developmentKeys = goldKeys.slice(0, split);
+    const development = new Set(developmentKeys);
     const scoreSplit = (keys: string[]) => {
       const goldFields = goldSummary(gold, keys);
       const results = Object.fromEntries(Object.entries(variants).map(([name, answers]) =>
         [name, scoreAgainstGold(gold, keys, answers)]));
       const baseline = results.baseline!;
+      const scored = keys.filter((key) => gold.has(key)).length;
       return {
-        sentences: keys.length, goldFields, results, pass: passesBaseline(results.annotator!, baseline, goldFields, keys.length),
-        ...(results.grammarPrompt ? { followupPass: passesBaseline(results.grammarPrompt, baseline, goldFields, keys.length) } : {}),
+        sentences: keys.length, scored, goldFields, results, pass: passesBaseline(results.annotator!, baseline, goldFields, scored),
+        ...(results.grammarPrompt ? { followupPass: passesBaseline(results.grammarPrompt, baseline, goldFields, scored) } : {}),
       };
     };
     const evidence = runNames.map((name) => {
@@ -193,14 +199,14 @@ async function main() {
     const report = { dataset: input.dataset, inputHash: inputVersion, counts: input.counts, sources: input.sources,
       goldScope: "Two of three models per field position. Chosen after observing the initial results.",
       goldCandidates: goldSamples.length, gold: gold.size, unanimousRecords: unanimous.length,
-      disputes: disputes.length, ...scores, allGold: scoreSplit(goldKeys), development: scoreSplit(goldKeys.slice(0, split)),
+      disputes: disputes.length, ...scores, allGold: scoreSplit(goldKeys), development: scoreSplit(developmentKeys),
       heldOut: scoreSplit(goldKeys.slice(split)), runs: evidence,
       ...(followup && next ? { followup: { ...describe("annotator", next, followup), prompt: next.promptVersion } } : {}),
       spentUsd: evidence.reduce((sum, run) => sum + run.spentUsd, followup?.spentUsd ?? 0) };
     writeRecords(join(out, "attribution.jsonl"), input.samples.map(({ text, corpus, sourceRef, license, author, translations }) =>
       ({ key: hash(text), corpus, sourceRef, license, author, translations })));
-    writeRecords(join(out, "gold.jsonl"), Array.from(gold, ([key, fields]) => ({
-      key, text: texts.get(key), split: goldKeys.indexOf(key) < split ? "development" : "held-out",
+    writeRecords(join(out, "gold.jsonl"), Array.from(gold, ([key, { fields }]) => ({
+      key, text: texts.get(key), split: development.has(key) ? "development" : "held-out",
       fields: Object.fromEntries(fieldNames.map((field) => [field, [...fields[field]].filter(([, value]) => value !== undefined)])),
       answers: reviewers.map((reviewer) => reviewer.get(key)),
     })));
@@ -214,14 +220,18 @@ async function main() {
     ]);
     const lexicon = new Map(input.lexicon.map((word) => [word.entry, word]));
     const points = new Map(input.grammar.map((point) => [point.slug, point]));
-    writeReview(join(out, "gold-review.md"), disputes, unanimous.slice(0, 50), reviewers, samples, lexicon, points);
-    writeSpotChecks(join(out, "gold-spot-check.md"), gold, goldKeys, samples, lexicon, points);
+    const reviewKeys = followup?.records.size === goldKeys.length ? goldKeys : developmentKeys;
+    const reviewSet = new Set(reviewKeys);
+    writeReview(join(out, "gold-review.md"), disputes.filter((key) => reviewSet.has(key)),
+      unanimous.filter((key) => reviewSet.has(key)).slice(0, 50), reviewers, samples, lexicon, points);
+    writeSpotChecks(join(out, "gold-spot-check.md"), gold, reviewKeys, samples, lexicon, points);
     writeFileSync(join(out, "report.json"), json(report) + "\n");
     console.log(json(report));
     return;
   }
 
   if (!chosen || !values.budget?.trim()) throw new Error("Paid runs require --run and a positive --budget");
+  if (values["grammar-followup"]) audit(chosen);
   const stop = new AbortController();
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => stop.abort(new Error(`Received ${signal}`)));
   try {
@@ -291,9 +301,9 @@ function writeSpotChecks(
 ) {
   const lines = ["# Per-field gold spot check", "",
     "Each shown value has two votes. Offsets count Unicode code points from zero. End offsets are exclusive."];
-  for (const key of keys.filter((key) => gold.get(key)?.segmentation.size).slice(0, 50)) {
+  for (const key of keys.filter((key) => gold.get(key)?.fields.segmentation.size).slice(0, 50)) {
     const sample = samples.get(key)!;
-    const fields = gold.get(key)!;
+    const { fields } = gold.get(key)!;
     const chars = [...sample.text];
     const at = ([start, end]: Span) => `[${start},${end}] ${JSON.stringify(chars.slice(start, end).join(""))}`;
     const spans = [...fields.segmentation].flatMap(([span, value]) => value ? [JSON.parse(span) as Span] : [])

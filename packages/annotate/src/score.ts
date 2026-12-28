@@ -56,10 +56,15 @@ function sameRecord(a: ScoredFields, b: ScoredFields): boolean {
     });
 }
 
-type Gold = Map<string, Positions>;
+type GoldRecord = { fields: Positions; grammarAbsenceKnown: boolean };
+type Gold = Map<string, GoldRecord>;
 
-function majority(reviewers: Positions[]): Positions {
-  const result: Positions = byField(() => new Map());
+function incompleteGrammar(answer: Positions): boolean {
+  return answer.grammar.has("invalid:0");
+}
+
+function majority(reviewers: Positions[]) {
+  const fields: Positions = byField(() => new Map());
   for (const field of fieldNames) {
     const places = new Set(reviewers.flatMap((answer) => [...answer[field].keys()]));
     for (const at of places) {
@@ -67,14 +72,21 @@ function majority(reviewers: Positions[]): Positions {
       const votes = new Map<FieldValue, number>();
       for (const answer of reviewers) {
         const value = answer[field].get(at);
-        if (value !== null) votes.set(value, (votes.get(value) ?? 0) + 1);
+        if (value === null || (value === undefined && field === "grammar" && incompleteGrammar(answer))) continue;
+        votes.set(value, (votes.get(value) ?? 0) + 1);
       }
       const winner = [...votes].find(([, votes]) => votes >= 2);
       // Undefined is an agreed absence. Null is an undecided position.
-      result[field].set(at, winner ? winner[0] : null);
+      fields[field].set(at, winner ? winner[0] : null);
     }
   }
-  return result;
+  return { fields, grammarAbsenceKnown: reviewers.filter((answer) => !incompleteGrammar(answer)).length >= 2 };
+}
+
+function goldValue(expected: GoldRecord, field: Field, at: string) {
+  const positions = expected.fields[field];
+  if (field === "grammar" && !at.startsWith("invalid:") && !expected.grammarAbsenceKnown && !positions.has(at)) return null;
+  return positions.get(at);
 }
 
 export function goldSummary(gold: Gold, keys: readonly string[]) {
@@ -83,7 +95,7 @@ export function goldSummary(gold: Gold, keys: readonly string[]) {
     const expected = gold.get(key);
     if (!expected) continue;
     for (const field of fieldNames) {
-      for (const value of expected[field].values()) {
+      for (const value of expected.fields[field].values()) {
         if (value === null) counts[field].undecided++;
         else if (value !== undefined) counts[field].items++;
       }
@@ -105,8 +117,8 @@ export function scoreAgainstGold(gold: Gold, keys: readonly string[], annotation
     if (record) coverage++;
     const actual = positions(record);
     for (const field of fieldNames) {
-      for (const at of new Set([...expected[field].keys(), ...actual[field].keys()])) {
-        const want = expected[field].get(at);
+      for (const at of new Set([...expected.fields[field].keys(), ...actual[field].keys()])) {
+        const want = goldValue(expected, field, at);
         const got = actual[field].get(at);
         if (want === null || (want === undefined && got === undefined)) continue;
         accuracy[field].total++;
@@ -151,7 +163,7 @@ function agreement(trials: Trials, keys: readonly string[], gold?: Gold) {
     if (agreed && expected) agreedRecordsOnGold++;
     let recordCorrect = true;
     for (const field of fieldNames) {
-      for (const at of new Set([...a[field].keys(), ...b[field].keys(), ...(expected?.[field].keys() ?? [])])) {
+      for (const at of new Set([...a[field].keys(), ...b[field].keys(), ...(expected?.fields[field].keys() ?? [])])) {
         const left = a[field].get(at);
         const right = b[field].get(at);
         const same = left !== null && left === right;
@@ -159,8 +171,9 @@ function agreement(trials: Trials, keys: readonly string[], gold?: Gold) {
           compared[field].total++;
           if (same) compared[field].correct++;
         }
-        const want = expected?.[field].get(at);
-        if (!expected || want === null || (left === undefined && want === undefined)) continue;
+        if (!expected) continue;
+        const want = goldValue(expected, field, at);
+        if (want === null || (left === undefined && want === undefined)) continue;
         if (same && left !== undefined) {
           agreedFieldAccuracy[field].total++;
           if (left === want) agreedFieldAccuracy[field].correct++;
@@ -194,11 +207,11 @@ export function passesBaseline(
 export function scoreExperiment(input: {
   sampleKeys: string[];
   goldKeys: string[];
-  reviewers: [Annotations, Annotations, Annotations];
+  reviewers: readonly [Annotations, Annotations, Annotations];
   baseline: Annotations;
   annotator: Annotations;
   cheap: Trials;
-  unanimousReviewers?: [Annotations, Annotations, Annotations];
+  unanimousReviewers?: readonly [Annotations, Annotations, Annotations];
 }) {
   const gold: Gold = new Map();
   const unanimous: string[] = [];
@@ -222,7 +235,7 @@ export function scoreExperiment(input: {
     gold, unanimous, disputes, goldFields, accuracy, goldCoverage,
     readingWhenEntryMatches: { annotator: annotator.readingWhenEntryMatches, baseline: baseline.readingWhenEntryMatches },
     grammar: { annotator: annotator.grammar, baseline: baseline.grammar },
-    pass: passesBaseline(annotator, baseline, goldFields, input.goldKeys.length),
+    pass: passesBaseline(annotator, baseline, goldFields, gold.size),
     strongAgreement: agreement([input.reviewers[0], input.reviewers[1]], input.goldKeys),
     cheapAgreement: agreement(input.cheap, input.sampleKeys, gold),
   };

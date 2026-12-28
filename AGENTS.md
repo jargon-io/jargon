@@ -57,8 +57,11 @@ after an unclean Postgres restart. The registry and dataset tables are unlogged.
 
 ## Web
 
-`DATABASE_URL` points to a database with a loaded dataset. Once it is loaded,
-`pnpm dev` serves the pages and assets on port 8080. `pnpm build` builds the app.
-`pnpm --filter @jargon/web start` serves that build. `/livez` answers as soon as the
-server starts, and `/readyz` answers `200` after the dictionary warms up.
+Set `DATABASE_URL` to a local Postgres database. `pnpm dev` loads the fixture
+pack and serves it on port 8080. `pnpm --filter @jargon/web dev` opens an
+already loaded dataset. Both accept `PORT` to change the port.
+`pnpm build` builds the app. `pnpm --filter @jargon/web start` serves that
+build from a loaded dataset. Set `JARGON_DATASET_ID` in either package-level
+command to choose a dataset by ID. `/livez` answers as soon as the server
+starts, and `/readyz` answers `200` after the dictionary warms up.
 `pnpm --filter @jargon/web storybook` serves the component stories.

@@ -10,7 +10,7 @@ const url = process.env.DATABASE_URL;
 if (!url) throw new Error("Set DATABASE_URL to a database with a loaded dataset.");
 const assetRoot = fileURLToPath(new URL("../client/", import.meta.url));
 const shell = await readFile(new URL("../client/index.html", import.meta.url), "utf8");
-const database = openDictionary(url);
+const database = openDictionary(url, process.env.JARGON_DATASET_ID);
 const app = createApp({
   dictionary: database.current,
   render: (view) => render(view, shell),

@@ -1,11 +1,11 @@
 import { Dictionary } from "@jargon/db";
 import { warmDictionary } from "./routes.ts";
 
-export function openDictionary(url: string) {
+export function openDictionary(url: string, dataset?: string) {
   let ready: Dictionary | undefined;
   let stopping = false;
   const startup = (async () => {
-    const dictionary = await Dictionary.open(url);
+    const dictionary = await Dictionary.open(url, { dataset });
     try {
       if (!stopping) await warmDictionary(dictionary);
     } catch (error) {

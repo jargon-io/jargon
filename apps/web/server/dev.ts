@@ -12,7 +12,7 @@ const vite = await createVite({
   appType: "custom",
   server: { middlewareMode: true, hmr: { server } },
 });
-const database = openDictionary(url);
+const database = openDictionary(url, process.env.JARGON_DATASET_ID);
 const app = createApp({
   dictionary: database.current,
   async render(view) {

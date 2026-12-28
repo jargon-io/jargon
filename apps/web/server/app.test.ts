@@ -3,9 +3,11 @@ import { readFile } from "node:fs/promises";
 import { serve } from "@hono/node-server";
 import type { Entry, Source } from "@jargon/db";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { entryPath } from "../src/links.ts";
 import { render } from "../src/render.tsx";
 import { createApp } from "./app.ts";
 import type { PageDictionary } from "./routes.ts";
+import { openDictionary } from "./startup.ts";
 
 const source: Source = {
   id: "dictionary", name: "Dictionary", version: "1", url: "https://example.org",
@@ -87,3 +89,39 @@ describe("HTTP pages", () => {
     expect(await response.text()).toContain('<meta name="turbo-visit-control" content="reload"/>');
   });
 });
+
+const fixtureUrl = process.env.JARGON_TEST_DATABASE_URL;
+const fixtureId = process.env.JARGON_TEST_FIXTURE_ID;
+
+test.skipIf(!fixtureUrl || !fixtureId)("serves real pages from the fixture dataset", async () => {
+  const shell = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const database = openDictionary(fixtureUrl!, fixtureId);
+  const app = createApp({ dictionary: database.current, render: (view) => render(view, shell) });
+  const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
+  try {
+    await Promise.all([once(server, "listening"), database.startup]);
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Server did not bind a port");
+    const origin = `http://127.0.0.1:${address.port}`;
+    const sample = await database.current()?.word("jmdict", "1000320");
+    if (!sample) throw new Error("The fixture word is missing");
+    const path = entryPath(sample);
+
+    const home = await fetch(origin + "/");
+    expect(home.status).toBe(200);
+    expect(await home.text()).toMatch(/<h1[^>]*>An open language graph/);
+
+    const word = await fetch(origin + path);
+    expect(word.status).toBe(200);
+    expect((await word.text()).match(/<h1[^>]*aria-label="([^"]+)"/)?.[1]).toBe(sample.headword);
+
+    const search = await fetch(origin + `/search?q=${encodeURIComponent(sample.headword)}`);
+    expect(search.status).toBe(200);
+    const html = await search.text();
+    expect(html.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1]).toBe(sample.headword);
+    expect(html).toContain(`href="${path}"`);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await database.close();
+  }
+}, 15_000);

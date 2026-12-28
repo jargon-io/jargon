@@ -24,6 +24,27 @@ Open <http://127.0.0.1:8080>. The first start downloads and loads the data.
 | --- | --- |
 | Japanese | [`languages/ja`](languages/ja/README.md) |
 
+## Contribute sentence annotations
+
+Ask for a batch JSON file and its pinned input. On a shared queue, use
+`pnpm --filter @jargon/ja annotate:batch claim --input INPUT --out QUEUE`
+to get the next batch. Use the same queue options as its maintainer.
+
+Give the file to a coding agent or send its `system` and `user` messages to
+an API or local model. Save the reply as `answer.json` using the batch's
+`answerSchema`. Copy `version`, `task` and `batchId` from the batch. Record the
+full model ID and route.
+
+```sh
+pnpm --filter @jargon/ja annotate:batch check --input input.json \
+  --batch batch.json --answer answer.json
+```
+
+Send the checked `answer.json` to the person who supplied the batch for import.
+The check runs locally with the two files and the pinned input. See the
+[file format and queue commands](languages/ja/ANNOTATION.md#work-from-files)
+for schemas, result details and retries.
+
 ## Development
 
 You need Docker, the Node.js version in [`.nvmrc`](.nvmrc) and the pnpm version

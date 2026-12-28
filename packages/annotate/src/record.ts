@@ -74,9 +74,10 @@ const answerSchema = object({
   })),
   grammar: array(grammarSchema),
 });
+export const annotationOutputSchema = object({ annotations: array(answerSchema) });
 export const responseFormat = {
   type: "json_schema",
-  json_schema: { name: "sentence_annotations", strict: true, schema: object({ annotations: array(answerSchema) }) },
+  json_schema: { name: "sentence_annotations", strict: true, schema: annotationOutputSchema },
 };
 
 function properties(value: unknown): Record<string, unknown> {

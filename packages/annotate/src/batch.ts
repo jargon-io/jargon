@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { checkBatch, fileRoutes, grammarRule, hash, isFullModelId, modelPattern, responseFormat, type FileRoute,
+import { annotationOutputSchema, checkBatch, fileRoutes, grammarRule, hash, isFullModelId, modelPattern, type FileRoute,
   type GrammarBySense, type Reference } from "./record.ts";
 
 const version = 1;
@@ -24,7 +24,6 @@ export const batchSchema = {
   },
 };
 
-const annotations = responseFormat.json_schema.schema.properties.annotations!;
 export const answerSchema = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   type: "object",
@@ -36,7 +35,7 @@ export const answerSchema = {
     batchId: batchSchema.properties.batchId,
     model: { type: "string", pattern: modelPattern },
     route: { enum: fileRoutes },
-    annotations,
+    annotations: annotationOutputSchema.properties.annotations!,
   },
 };
 
@@ -51,14 +50,18 @@ export type BatchSource = {
   prompt: (keys: readonly string[]) => string;
 };
 
+export function annotationRequest<Items>(source: { system: string; prompt: (items: Items) => string }, items: Items) {
+  return { system: source.system, user: source.prompt(items), outputSchema: annotationOutputSchema, answerSchema };
+}
+
 export function batchFingerprint(source: BatchSource): string {
   return hash(JSON.stringify([version, task, source.inputVersion, source.system, source.promptVersion,
     source.lexiconVersion, grammarRule(source), answerSchema, [...source.texts.keys()]]));
 }
 
 export function makeBatch(source: BatchSource, batchId: string, sentences: readonly string[]) {
-  return { version, task, batchId, input: source.inputVersion, sentences,
-    system: source.system, user: source.prompt(sentences), answerSchema };
+  const { system, user, answerSchema } = annotationRequest(source, sentences);
+  return { version, task, batchId, input: source.inputVersion, sentences, system, user, answerSchema };
 }
 
 function object(value: unknown): Record<string, unknown> {

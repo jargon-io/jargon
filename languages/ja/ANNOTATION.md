@@ -14,32 +14,37 @@ The `annotator` prompt asks for every applicable grammar point, including basic 
 
 ## Work from files
 
-Run `pnpm --filter @jargon/ja annotate:batch schema` to print the JSON schemas
-for the batch and answer files. A batch is a JSON object with `version: 1`,
-`task: "sentence-annotation"`, `batchId`, the SHA-256 `input` digest, and
-`sentences` (ordered sentence keys). The complete model input is in `system`
-and `user`. The batch embeds its `answerSchema`.
+Run `pnpm --filter @jargon/ja annotate:batch schema` to print three JSON
+schemas. `batch` describes the request file, `answer` describes the return
+file, and `output` describes the model's reply before the worker adds metadata.
+Files are UTF-8 JSON. Each batch contains these fields.
 
-The worker reads one batch file and writes one answer file. Copy the version,
-task and batch ID into the answer. Set `model` to the model's full
-`vendor/model` ID and `route` to `subagent`, `api` or `local`. Resolve
-aliases with the model provider before submitting. Provide the model output in
-`annotations`, with each answer identified by its one-based `number` in the
-batch. The built-in OpenRouter runner records the route as `openrouter`. It
-uses the full model ID returned in the completion or the configured full ID
-when the completion omits the model. A reported alias or malformed ID rejects
-the reply.
+| Field | Meaning |
+| --- | --- |
+| `version` | File format version, currently `1`. |
+| `task` | The task that defines the payload. This workflow uses `sentence-annotation`. |
+| `batchId` | The ID of this claim. |
+| `input` | SHA-256 digest of the pinned input file. |
+| `sentences` | Ordered SHA-256 keys of the sentences in the batch. |
+| `system`, `user` | The complete model instructions and input. |
+| `answerSchema` | The schema for the file to return for this task. |
 
-All queue commands take `--input` and `--out`. Use the same pinned input file
-and queue directory across invocations. Add `--gold-only` to every queue command
-to work only on the gold rows.
+A worker reads one batch file and writes one answer file. A coding agent can
+write the file directly. For an API or local model, send `system` and `user`
+as the corresponding messages. Request the `output` schema if the model
+supports structured output. Put its `annotations` array in the answer file.
+Copy `version`, `task` and `batchId` from the batch. Set `model` to the full
+model ID in `namespace/model` form and `route` to `subagent`, `api` or `local`.
+Resolve aliases before submitting. Each annotation's `number` is its one-based
+position in `sentences`. The answer may omit sentences a worker could not finish.
+
+The queue commands take `--input` and `--out`. Use the same pinned input file
+and queue directory across invocations. Add `--gold-only` to each command when
+the queue is scoped to the gold rows.
 
 - `claim [--batch-size N]` writes one batch file and prints its path and ID.
   Workers can claim concurrently from the same queue on a shared filesystem.
   A `null` response means every sentence is finished or has an active claim.
-- `check --input INPUT --batch BATCH_FILE --answer ANSWER_FILE` runs the
-  validator with the pinned input and prints accepted keys, dropped fields and
-  rejection reasons. It can run outside the queue and needs no credentials.
 - `import --batch-id ID --answer ANSWER_FILE` stores accepted records and releases
   rejected sentences for another claim. It exits with status `1` if any
   sentence was rejected, including when it stored other answers from that
@@ -52,12 +57,24 @@ to work only on the gold rows.
 - `records` writes the stored records as JSONL to stdout. Pass `--silent`
   to pnpm when redirecting stdout to a file.
 
+Run `check --input INPUT --batch BATCH_FILE --answer ANSWER_FILE` on its own to
+validate before sending the answer file back for import. Use the pinned input
+that came with the batch. The check needs no queue, credentials or network. It
+prints accepted keys, dropped fields and rejection reasons, and exits with
+status `1` if any sentence was rejected. Import applies the same validation.
+
 If a queue process is killed while writing, remove the empty `queue.lock`
 directory after confirming the process has exited. `status` shows which
 claims or submissions were saved. Keep sentence and translation attribution
 with exported annotation records.
 
 ## Estimate and run
+
+The built-in OpenRouter runner uses the same messages, output schema and
+annotation validation as the file workflow. Its records use the `openrouter`
+route and the full model ID from the completion. It falls back to the configured
+full ID when the completion omits the model. A reported alias or malformed ID
+rejects the reply.
 
 Run from the workspace root. Estimate all six runs with no API key. Add `--run <name>` to estimate one run.
 

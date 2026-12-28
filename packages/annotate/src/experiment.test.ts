@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { annotate, auditRun, estimate, hash, scoreExperiment, validate, verifyRoute,
+import { annotate, auditRun, estimate, hash, makeBatch, scoreExperiment, validate, verifyRoute,
   type DroppedField, type Fields, type Run, type ScoredFields } from "./index.ts";
 
 const linked = { span: [0, 1], entry: "source/one", sense: 1, reading: "a" } as const;
@@ -40,6 +40,12 @@ it("reserves before sending, journals a rejected reply, and skips a completed re
     expect(send).toHaveBeenCalledTimes(0);
     const paid = { ...options, budget: 2 * firstPassCeilingUsd };
     expect(await annotate(run, paid, send)).toMatchObject({ records: 1, spentUsd: 0.0002 });
+    const key = hash(run.items[0]!.text);
+    const batch = makeBatch({ ...run, texts: new Map([[key, run.items[0]!.text]]),
+      prompt: () => run.prompt(run.items) }, "00000000-0000-0000-0000-000000000001", [key]);
+    const request = JSON.parse(String(send.mock.calls[0]?.[1]?.body));
+    expect(request.messages).toEqual([{ role: "system", content: batch.system }, { role: "user", content: batch.user }]);
+    expect(request.response_format.json_schema.schema.properties.annotations).toEqual(batch.answerSchema.properties.annotations);
     expect(auditRun(run, options.journal).calls.map(({ rejected }) => rejected)).toEqual([1, 0]);
     expect(await annotate(run, paid, send)).toMatchObject({ records: 1, spentUsd: 0.0002 });
     expect(new URL(String(send.mock.calls[2]?.[0])).pathname).toBe("/api/v1/generation");

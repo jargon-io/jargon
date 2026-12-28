@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { answerSchema, batchSchema, BatchQueue, hash, validateBatchAnswer } from "@jargon/annotate";
+import { annotationOutputSchema, answerSchema, batchSchema, BatchQueue, hash, validateBatchAnswer } from "@jargon/annotate";
 import particlePoints from "../particle-points.json" with { type: "json" };
 import { prepare, type Input } from "./annotation.ts";
 
@@ -24,7 +24,7 @@ function read(path: string): unknown {
 }
 
 async function main() {
-  if (command === "schema") return { batch: batchSchema, answer: answerSchema };
+  if (command === "schema") return { batch: batchSchema, answer: answerSchema, output: annotationOutputSchema };
   if (!command || !["claim", "resume", "release", "check", "import", "status", "records"].includes(command)) {
     throw new Error("Choose claim, resume, release, check, import, status, records or schema");
   }

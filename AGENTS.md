@@ -34,3 +34,21 @@ pnpm directly.
 - Code is Apache-2.0. Each data source keeps its license. Ship share-alike data in a separate pack.
 - Keep secrets, private hostnames and personal details out of code, docs, fixtures and commit messages.
 - Write commit subjects in the imperative and keep them to 50 characters or fewer. Use the body to explain why.
+
+## Database
+
+Run the database tests with `JARGON_TEST_DATABASE_URL` set to a Postgres
+connection URL. The test user needs permission to create a temporary database
+and install `vector` there. CI starts Postgres with pgvector.
+
+`pnpm --filter @jargon/db dataset:load --schema-version` prints the schema
+version. Set `DATABASE_URL` and run
+`pnpm --filter @jargon/db dataset:load <directory> <schema-version>` to load
+one dataset. Pass the schema version used to write the files. The directory
+holds only `<table>.copy.zst` files in Postgres binary COPY format with writable
+columns in schema order. Omitted tables start empty.
+
+The loader keeps the newest two datasets of its schema version by default.
+`JARGON_KEEP` sets that count. A repeated load preserves the dataset it returns
+and leaves its registry timestamp unchanged. Reload from the dataset files
+after an unclean Postgres restart. The registry and dataset tables are unlogged.

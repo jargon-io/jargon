@@ -4,6 +4,10 @@
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
-    "typecheck": "tsc --project tsconfig.json"
+    "typecheck": "tsc --project tsconfig.json",
+    "dataset:load": "node src/load-cli.ts"
+  },
+  "dependencies": {
+    "postgres": "^4.2.0"
   }
 }

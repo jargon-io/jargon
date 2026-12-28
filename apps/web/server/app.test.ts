@@ -281,11 +281,23 @@ describe("search by meaning", () => {
     }
   });
 
-  test("falls back on an API error", async () => {
+  test("falls back on API errors and logs at most once per minute", async () => {
     const { app, search } = await setup(async () => { throw new Error("API unavailable"); }, index);
-    expect((await app.request("/search?q=食べる")).status).toBe(200);
-    expect(search.mock.calls[0]?.[3]).toBeUndefined();
-    expect(await (await app.request("/")).text()).toContain('aria-label="Characters"');
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    try {
+      expect((await app.request("/search?q=食べる")).status).toBe(200);
+      expect(search.mock.calls[0]?.[3]).toBeUndefined();
+      expect(await (await app.request("/")).text()).toContain('aria-label="Characters"');
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledWith("Search embedding failed", "API unavailable");
+      now.mockReturnValue(60_000);
+      expect((await app.request("/search?q=食べる")).status).toBe(200);
+      expect(log).toHaveBeenCalledTimes(2);
+    } finally {
+      log.mockRestore();
+      now.mockRestore();
+    }
   });
 
   test("search waits at most 1.5 seconds, then reuses a vector that finishes late", async () => {

@@ -1,5 +1,5 @@
 import type { Dictionary, Home, SearchList } from "@jargon/db";
-import { QueryEmbedder, type EmbedApi } from "./semantic.ts";
+import { EmbeddingLimitError, QueryEmbedder, type EmbedApi } from "./semantic.ts";
 
 const waitMs = 1500;
 const themeResults = 10;
@@ -51,9 +51,17 @@ export function createSemanticSearch(dictionary: SearchDictionary, api: EmbedApi
   }
   const embedder = new QueryEmbedder(dictionary.semanticIndex, api);
   const themeSearches = new Map<string, Promise<SearchList | undefined>>();
+  let nextErrorLog = 0;
 
   function queryVector(query: string) {
-    return waitFor(embedder.embed(query.slice(0, 500)).catch(() => undefined));
+    return waitFor(embedder.embed(query.slice(0, 500)).catch((error: unknown) => {
+      const now = performance.now();
+      if (!(error instanceof EmbeddingLimitError) && now >= nextErrorLog) {
+        nextErrorLog = now + 60_000;
+        console.error("Search embedding failed", error instanceof Error ? error.message : "unknown error");
+      }
+      return undefined;
+    }));
   }
 
   function themeSearch(title: string): Promise<SearchList | undefined> {

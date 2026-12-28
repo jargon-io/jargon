@@ -5,6 +5,8 @@ import type { SemanticIndex } from "@jargon/db";
 /** A function that answers one embedding per input text, in order. */
 export type EmbedApi = (model: string, input: string[]) => Promise<number[][]>;
 
+export class EmbeddingLimitError extends Error {}
+
 /** Queries whose vectors the embedder keeps. A repeated search skips the API. */
 export const cachedQueries = 1000;
 
@@ -40,7 +42,7 @@ export function openRouter(apiKey: string, timeoutMs = embedTimeoutMs): EmbedApi
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new Error(`OpenRouter answered ${res.status}`);
-    const body = await res.json() as { data?: { embedding: number[]; index: number }[] } | null;
+    const body = await res.json().catch(() => undefined) as { data?: { embedding: number[]; index: number }[] } | null | undefined;
     if (!Array.isArray(body?.data)) throw new Error("OpenRouter returned no embeddings");
     return body.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
   };
@@ -75,7 +77,7 @@ export class QueryEmbedder {
     const now = performance.now();
     while (this.#calls.length > 0 && this.#calls[0]! <= now - 60_000) this.#calls.shift();
     if (this.#calls.length >= this.#perMinute || this.#inFlight >= this.#atOnce) {
-      return Promise.reject(new Error("embedding rate limit reached"));
+      return Promise.reject(new EmbeddingLimitError("embedding rate limit reached"));
     }
     this.#calls.push(now);
     this.#inFlight++;

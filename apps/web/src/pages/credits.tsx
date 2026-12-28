@@ -1,9 +1,9 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { licenses, modelPath, sourcePath, type Source } from "../api.ts";
 import { Link } from "../components/ui/link.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table.tsx";
 import { languageName, modelName, modelTasks, runDate, shortRunDate, sourceGroups, type Credit } from "../credits.ts";
-import { highlight, type CodeKind } from "../highlight.ts";
+import { highlight } from "../highlight.ts";
 import { cn } from "../lib/utils.ts";
 import { modelsPath, sourcesPath } from "../links.ts";
 
@@ -152,21 +152,16 @@ function licenseFacts(source: Credit): [string, ReactNode][] {
   ];
 }
 
-const codeColors: Record<CodeKind, string> = {
-  heading: "font-semibold text-code-heading",
-  input: "text-code-input",
-  key: "text-code-key",
-  literal: "text-code-literal",
-  punctuation: "text-code-punctuation",
-  string: "text-code-string",
-  tag: "text-code-tag",
-};
-
 /** A prompt or JSON, coloured by what each part is. */
-function Code({ text, language, className }: { text: string; language: "json" | "prompt"; className?: string }) {
+function Code({ text, language, className }: { text: string; language: "json" | "mdc"; className?: string }) {
   return (
     <pre className={cn("overflow-x-auto rounded-md border p-3 text-xs leading-relaxed whitespace-pre-wrap break-words", className)}>
-      {highlight(text, language).map((run, i) => (run.kind ? <span key={i} className={codeColors[run.kind]}>{run.text}</span> : run.text))}
+      {highlight(text, language).map((line, i) => (
+        <Fragment key={i}>
+          {i > 0 && "\n"}
+          {line.map((token, j) => <span key={j} style={{ color: token.color }}>{token.content}</span>)}
+        </Fragment>
+      ))}
     </pre>
   );
 }
@@ -236,7 +231,7 @@ export function ModelsPage({ models, current }: { models: Credit[]; current?: st
       {p?.prompt && (
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-semibold tracking-tight">Prompt</h2>
-          <Code text={p.prompt} language="prompt" />
+          <Code text={p.prompt} language="mdc" />
         </section>
       )}
       {p?.outputSchema && (

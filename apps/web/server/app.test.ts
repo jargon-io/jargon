@@ -208,8 +208,8 @@ describe("HTTP pages", () => {
     const page = await (await fetch(origin + modelPath("senses-b"))).text();
     expect(page).toContain("<title>Word senses, Model B · Jargon</title>");
     expect(page).toContain("Prompt for Model B");
-    expect(page).toMatch(/<span class="text-code-input">\{\{sentence\.text\}\}</);
-    expect(page).toMatch(/<span class="text-code-key">(?:"|&quot;)type/);
+    expect(page).toMatch(/<span style="color:var\(--code-input\)">sentence\.text</);
+    expect(page).toMatch(/<span style="color:var\(--code-key\)">type</);
     expect(page).not.toContain("Prompt for Model A");
     const tabs = page.match(/<nav aria-label="Models that did this task"[\s\S]*?<\/nav>/)?.[0];
     expect(tabs?.match(/<a[^>]*aria-current="page"[^>]*>([^<]*)/)?.[1]).toBe("Model B");

@@ -1,0 +1,349 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { createDatasetSchema, ensureVector, insertSource } from "../dataset.ts";
+import { wordRating } from "../difficulty.ts";
+import { buildSchema, finishDataset, publishDataset } from "../finish.ts";
+import { Dictionary, connect, crowdedKinds, lastPage, schemaVersion } from "../index.ts";
+
+const adminUrl = process.env.JARGON_TEST_DATABASE_URL;
+if (process.env.CI && !adminUrl) throw new Error("JARGON_TEST_DATABASE_URL is required in CI");
+
+describe.skipIf(!adminUrl)("published dataset queries", () => {
+  const name = `queries_${randomUUID().replaceAll("-", "")}`;
+  const dataset = "aabbccddeeff0011";
+  let url: string;
+  let dictionary: Dictionary;
+
+  beforeAll(async () => {
+    const admin = connect(adminUrl!);
+    try {
+      await admin`CREATE DATABASE ${admin(name)}`;
+    } finally {
+      await admin.end();
+    }
+    const database = new URL(adminUrl!);
+    database.pathname = `/${name}`;
+    url = database.href;
+    const sql = connect(url);
+    try {
+      await ensureVector(sql);
+      await sql.begin(async (db) => {
+        await createDatasetSchema(db, buildSchema);
+        for (const id of ["lexicon", "examples", "patterns", "characters", "counts", "records"]) {
+          await insertSource(db, [id, id, "Fixture", "1", "", "", "", "CC0-1.0", "", ""]);
+        }
+        await insertSource(db, ["helper", "Helper", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], {
+          kind: "rule", method: "fixture", methodVersion: "1", given: "fixture rows",
+        });
+        await insertSource(db, ["vectors", "Vectors", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], {
+          kind: "model", model: "test/embedding", modelName: "Fixture embeddings", provider: "Fixture",
+          method: "fixture", methodVersion: "1", given: "fixture rows",
+          ranAt: "2026-01-01T00:00:00Z", prompt: "Fixture input", parameters: { dimensions: 768 },
+          outputSchema: { type: "array" },
+        });
+        await db.unsafe(fixture);
+        await finishDataset(db, {});
+        await publishDataset(db, dataset);
+        await db`INSERT INTO public.jargon_dataset (id, schema_version, finish_version, seeded_at)
+          VALUES ('0000000000000000', 'other', 'fixture', '2099-01-01T00:00:00Z'),
+                 ('1111111111111111', ${schemaVersion}, 'fixture', '2000-01-01T00:00:00Z')`;
+      });
+    } finally {
+      await sql.end();
+    }
+    dictionary = await Dictionary.open(url);
+  }, 30_000);
+
+  afterAll(async () => {
+    await dictionary?.close();
+    const admin = connect(adminUrl!);
+    try {
+      await admin`DROP DATABASE IF EXISTS ${admin(name)} WITH (FORCE)`;
+    } finally {
+      await admin.end();
+    }
+  }, 30_000);
+
+  test("selects the latest compatible dataset and validates explicit choices", async () => {
+    expect(dictionary.dataset).toBe(dataset);
+    expect(dictionary.semanticIndex).toMatchObject({ model: "test/embedding", dimensions: 768, sourceId: "vectors" });
+    const explicit = await Dictionary.open(url, { dataset });
+    try {
+      expect(explicit.dataset).toBe(dataset);
+    } finally {
+      await explicit.close();
+    }
+    await expect(Dictionary.open(url, { dataset: "0000000000000000" })).rejects.toThrow(schemaVersion);
+    await expect(Dictionary.open(url, { dataset: "missing" })).rejects.toThrow("No dataset");
+  });
+
+  test("reads a word's forms, restricted readings, senses, and linked reference entries", async () => {
+    const word = await dictionary.word("lexicon", "one");
+    expect(word).toMatchObject({
+      headword: "猫", reading: "ねこ",
+      forms: [{ text: "猫", characters: ["猫"] }, { text: "ネコ" }],
+      readings: [{ text: "ねこ", forms: ["猫"], restricted: true }],
+      senses: [{ number: 1, glosses: [{ text: "cat" }], partsOfSpeech: [{ code: "n" }] },
+        { number: 2, glosses: [{ text: "feline" }] }],
+      leadGlosses: [{ text: "cat" }],
+      frequencies: [{ scheme: "zipf", value: 5, sourceId: "helper" }],
+      dictionaryEntries: [{ sourceId: "records", ref: "entry", senses: [{ glosses: [{ text: "a small feline" }] }] }],
+    });
+    expect(word?.senses?.[0]?.labels).toEqual({ register: ["informal"] });
+    expect(word?.sources.map((source) => source.id)).toContain("helper");
+    expect(word?.senses?.map((sense) => sense.usage)).toEqual([undefined, undefined]);
+    expect(word?.tokenized).toBeUndefined();
+    expect(word?.headwordParts).toBeUndefined();
+    expect((await dictionary.word("lexicon", "two"))?.senses?.[0]?.usage).toBeUndefined();
+    expect(await dictionary.word("lexicon", "missing")).toBeUndefined();
+  });
+
+  test("lists a word's sentences in pages and hides examples flagged by the dataset", async () => {
+    const page = await dictionary.word("lexicon", "one", { kind: "sentence", size: 1, page: 99, order: "easy" });
+    expect(page?.list?.page).toEqual({ page: 2, size: 1, total: 2 });
+    const first = await dictionary.word("lexicon", "one", { kind: "sentence", size: 1, order: "easy" });
+    const item = first?.list?.items[0];
+    expect(item?.kind).toBe("sentence");
+    if (item?.kind !== "sentence") throw new Error("Expected a sentence");
+    expect(item.sentence.tokens[0]).toMatchObject({ text: "猫", marked: true });
+    expect(item.sentence.grammar).toEqual([]);
+  });
+
+  test("looks up a proper name and keeps word and name lookups distinct", async () => {
+    expect(await dictionary.name("lexicon", "name")).toMatchObject({ headword: "ネコ", leadGlosses: [{ text: "Neko" }] });
+    expect(await dictionary.entry("lexicon", "name")).toMatchObject({ headword: "ネコ" });
+    expect(await dictionary.word("lexicon", "name")).toBeUndefined();
+    expect(await dictionary.name("lexicon", "one")).toBeUndefined();
+    expect((await dictionary.search("ネコ", 1, 16, undefined, { kind: "name" })).results)
+      .toMatchObject([{ kind: "word", word: { ref: "name" } }]);
+  });
+
+  test("reads a sentence's provenance, chosen translation, links and stored media", async () => {
+    const sentence = await dictionary.sentence("examples", "a");
+    expect(sentence).toMatchObject({
+      text: "猫がいる。", author: "Example author",
+      translations: [{ ref: "en-b" }, { ref: "en-a" }],
+      tokens: [{ text: "猫", entry: { sourceId: "lexicon", ref: "one" } }, { text: "が" }, { text: "いる" }, { text: "。" }],
+      words: [{ ref: "one", glosses: ["cat", "feline"], positions: [0], runs: [{ position: 0, length: 1 }] }],
+      grammar: [],
+      speech: [{ mime: "audio/ogg", url: "https://example.org/cat.ogg", durationMs: 300 }],
+      pictures: [{ mime: "image/png", url: "https://example.org/cat.png", width: 16 }],
+    });
+    expect(sentence?.words[0]?.sense).toBeUndefined();
+    const named = await dictionary.sentence("examples", "named");
+    expect(named?.words[0]).toMatchObject({ ref: "name", rating: wordRating(undefined) });
+    expect(sentence?.list?.items.some((item) => item.relation === "similar")).toBe(true);
+    expect(await dictionary.sentence("examples", "hidden")).toBeUndefined();
+  });
+
+  test("reads character data, the first containing form, and reading facets", async () => {
+    const character = await dictionary.character("猫", { kind: "word", reading: "ねこ" });
+    expect(character).toMatchObject({
+      codepoint: 29483,
+      meanings: [{ text: "cat", sourceId: "characters" }],
+      readings: [{ text: "ねこ", type: "kun", words: 3 }],
+      facts: [{ scheme: "strokes", value: "11" }, { scheme: "fixture-level", value: "A" }],
+      list: { filter: { kind: "word", reading: "ねこ" }, page: { total: 2 } },
+    });
+    expect(character?.list?.items.map((item) => item.kind === "word" && item.word.ref)).toEqual(["one", "two"]);
+    const unfiltered = await dictionary.character("猫", { kind: "word" });
+    expect(unfiltered?.list?.items.find((item) => item.kind === "word" && item.word.ref === "pair")).toMatchObject({
+      word: { form: "猫組" },
+    });
+    const searchNames = await dictionary.search("猫", 1, 16, undefined, { kind: "name", reading: "ねこ" });
+    expect(searchNames.results).toEqual([]);
+    expect(await dictionary.character("猫猫")).toBeUndefined();
+    expect(character?.strokes).toMatchObject({
+      group: { element: "猫", parts: [{ element: "苗", strokes: ["M 1 1 L 2 2"] }] },
+      parts: [{ text: "苗", meaning: "seedling" }],
+    });
+    expect(character?.variants).toMatchObject([{ text: "貓", kinds: [{ type: "fixture-variant" }] }]);
+    expect(await dictionary.partAudit()).toMatchObject([{ text: "猫" }]);
+    expect((await dictionary.partIndex()).get("苗")?.characters).toMatchObject([{ text: "猫" }]);
+  });
+
+  test("lists grammar by language and reads source points, explanations, and examples", async () => {
+    const index = await dictionary.grammar("ja");
+    expect(index.points).toMatchObject([{ slug: "exist", pattern: "～がいる", sentences: 1 }]);
+    expect((await dictionary.grammar("en")).points).toEqual([]);
+    const point = await dictionary.grammarPoint("exist");
+    expect(point).toMatchObject({
+      title: "Existence", summary: "Indicates presence.",
+      members: [{ ref: "chapter", levels: [{ level: "N5" }] }],
+      explanations: [{ ref: "explain", text: "Indicates presence in a place." }, { ref: "markup" }],
+      words: [{ ref: "one" }],
+    });
+    const markup = point?.explanations.find((explanation) => explanation.format === "jargon");
+    expect(markup?.nodes?.nodes["word:lexicon/one"]).toMatchObject({ kind: "word", word: { ref: "one" } });
+    expect(markup?.nodes?.marks["sentence:examples/a word:lexicon/one"]).toEqual([0]);
+    expect(markup?.nodes?.outlines?.["sentence:examples/a"]?.grammar).toEqual([]);
+    expect(point?.list?.items.filter((item) => item.relation === "grammarUse")).toEqual([]);
+    expect(point?.list?.items.find((item) => item.kind === "sentence")).toMatchObject({
+      sentence: { ref: "a", grammar: [], tokens: [{ text: "猫" }, { text: "が" }, { text: "いる" }, { text: "。" }] },
+    });
+    expect(await dictionary.grammarPoint("missing")).toBeUndefined();
+  });
+
+  test("lists sources and model input metadata with per-table counts", async () => {
+    expect(dictionary.source("lexicon")).toMatchObject({ id: "lexicon", license: "CC0-1.0" });
+    expect(dictionary.source("missing")).toBeUndefined();
+    const { sources } = await dictionary.sourceList();
+    expect(sources.find((source) => source.id === "lexicon")?.rows)
+      .toContainEqual({ table: "lexeme", rows: 4 });
+    expect(await dictionary.modelList()).toMatchObject({
+      models: [{ id: "vectors", producer: {
+        model: "test/embedding", given: "fixture rows", ranAt: "2026-01-01T00:00:00Z", prompt: "Fixture input",
+        parameters: { dimensions: 768 }, outputSchema: { type: "array" },
+      } }],
+    });
+  });
+
+  test("ranks exact glosses before phrase matches and preserves rank across pages", async () => {
+    const words = await dictionary.search("cat", 1, 1, undefined, { kind: "word" });
+    expect(words).toMatchObject({
+      page: { page: 1, size: 1, total: 2 },
+      results: [{ kind: "word", word: { ref: "one" }, match: { text: { route: "gloss", how: "exact" } } }],
+    });
+    const second = await dictionary.search("cat", 99, 1, undefined, { kind: "word" });
+    expect(second.page.page).toBe(lastPage(words.page));
+    expect(crowdedKinds).toEqual(["name"]);
+    expect(second.results).toMatchObject([{ word: { ref: "two" }, match: { text: { how: "contains" } } }]);
+    expect((await dictionary.search("\\0   ")).results).toEqual([]);
+  });
+
+  test("finds a reading in romaji, a character, a grammar pattern, and sentence translations", async () => {
+    expect((await dictionary.search("neko", 1, 16, undefined, { kind: "word" })).results[0])
+      .toMatchObject({ word: { ref: "one" }, match: { text: { route: "romaji", how: "exact" } } });
+    expect((await dictionary.search("猫")).results[0]).toMatchObject({ kind: "character", character: { text: "猫" } });
+    expect((await dictionary.search("がいる", 1, 16, undefined, { kind: "grammar" })).results[0])
+      .toMatchObject({ grammar: { slug: "exist" }, match: { text: { route: "pattern", how: "exact" } } });
+    const sentences = await dictionary.search("There is a cat", 1, 16, undefined, { kind: "sentence" });
+    expect(sentences.results).toMatchObject([{ sentence: { ref: "a" }, match: { text: { route: "translation", how: "exact" } } }]);
+    expect((await dictionary.search("secret text")).results).toEqual([]);
+    const partial = (await dictionary.search("nekoga", 1, 16, undefined, { kind: "sentence" })).results[0];
+    expect(partial).toMatchObject({ sentence: { ref: "a", tokens: [{ marked: true }, { marked: true }, { text: "いる" }, { text: "。" }] } });
+  });
+
+  test("deduplicates semantic hits and returns the best sense and visible examples", async () => {
+    const vector = new Int8Array(768).fill(32);
+    const related = await dictionary.related("animal", vector, 1);
+    expect(related).toMatchObject({ available: true, hits: [{ ref: "one", sense: "cat" }], grammar: [{ slug: "exist" }] });
+    expect(related.sentences.map((sentence) => sentence.ref).sort()).toEqual(["a", "b"]);
+    const search = await dictionary.search("animal", 1, 16, vector);
+    expect(search.results.map((result) => result.kind)).toEqual(expect.arrayContaining(["word", "grammar", "sentence"]));
+    expect(search.sources.map((source) => source.id)).toContain("vectors");
+    expect((await dictionary.search("animal", 1, 16, vector, { kind: "name" })).results)
+      .toMatchObject([{ word: { ref: "name" } }]);
+    expect((await dictionary.search("cat", 1, 16, new Int8Array(768))).results)
+      .toEqual((await dictionary.search("cat")).results);
+    expect(search.results.flatMap((result) => result.kind === "sentence" ? [result.sentence.ref] : []).sort()).toEqual(["a", "b"]);
+    expect((await dictionary.related("animal", vector, 0)).hits).toEqual([]);
+    await expect(dictionary.related("animal", new Int8Array(768))).rejects.toThrow("nonzero embedding");
+  });
+
+  test("lists frequent words and the first level of the requested character scheme", async () => {
+    expect(await dictionary.home("ja", "fixture-level", 2, { spotlight: "猫" })).toMatchObject({
+      words: [{ ref: "one" }, { ref: "two" }],
+      characters: [{ text: "猫", meaning: "cat" }],
+      spotlight: { text: "猫" },
+    });
+    expect((await dictionary.stats("ja")).wordCount).toBe(2);
+  });
+});
+
+const fixture = `
+  INSERT INTO lexeme (id, source_id, source_ref, language, kind) VALUES
+    (1, 'lexicon', 'one', 'ja', 'word'), (2, 'lexicon', 'two', 'ja', 'word'), (3, 'lexicon', 'name', 'ja', 'name'),
+    (4, 'lexicon', 'pair', 'ja', 'word');
+  INSERT INTO written_form (id, source_id, lexeme_id, position, text, script) VALUES
+    (1, 'lexicon', 1, 0, '猫', 'Jpan'), (2, 'lexicon', 1, 1, 'ネコ', 'Kana'),
+    (3, 'lexicon', 2, 0, '猫達', 'Jpan'), (4, 'lexicon', 3, 0, 'ネコ', 'Kana'),
+    (5, 'lexicon', 3, 1, '猫子', 'Jpan'), (6, 'lexicon', 4, 0, '猫組', 'Jpan'), (7, 'lexicon', 4, 1, '猫達', 'Jpan');
+  INSERT INTO reading (id, source_id, lexeme_id, position, language, system, text) VALUES
+    (1, 'lexicon', 1, 0, 'ja', 'kana', 'ねこ'), (2, 'lexicon', 2, 0, 'ja', 'kana', 'ねこたち'),
+    (3, 'lexicon', 3, 0, 'ja', 'kana', 'ねこ'), (4, 'lexicon', 4, 0, 'ja', 'kana', 'ねこたち');
+  INSERT INTO reading_form (source_id, lexeme_id, reading_id, written_form_id) VALUES
+    ('lexicon', 1, 1, 1), ('lexicon', 2, 2, 3), ('lexicon', 3, 3, 4), ('lexicon', 3, 3, 5), ('lexicon', 4, 4, 7);
+  INSERT INTO sense (id, source_id, lexeme_id, position) VALUES
+    (1, 'lexicon', 1, 0), (2, 'lexicon', 1, 1), (3, 'lexicon', 2, 0), (4, 'lexicon', 3, 0);
+  INSERT INTO gloss (source_id, sense_id, position, language, text) VALUES
+    ('lexicon', 1, 0, 'en', 'cat'), ('lexicon', 2, 0, 'en', 'feline'),
+    ('lexicon', 3, 0, 'en', 'a group of cat companions'), ('lexicon', 4, 0, 'en', 'Neko');
+  INSERT INTO tag VALUES ('lexicon', 'n', 'noun'), ('lexicon', 'casual', 'casual'), ('characters', 'kun', 'kun reading');
+  INSERT INTO tag_usage (source_id, tag_source_id, tag, register) VALUES ('helper', 'lexicon', 'casual', 'informal');
+  INSERT INTO sense_tag (source_id, sense_id, kind, tag) VALUES ('lexicon', 1, 'usage', 'casual');
+  INSERT INTO sense_tag (source_id, sense_id, kind, tag) VALUES ('lexicon', 1, 'pos', 'n');
+
+  INSERT INTO character VALUES (29483, 'characters', '猫'), (33495, 'characters', '苗'), (35987, 'characters', '貓');
+  INSERT INTO character_variant_type VALUES ('characters', 'fixture-variant', 'fixture-variant', NULL, 'Variant');
+  INSERT INTO character_variant VALUES ('characters', 29483, 35987, 'fixture-variant');
+  INSERT INTO character_stroke_group (source_id, codepoint, language, number, parent, element) VALUES
+    ('characters', 29483, 'ja', 0, NULL, '猫'), ('characters', 29483, 'ja', 1, 0, '苗');
+  INSERT INTO character_stroke VALUES ('characters', 29483, 'ja', 1, 1, 'M 1 1 L 2 2');
+  INSERT INTO written_form_character (source_id, written_form_id, codepoint, position) VALUES
+    ('lexicon', 1, 29483, 0), ('lexicon', 3, 29483, 0), ('lexicon', 5, 29483, 0),
+    ('lexicon', 6, 29483, 0), ('lexicon', 7, 29483, 0);
+  INSERT INTO character_reading VALUES ('characters', 29483, 'ja', 'kun', 0, 'kana', 'ねこ');
+  INSERT INTO character_meaning VALUES ('characters', 29483, 'ja', 0, 'en', 'cat'),
+    ('characters', 33495, 'ja', 0, 'en', 'seedling');
+  INSERT INTO character_level VALUES ('characters', 29483, 'ja', 'fixture-level', 'A', 1);
+  INSERT INTO character_stroke_count VALUES ('characters', 29483, 'ja', 11);
+  INSERT INTO lexeme_frequency VALUES ('helper', 1, 'zipf', 5, 1), ('helper', 2, 'zipf', 4, 3);
+  INSERT INTO written_form_frequency (source_id, written_form_id, scheme, key, value) VALUES
+    ('counts', 1, 'zipf', '猫', 6), ('helper', 1, 'zipf', '猫', 5),
+    ('counts', 3, 'zipf', '猫達', 4), ('helper', 3, 'zipf', '猫達', 4);
+
+  INSERT INTO sentence (id, source_id, source_ref, language, text, author, license) VALUES
+    (1, 'examples', 'a', 'ja', '猫がいる。', 'Example author', 'CC0-1.0'),
+    (2, 'examples', 'b', 'ja', '猫だ。', NULL, 'CC0-1.0'),
+    (3, 'examples', 'hidden', 'ja', '猫は秘密。', NULL, 'CC0-1.0'),
+    (4, 'examples', 'en-a', 'en', 'There is a cat.', NULL, 'CC0-1.0'),
+    (5, 'examples', 'en-b', 'en', 'A cat is here.', NULL, 'CC0-1.0'),
+    (6, 'examples', 'en-c', 'en', 'It is a cat.', NULL, 'CC0-1.0'),
+    (7, 'examples', 'en-hidden', 'en', 'Secret text.', NULL, 'CC0-1.0'),
+    (8, 'examples', 'named', 'ja', 'ネコ。', NULL, 'CC0-1.0');
+  INSERT INTO translation VALUES
+    ('examples', 1, 4), ('examples', 1, 5), ('examples', 2, 6), ('examples', 3, 7);
+  INSERT INTO translation_choice VALUES ('helper', 1, 5);
+  INSERT INTO sentence_hidden VALUES (3, 'helper', 'other');
+  INSERT INTO sentence_token (source_id, sentence_id, position, surface, reading, lexeme_id) VALUES
+    ('helper', 1, 3, '猫', 'ネコ', 1), ('helper', 1, 5, 'が', 'ガ', NULL),
+    ('helper', 1, 7, 'いる', 'イル', NULL), ('helper', 1, 9, '。', NULL, NULL),
+    ('helper', 2, 0, '猫', 'ネコ', 1), ('helper', 2, 1, 'だ', 'ダ', NULL),
+    ('helper', 2, 2, '。', NULL, NULL), ('helper', 3, 0, '猫', 'ネコ', 1),
+    ('helper', 8, 0, 'ネコ', 'ネコ', 3), ('helper', 8, 1, '。', NULL, NULL);
+  INSERT INTO media (id, source_id, source_ref, kind, url, file_url, mime, width, duration_ms, license, license_url) VALUES
+    (1, 'examples', 'sound', 'audio', 'https://example.org/sound', 'https://example.org/cat.ogg', 'audio/ogg', NULL, 300, 'CC0-1.0', ''),
+    (2, 'examples', 'picture', 'image', 'https://example.org/picture', 'https://example.org/cat.png', 'image/png', 16, NULL, 'CC0-1.0', '');
+  INSERT INTO sentence_media (sentence_id, media_id, source_id, role) VALUES
+    (1, 1, 'helper', 'speech'), (1, 2, 'helper', 'caption');
+
+  INSERT INTO grammar_point (id, source_id, slug, language, pattern, position)
+    VALUES (1, 'patterns', 'exist', 'ja', '～がいる', 0);
+  INSERT INTO grammar_point_source VALUES ('patterns', 'chapter', 1, 'がいる', 0, NULL);
+  INSERT INTO grammar_point_level VALUES ('patterns', 'chapter', 1, 'jlpt', 'N5', 1);
+  INSERT INTO grammar_point_source_sentence VALUES ('patterns', 'chapter', 1, NULL, 0);
+  INSERT INTO grammar_point_sentence VALUES ('patterns', 1, 1, 0), ('patterns', 1, 3, 1);
+  INSERT INTO grammar_point_word VALUES ('patterns', 1, 1, 0);
+  INSERT INTO grammar_point_character VALUES ('patterns', 1, 29483, 0);
+  INSERT INTO grammar_point_summary VALUES ('helper', 1, 'en', 'Existence', 'Indicates presence.');
+  INSERT INTO grammar_explanation (source_id, grammar_point_id, source_ref, heading, language, text) VALUES
+    ('helper', 1, 'explain', 'Presence', 'en', 'Indicates presence in a place.');
+  INSERT INTO grammar_explanation (source_id, grammar_point_id, source_ref, heading, language, text, format) VALUES
+    ('helper', 1, 'markup', 'Example', 'en', '[](sentence:examples/a mark=word:lexicon/one)', 'jargon');
+
+  INSERT INTO entry (id, source_id, source_ref, language, headword, pos) VALUES (1, 'records', 'entry', 'ja', '猫', 'noun');
+  INSERT INTO entry_sense (id, source_id, entry_id, position) VALUES (1, 'records', 1, 0);
+  INSERT INTO entry_gloss VALUES ('records', 1, 0, 'en', 'a small feline');
+  INSERT INTO lexeme_entry VALUES ('records', 1, 1);
+
+  INSERT INTO semantic_index (id, source_id, model, dimensions, query_prefix, document_prefix, distribution,
+    senses, indexed, sentences, sentences_indexed, grammar_points, grammar_points_indexed)
+    VALUES (1, 'vectors', 'test/embedding', 768, '', '', '', 3, 3, 4, 4, 1, 1);
+  INSERT INTO sense_vector VALUES
+    (1, 'vectors', array_fill(0.25::real, ARRAY[768])::halfvec),
+    (2, 'vectors', array_prepend(0.15::real, array_fill(0.25::real, ARRAY[767]))::halfvec),
+    (4, 'vectors', array_prepend(0.10::real, array_fill(0.25::real, ARRAY[767]))::halfvec);
+  INSERT INTO sentence_vector SELECT id, 'vectors', array_fill(0.25::real, ARRAY[768])::halfvec FROM sentence WHERE id <= 4;
+  INSERT INTO grammar_point_vector VALUES (1, 'vectors', array_fill(0.25::real, ARRAY[768])::halfvec);
+`;

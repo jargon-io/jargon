@@ -65,10 +65,10 @@ function coldPromptRate(run: Run): number {
 
 function request(run: Run, items: Item[]) {
   const user = run.prompt(items);
-  const size = Buffer.byteLength(run.system) + Buffer.byteLength(user) + responseBytes;
   // A UTF-8 byte bound covers byte-level tokenization, with room for message
-  // framing and the provider's structured-output wrapper.
-  const inputLimit = size + 1024;
+  // framing and any schema included before the cache breakpoint.
+  const prefixLimit = Buffer.byteLength(run.system) + responseBytes + 1024;
+  const inputLimit = prefixLimit + Buffer.byteLength(user);
   const outputEstimate = 32 + items.reduce((n, item) => n + 30 + 44 * item.hints, 0);
   const outputLimit = Math.max(512, outputEstimate * 2);
   const promptPrice = perMillion(run.rates.prompt);
@@ -93,11 +93,10 @@ function request(run: Run, items: Item[]) {
   };
   const priceCeiling = { prompt: Math.max(run.rates.prompt, Number(promptPrice) / 1e6),
     completion: Math.max(run.rates.completion, Number(completionPrice) / 1e6), request: run.rates.request };
-  // Providers can include message framing and the schema before the breakpoint.
-  const prefixLimit = inputLimit - Buffer.byteLength(user);
-  const writePremium = Math.max(0, coldPromptRate(run) - priceCeiling.prompt);
+  const writePremium = coldPromptRate(run) - run.rates.prompt;
   const maximum = costInNanos(priceCeiling, inputLimit, outputLimit)
     + Math.ceil(prefixLimit * writePremium * nanosPerDollar);
+  if (!Number.isSafeInteger(maximum)) throw new Error("Call cost is outside the supported range");
   return { body, inputLimit, outputEstimate, maximum };
 }
 

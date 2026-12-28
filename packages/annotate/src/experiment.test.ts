@@ -125,14 +125,17 @@ it("prices a cold cache and marks only the system message for caching", async ()
   }
 });
 
-it("checks implicit cache support and the published cache read price", async () => {
+it("checks implicit cache support and the published cache prices", async () => {
   const cached = { ...run, cache: { read: 0.0000001 } };
-  const send = (supported: boolean, read: string): typeof fetch => async () => Response.json({ data: { endpoints: [{
+  const send = (supported: boolean, read: string, write?: string): typeof fetch => async () => Response.json({ data: { endpoints: [{
     tag: "one", supported_parameters: ["response_format", "structured_outputs", "max_tokens"], context_length: 65_536,
     max_completion_tokens: null, supports_implicit_caching: supported,
-    pricing: { prompt: "0.000001", completion: "0.000001", input_cache_read: read },
+    pricing: { prompt: "0.000001", completion: "0.000001", input_cache_read: read, input_cache_write: write },
   }] } });
   await expect(verifyRoute(cached, undefined, send(true, "0.0000001"))).resolves.toMatchObject({ context: 65_536 });
   await expect(verifyRoute(cached, undefined, send(false, "0.0000001"))).rejects.toThrow("implicit caching");
   await expect(verifyRoute(cached, undefined, send(true, "0.0000002"))).rejects.toThrow("input_cache_read price");
+  const explicit = { ...cached, cache: { ...cached.cache, write: 0.00000025, writeSurcharge: true } };
+  await expect(verifyRoute(explicit, undefined, send(false, "0.0000001", "0.0000003")))
+    .rejects.toThrow("input_cache_write price");
 });

@@ -1,0 +1,56 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, vi } from "vitest";
+import { annotate, auditRun, estimate, hash, scoreExperiment, validate, type Fields, type Run } from "./index.ts";
+
+const linked = { span: [0, 1], entry: "source/one", sense: 1, reading: "a" } as const;
+const fields: Fields = { units: [{ ...linked, span: [0, 1] }], grammar: [{ point: "point", spans: [[0, 1]] }] };
+const reference = { entries: new Map([["source/one", { senses: 1, readings: ["a"] }]]), points: new Set(["point"]) };
+
+it("validates Unicode spans and rejects links and readings missing from the reference", () => {
+  expect(validate(fields, "𐐀", reference)).toEqual(fields);
+  expect(() => validate(fields, "𐐀a", reference)).toThrow("cover the entire text");
+  expect(() => validate({ ...fields, units: [{ ...linked, reading: "b" }] }, "a", reference)).toThrow("Reading");
+  expect(() => validate({ ...fields, grammar: [{ point: "missing", spans: [[0, 1]] }] }, "a", reference)).toThrow("grammar point");
+});
+
+it("reserves before sending, journals a rejected reply, and skips a completed record on resume", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "annotate-"));
+  const run: Run = { model: "model/one", provider: "one", rates: { prompt: 0.000001, completion: 0.000001, request: 0 },
+    items: [{ text: "a", hints: 1 }], system: "Annotate.", promptVersion: "1", lexiconVersion: "1", inputVersion: "1",
+    reference, prompt: () => "a", batchSize: 1, attempts: 2 };
+  const reply = (value: unknown) => new Response(JSON.stringify({ id: "id", usage: { cost: 0.0001, prompt_tokens: 3, completion_tokens: 5 },
+    choices: [{ finish_reason: "stop", message: { content: JSON.stringify(value) } }] }));
+  const send = vi.fn<typeof fetch>();
+  send.mockImplementationOnce(async () => reply({ annotations: [] }));
+  send.mockImplementationOnce(async () => reply({ annotations: [{ number: 1, ...fields }] }));
+  const options = { journal: join(tmp, "work.jsonl"), output: join(tmp, "records.jsonl"), apiKey: "test-key" };
+  try {
+    const { firstPassCeilingUsd } = estimate(run);
+    const paused = await annotate(run, { ...options, budget: firstPassCeilingUsd / 2 }, send);
+    expect(paused).toMatchObject({ stoppedAtBudget: true, spentUsd: 0 });
+    expect(send).toHaveBeenCalledTimes(0);
+    const paid = { ...options, budget: 2 * firstPassCeilingUsd };
+    expect(await annotate(run, paid, send)).toMatchObject({ records: 1, spentUsd: 0.0002 });
+    expect(auditRun(run, options.journal).calls.map(({ rejected }) => rejected)).toEqual([1, 0]);
+    expect(await annotate(run, paid, send)).toMatchObject({ records: 1, spentUsd: 0.0002 });
+    expect(send).toHaveBeenCalledTimes(2);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+it("scores missing and incorrect predictions and reports when two cheap passes agree on an error", () => {
+  const first = hash("a");
+  const second = hash("b");
+  const gold = new Map([[first, fields], [second, fields]]);
+  const error = new Map([[first, { ...fields, grammar: [] }]]);
+  const outcome = scoreExperiment({ sampleKeys: [first, second], goldKeys: [first, second], reviewers: [gold, gold, gold],
+    baseline: gold, annotator: error, cheap: [error, error] });
+  expect(outcome.accuracy.annotator.grammar).toEqual({ correct: 0, total: 2 });
+  expect(outcome.coverage.annotator).toBe(1);
+  expect(outcome.pass).toBeNull();
+  expect(outcome.cheapAgreement).toMatchObject({ requested: 2, present: 1, agreedRecords: 1, correctRecordsOnGold: 0 });
+  expect(outcome.cheapAgreement.agreedRecordAccuracy.grammar).toEqual({ correct: 0, total: 1 });
+});

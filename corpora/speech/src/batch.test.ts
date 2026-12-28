@@ -126,7 +126,7 @@ test("reserves an interrupted request and resumes without sending it again", asy
 test.each([
   { charge: 1, error: /no complete MP3 frames/ },
   { charge: 4, error: /charged 4 credits, above its maximum of 3/ },
-])("resumes past an undecodable response charged at $charge credits", async ({ charge, error }) => {
+])("retains an undecodable response charged at $charge credits", async ({ charge, error }) => {
   const directory = await mkdtemp(join(tmpdir(), "speech-bad-audio-"));
   const invalidAudio = Buffer.from("invalid audio");
   const synthesize = vi.fn<SpeechProvider["synthesize"]>()
@@ -142,6 +142,11 @@ test.each([
     const [filename] = await readdir(join(directory, "audio"));
     expect(await readFile(join(directory, "audio", filename!))).toEqual(invalidAudio);
 
+    if (charge > 3) {
+      await expect(runBatch(inputs)).rejects.toThrow(/Reconcile the charge before continuing/);
+      expect(synthesize).toHaveBeenCalledOnce();
+      return;
+    }
     const result = await runBatch(inputs);
     expect(result).toMatchObject({ available: 3, recorded: 1, cost: 2, uncertain: [filename!.slice(0, -4)] });
     expect(synthesize.mock.calls.map(([request]) => request.text)).toEqual(["First", "Second"]);

@@ -2,8 +2,8 @@ import { translationKey } from "../translations.ts";
 import type { QueryContext, Row } from "./context.ts";
 import { grammarSummaries } from "./grammar.ts";
 import { wordFacts } from "./lexeme-search.ts";
-import type { RouteMatches } from "./search.ts";
-import { meaningGrammar, meaningSentences, meaningWords } from "./search.ts";
+import type { RouteMatches } from "./search-matches.ts";
+import { meaningGrammar, meaningSentences, meaningWords } from "./search-matches.ts";
 import { sentenceIndex } from "./sentence-search.ts";
 import { linkedSentences, modelSources, translations } from "./sentence.ts";
 import { str, vectorLiteral } from "./shared.ts";
@@ -45,7 +45,8 @@ export const commonBonus = 0.01;
  * its cosine similarity. A word keeps the glosses of its nearest sense, to say why it matched.
  */
 export async function meaningMatches(ctx: QueryContext, vector: Int8Array): Promise<RouteMatches> {
-  const literal = vectorLiteral(vector, ctx.semanticIndex!.dimensions);
+  if (!ctx.semanticIndex) return { candidates: [] };
+  const literal = vectorLiteral(vector, ctx.semanticIndex.dimensions);
   const [senses, sentenceRows, grammarRows] = await ctx.sql.begin(async (tx) => {
     await tx.unsafe(`SET LOCAL hnsw.ef_search = ${Math.max(candidateSenses, candidateSentences)}`);
     const nearestSenses = await tx.unsafe(
@@ -82,14 +83,12 @@ export async function meaningMatches(ctx: QueryContext, vector: Int8Array): Prom
   }
   const wordIds = [...nearest.keys()];
   // Sentences with the same text list once, as do those whose first translations read the same.
-  const sentenceIds = sentenceRows.map((r) => Number(r.sentence_id));
-  const [facts, glosses, translated, grammar, index] = await Promise.all([
+  const [facts, glosses, grammar, index] = await Promise.all([
     wordFacts(ctx, wordIds),
     ctx.all(
       `SELECT sense_id, string_agg(text, '; ' ORDER BY position) AS sense FROM gloss WHERE sense_id = ANY($1::int[]) GROUP BY sense_id`,
       [...nearest.values()].map((n) => n.senseId),
     ),
-    translations(ctx, sentenceIds),
     grammarSummaries(ctx),
     sentenceIndex(ctx),
   ]);
@@ -98,6 +97,8 @@ export async function meaningMatches(ctx: QueryContext, vector: Int8Array): Prom
   // which keeps the one that ranks highest.
   const texts = new Set<string>();
   const keptSentences = sentenceRows.filter((r) => !texts.has(str(r.text)) && texts.add(str(r.text))).slice(0, meaningSentences);
+  const canonical = new Map(keptSentences.map((row) => [row, index.sentenceOf(str(row.text))]));
+  const translated = await translations(ctx, keptSentences.map((row) => canonical.get(row)?.id ?? Number(row.sentence_id)));
   const candidates: RouteMatches["candidates"] = [
     ...wordIds.map((id) => {
       const fact = facts.get(id);
@@ -106,6 +107,7 @@ export async function meaningMatches(ctx: QueryContext, vector: Int8Array): Prom
         kind: "word" as const,
         id,
         meaningSense: senseText.get(near.senseId),
+        ...(fact?.kind === "name" ? { crowded: "name" as const } : {}),
         features: {
           similarity: near.similarity,
           ...(fact?.rating === undefined ? {} : { rating: fact.rating }),
@@ -125,15 +127,16 @@ export async function meaningMatches(ctx: QueryContext, vector: Int8Array): Prom
       };
     }),
     ...keptSentences.map((r) => {
-      const translation = translated.get(Number(r.sentence_id))?.[0]?.text;
       // The sentence text search keeps for this text, so a sentence found both ways is one candidate, with its rating
       // and level, the ones its row shows.
-      const kept = index.sentenceOf(str(r.text));
+      const kept = canonical.get(r);
+      const id = kept?.id ?? Number(r.sentence_id);
+      const translation = translated.get(id)?.[0]?.text;
       const { rating, level } = kept ?? { rating: r.rating == null ? undefined : Number(r.rating), level: r.level == null ? undefined : Number(r.level) };
       return {
         kind: "sentence" as const,
         ...(translation === undefined ? {} : { translationKey: translationKey(translation) }),
-        id: kept?.id ?? Number(r.sentence_id),
+        id,
         features: { similarity: Number(r.similarity), ...(rating === undefined ? {} : { rating }) },
         ...(level === undefined ? {} : { level }),
       };
@@ -181,6 +184,7 @@ export async function searchRelated(ctx: QueryContext, query: string, vector: In
     if (!nearest.has(lexemeId)) nearest.set(lexemeId, Number(r.sense_id));
   }
   const ids = [...nearest.keys()];
+  const shownSentenceIds = distinctSentences(ctx, sentenceIds, relatedSentences);
   const [found, glosses, grammar, sentences] = await Promise.all([
     hits(ctx, ids),
     ctx.all(
@@ -188,7 +192,7 @@ export async function searchRelated(ctx: QueryContext, query: string, vector: In
       [...nearest.values()],
     ),
     relatedGrammar(ctx, literal),
-    distinctSentences(ctx, sentenceIds, relatedSentences).then((ids) => linkedSentences(ctx, ids, () => false)),
+    shownSentenceIds.then((ids) => linkedSentences(ctx, ids, () => false)),
   ]);
   const senseText = new Map(glosses.map((g) => [Number(g.sense_id), str(g.sense)]));
   const relatedHits = found.map((hit, i): RelatedHit => ({ ...hit, sense: senseText.get(nearest.get(ids[i]!)!) ?? "" }));
@@ -196,7 +200,7 @@ export async function searchRelated(ctx: QueryContext, query: string, vector: In
     ...relatedHits.map((h) => h.sourceId),
     ...grammar.sourceIds,
     ...sentences.flatMap((s) => [s.sourceId, ...s.translations.map((t) => t.sourceId)]),
-    ...(await modelSources(ctx, sentenceIds)),
+    ...(await modelSources(ctx, await shownSentenceIds)),
   ]);
   sourceIds.add(ctx.semanticIndex.sourceId);
   return { query, available: true, hits: relatedHits, grammar: grammar.points, sentences, sources: selectSources(ctx, [...sourceIds]) };

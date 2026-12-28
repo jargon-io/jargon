@@ -1,8 +1,8 @@
-import { readCharacter, withRating } from "./character.ts";
+import { readCharacter } from "./character.ts";
 import type { QueryContext } from "./context.ts";
 import { frequencyStats } from "./frequency-stats.ts";
 import { memoBy, readerMemo } from "./memo.ts";
-import { pageRequest, str } from "./shared.ts";
+import { pageRequest, str, withRating } from "./shared.ts";
 import { selectSources } from "./source.ts";
 import type { Home } from "./types.ts";
 import { hits } from "./word.ts";
@@ -30,7 +30,7 @@ const readSpotlight = readerMemo((ctx: QueryContext) => memoBy((text: string) =>
  */
 export async function readHomePage(ctx: QueryContext, language: string, characterScheme: string, words = 20, options: HomeOptions = {}): Promise<Home> {
   const [home, characters, stats, kanjiStats] = await Promise.all([
-    cachedHome(ctx, JSON.stringify([language, words])),
+    cachedHome(ctx, JSON.stringify([language, pageRequest(1, words).size])),
     levelCharacters(ctx, JSON.stringify([language, characterScheme])),
     frequencyStats(ctx, language),
     // The tiles' levels are rated by rank among Japanese kanji, as their own pages are.
@@ -62,7 +62,7 @@ export async function readHome(ctx: QueryContext, language: string, words: numbe
      WHERE sr.counted AND sr.counted_nth = 1
      ORDER BY sr.zipf DESC, sr.lexeme_id LIMIT $2`,
     language,
-    pageRequest(1, words).size,
+    words,
   );
   // A model's source joins only with the themes that show what it made.
   return {
@@ -93,7 +93,7 @@ export const levelCharacters = readerMemo((ctx: QueryContext) => memoBy(
          ) AS meaning
          FROM character c
          WHERE c.codepoint IN (SELECT codepoint FROM character_level WHERE language = $1 AND scheme = $2 AND rank = $3)
-         ORDER BY (SELECT min(count) FROM character_stroke_count s WHERE s.codepoint = c.codepoint AND s.language = $1) NULLS FIRST,
+         ORDER BY (SELECT min(count) FROM character_stroke_count s WHERE s.codepoint = c.codepoint AND s.language = $1) NULLS LAST,
            c.codepoint`,
         language,
         scheme,

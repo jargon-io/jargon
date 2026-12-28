@@ -123,12 +123,12 @@ export function joinParts(group: StrokeGroup): StrokeGroup {
   };
   const parts = group.parts.flatMap((part) => [...rest(part), ...(after.get(part) ?? [])]).map(joinParts);
   // A side is a guess only beside parts that sit on sides: 衡's 𩵋 sits inside 行, which encloses it.
-  const sided = parts.length > 1 && parts.every((p) => p.position === undefined || p.position in sides);
+  const sided = parts.length > 1 && parts.every((p) => p.position === undefined || sides.has(p.position));
   const all = strokesOf(group);
   return { ...group, parts: sided ? parts.map((part) => (part.position !== undefined ? part : { ...part, position: sideOf(part, all) })) : parts };
 }
 
-const sides = { left: true, right: true, top: true, bottom: true };
+const sides = new Set(["left", "right", "top", "bottom"]);
 
 /** The side of the character a part is drawn on: from the middle of its strokes to the middle of the others'. */
 function sideOf(part: StrokeGroup, all: string[]): string {

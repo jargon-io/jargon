@@ -1,8 +1,10 @@
+import { characterRating } from "../difficulty.ts";
 import type { Row } from "./context.ts";
 import type { Level } from "./levels.ts";
 import { ratingLevel, zipfLevel } from "./levels.ts";
 import type { Feature } from "./node-list.ts";
 import { listPageSize, listRelation } from "./ranking.ts";
+import type { FrequencyStats } from "./stats.ts";
 
 /** Results on one page of a search: a node's list's 16 (`listPageSize`), so every list is one length. */
 export const pageSize = listPageSize;
@@ -60,8 +62,12 @@ export function groupBy(rows: Row[], key: string): Map<number, Row[]> {
 }
 
 // A query's `int8` embedding as pgvector reads it: over 127, the scale the build stored at.
+export function isEmbedding(vector: Int8Array, dimensions: number): boolean {
+  return vector.length === dimensions && vector.some((value) => value !== 0);
+}
+
 export function vectorLiteral(vector: Int8Array, dimensions: number): string {
-  if (vector.length !== dimensions || !vector.some((value) => value !== 0)) {
+  if (!isEmbedding(vector, dimensions)) {
     throw new RangeError(`Expected a nonzero embedding with ${dimensions} dimensions`);
   }
   return `[${Array.from(vector, (value) => value / 127).join(",")}]`;
@@ -100,4 +106,10 @@ export function markedPositions(runs: Row[]): Set<string> {
     for (let p = Number(run.position); p < Number(run.position) + Number(run.length); p++) marked.add(`${Number(run.sentence_id)}:${p}`);
   }
   return marked;
+}
+
+/** A character with its level's rating from its place among kanji (`characterRating`), when it has one. */
+export function withRating<T extends { text: string }>(character: T, stats: FrequencyStats): T & { rating?: number } {
+  const rating = characterRating(stats.kanji(character.text)?.rank);
+  return rating === undefined ? character : { ...character, rating };
 }

@@ -5,8 +5,8 @@ import type { QueryContext } from "./context.ts";
 import { frequencyStats } from "./frequency-stats.ts";
 import { characterRating, characterSearchRating } from "./ranking.ts";
 import { hiraganaToKatakana, katakanaToHiragana, romajiToHiragana } from "./romaji.ts";
-import type { RouteMatches } from "./search.ts";
-import { queryCharacters } from "./search.ts";
+import type { RouteMatches } from "./search-matches.ts";
+import { queryCharacters } from "./search-matches.ts";
 import { glossHead, han, kanaOnly, phrasePattern, prefixEnd, str } from "./shared.ts";
 import type { CrowdedKind, TextMatch } from "./types.ts";
 import { crowdedKinds } from "./types.ts";
@@ -73,7 +73,7 @@ export async function wordMatches(ctx: QueryContext, q: string, limit: number): 
        SELECT m.*, l.kind, r.rating, coalesce(sr.nth, 1) AS place FROM matched m JOIN lexeme l ON l.id = m.lexeme_id
        LEFT JOIN lexeme_rating r USING (lexeme_id)
        LEFT JOIN spelling_rank sr ON sr.lexeme_id = m.lexeme_id AND m.tier IN (0, 2)
-         AND sr.key = CASE WHEN m.route = 'romaji' THEN (SELECT text FROM reading WHERE id = m.reading_id) ELSE $${6 + 2 * kana.length} END
+         AND sr.key = CASE WHEN m.route = 'romaji' THEN (SELECT lower(normalize(text, NFKC)) FROM reading WHERE id = m.reading_id) ELSE $${6 + 2 * kana.length} END
      ),
      -- Nouns spelled like the stem of a verb that matched as well, the same way.
      -- The materialized steps fix the join order: nouns to their verbs by ID, then the verbs
@@ -103,7 +103,7 @@ export async function wordMatches(ctx: QueryContext, q: string, limit: number): 
      ),
      eased AS (
        SELECT b.lexeme_id, b.kind, b.route, b.tier, b.sense, b.matched, b.form_id, b.reading_id, b.place, coalesce(s.stem, 0) AS stem,
-         CASE WHEN s.noun_rating < b.rating THEN s.noun_rating ELSE b.rating END AS rating
+         least(s.noun_rating, b.rating) AS rating
        FROM best b LEFT JOIN stems s USING (lexeme_id)
      ),
      kept AS (
@@ -158,21 +158,22 @@ export async function wordMatches(ctx: QueryContext, q: string, limit: number): 
 
 // Each lexeme's rating, its easiest level's rank, its common flag, how many sentences list it, and whether its first
 // sense is archaic, obsolete or rare.
-export async function wordFacts(ctx: QueryContext, ids: number[]): Promise<Map<number, { rating?: number; level?: number; common: boolean; sentences: number; dated: boolean }>> {
+export async function wordFacts(ctx: QueryContext, ids: number[]): Promise<Map<number, { kind: "name" | "word"; rating?: number; level?: number; common: boolean; sentences: number; dated: boolean }>> {
   if (ids.length === 0) return new Map();
   const rows = await ctx.all(
-    `SELECT ids.value AS id, r.rating, (SELECT min(rank) FROM lexeme_level v WHERE v.lexeme_id = ids.value) AS level,
+    `SELECT ids.value AS id, l.kind, r.rating, (SELECT min(rank) FROM lexeme_level v WHERE v.lexeme_id = ids.value) AS level,
        EXISTS (SELECT 1 FROM lexeme_frequency f WHERE f.lexeme_id = ids.value AND f.scheme = 'common') AS common,
        coalesce((SELECT sentences FROM lexeme_sentence_summary c WHERE c.lexeme_id = ids.value), 0) AS sentences,
        EXISTS (SELECT 1 FROM sense_tag t WHERE t.kind = 'misc' AND t.tag IN (${datedSenseTags})
          AND t.sense_id = (SELECT id FROM sense WHERE lexeme_id = ids.value ORDER BY position LIMIT 1)) AS dated
-     FROM unnest($1::int[]) AS ids(value) LEFT JOIN lexeme_rating r ON r.lexeme_id = ids.value`,
+     FROM unnest($1::int[]) AS ids(value) JOIN lexeme l ON l.id = ids.value LEFT JOIN lexeme_rating r ON r.lexeme_id = ids.value`,
     ids,
   );
   return new Map(
     rows.map((r) => [
       Number(r.id),
       {
+        kind: r.kind === "name" ? "name" as const : "word" as const,
         ...(r.rating == null ? {} : { rating: Number(r.rating) }),
         ...(r.level == null ? {} : { level: Number(r.level) }),
         common: Boolean(r.common),

@@ -1,4 +1,3 @@
-import { withRating } from "./character.ts";
 import type { QueryContext, Row } from "./context.ts";
 import { crowding, levelStarts } from "./distribution.ts";
 import { explanationNodes, mentionedIn } from "./explanation-links.ts";
@@ -10,14 +9,14 @@ import { memo, memoBy, readerMemo } from "./memo.ts";
 import type { Feature, ListRequest } from "./node-list.ts";
 import { listDetails, nodeList, sentenceFeatures } from "./node-list.ts";
 import { listRelation } from "./ranking.ts";
-import { mentionFeature, patternText, rated, str, wordFeature } from "./shared.ts";
+import { mentionFeature, patternText, rated, str, withRating, wordFeature } from "./shared.ts";
 import { selectSources } from "./source.ts";
 import type { Distribution, GrammarExplanation, GrammarIndex, GrammarListItem, GrammarPoint, GrammarRating, GrammarSourcePoint, RelatedGrammarPoint, SearchHit } from "./types.ts";
 import { hits } from "./word.ts";
 
 // A model's or a rule's explanation of the point aliased `p`, the first: a source's text is a model's input, and no page shows it.
 export const ownExplanation = (column: string) =>
-  `(SELECT e.${column} FROM grammar_explanation e JOIN source o ON o.id = e.source_id WHERE e.grammar_point_id = p.id AND o.kind <> 'source' ORDER BY e.id LIMIT 1)`;
+  `(SELECT e.${column} FROM grammar_explanation e JOIN source o ON o.id = e.source_id WHERE e.grammar_point_id = p.id AND o.kind <> 'source' AND e.format = 'text' AND e.language = 'en' ORDER BY e.id LIMIT 1)`;
 // A grammar point's line in a list, for the point aliased `p`: its one-sentence meaning (`grammar_point_summary`), else
 // its first generated explanation, which the caller cuts to its first sentence.
 
@@ -161,8 +160,11 @@ export async function pointCharacters(ctx: QueryContext, pointId: number): Promi
 export async function readGrammar(ctx: QueryContext, language: string): Promise<GrammarIndex> {
   const [rows, summaries] = await Promise.all([
     ctx.all(
-      `SELECT p.id, (SELECT count(DISTINCT m.text) FROM (${grammarExamples}) m WHERE m.grammar_point_id = p.id) AS sentences
+      `SELECT p.id, examples.sentences
        FROM grammar_point p LEFT JOIN grammar_point_rating r ON r.grammar_point_id = p.id
+       LEFT JOIN (
+         SELECT grammar_point_id, count(DISTINCT text) AS sentences FROM (${grammarExamples}) e GROUP BY grammar_point_id
+       ) examples ON examples.grammar_point_id = p.id
        WHERE p.language = $1
        ORDER BY r.rating NULLS LAST, p.position, p.id`,
       language,
@@ -235,7 +237,7 @@ export async function readGrammarPoint(ctx: QueryContext, slug: string, request:
     }),
   );
   const [summary] = summaryRows;
-  const citedSources: string[] = [];
+  const citedSources = new Map<GrammarExplanation, string[]>();
   const explanations = explanationRows.map(
     (e): GrammarExplanation => ({
       sourceId: str(e.source_id),
@@ -248,11 +250,11 @@ export async function readGrammarPoint(ctx: QueryContext, slug: string, request:
   );
   // The nodes the markup explanations name, resolved as the page draws them, and their sources for the footer.
   const marked = explanations.filter((e) => e.format === "jargon");
-  if (marked.length > 0) {
-    const resolved = await explanationNodes(ctx, marked.map((e) => e.text));
-    for (const e of marked) e.nodes = resolved.nodes;
-    citedSources.push(...resolved.sources);
-  }
+  await Promise.all(marked.map(async (explanation) => {
+    const resolved = await explanationNodes(ctx, [explanation.text]);
+    explanation.nodes = resolved.nodes;
+    citedSources.set(explanation, resolved.sources);
+  }));
   const pointSource = str(point.source_id);
   const [source] = selectSources(ctx, [pointSource]);
   if (!source) throw new Error(`grammar point ${id} names a missing source`);
@@ -272,7 +274,7 @@ export async function readGrammarPoint(ctx: QueryContext, slug: string, request:
       if (f.kind === "explanation") {
         const e = explanations[Number(f.id)]!;
         payloads.set(f.key, { kind: "explanation", explanation: { sourceId: e.sourceId, ref: e.ref, heading: e.heading } });
-        others.push(e.sourceId, ...(e.format === "jargon" ? citedSources : []));
+        others.push(e.sourceId, ...(citedSources.get(e) ?? []));
       } else if (f.relation === "grammarWord") others.push(...words.ids.flatMap((w, i) => (w === f.id ? [words.links[i]!] : [])));
       else if (f.relation === "patternCharacter") others.push(...characters.flatMap((c) => (c.text === f.id ? [c.source] : [])));
       else if (f.relation === "mentionedIn") others.push(...(mentioned.get(Number(f.id))?.sources ?? []));
@@ -306,7 +308,7 @@ export async function readGrammarPoint(ctx: QueryContext, slug: string, request:
 // sentences: a point's level is cut as a word's is (`ratingLevel`), on the difficulty scale.
 export const ratedGrammar = readerMemo((ctx: QueryContext) => memoBy(async (language: string): Promise<{ counts: (readonly [number, number])[]; total: number; distribution: Distribution }> => {
   const rows = await ctx.all(
-    `SELECT round(r.rating) AS rating, count(*) AS n FROM grammar_point_rating r JOIN grammar_point p ON p.id = r.grammar_point_id
+    `SELECT floor(r.rating::double precision + 0.5) AS rating, count(*) AS n FROM grammar_point_rating r JOIN grammar_point p ON p.id = r.grammar_point_id
      WHERE p.language = $1 GROUP BY 1 ORDER BY 1`,
     language,
   );
@@ -321,5 +323,5 @@ export async function grammarRating(ctx: QueryContext, language: string, rating:
   const value = Math.round(rating);
   const rank = counts.reduce((sum, [r, n]) => sum + (r < value ? n : 0), 0) + 1;
   const tied = counts.find(([r]) => r === value)?.[1] ?? 1;
-  return { value, level: ratingLevel(rating), rank, tied, total, harderThan: total > 0 ? (rank - 1) / total : 0, ...(total > 0 ? { distribution } : {}) };
+  return { value, level: ratingLevel(value), rank, tied, total, harderThan: total > 0 ? (rank - 1) / total : 0, ...(total > 0 ? { distribution } : {}) };
 }

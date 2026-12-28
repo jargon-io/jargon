@@ -72,7 +72,7 @@ export interface Page {
 
 /** The number of the last page, 1 for an empty list. */
 export function lastPage(page: Page): number {
-  return Math.max(1, Math.ceil(page.total / page.size));
+  return Math.max(1, Math.ceil(page.total / Math.max(1, page.size)));
 }
 
 export interface SearchHit {

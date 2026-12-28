@@ -2,21 +2,19 @@ import { characterHits } from "./character.ts";
 import type { QueryContext } from "./context.ts";
 import { citedNodes, parseMarkup, setSentences } from "./explanation-markup.ts";
 import { grammarSummaries, listedPoint } from "./grammar.ts";
+import { orderedSentenceTokens } from "./sentence-sql.ts";
 import { linkedSentences, modelSources, readSentence } from "./sentence.ts";
 import { str } from "./shared.ts";
 import type { ExplanationNodes } from "./types.ts";
 import { sentenceSources } from "./usage.ts";
 import { hits } from "./word.ts";
 
-// The grammar points whose explanations in Jargon's markup link a node, by its address, but the one given: each link an
-// explanation makes leads back (AGENTS.md). A word is linked by an explanation that names it, and by one whose
-// marked sentence, set as a block, shows the word's row in its outline. The point with the most matched sentences first,
-// each with its rating and the sources of the link: the point's and its explanations'.
+/** The points whose explanations reference this node explicitly. */
 export async function mentionedIn(ctx: QueryContext, address: string, except?: number): Promise<{ id: number; rating?: number; sources: string[] }[]> {
   // A link's parenthesis, as the parser reads it: the address after any spaces, then a space or the close; or an
   // outline's list, which names the node among others.
   const escaped = address.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = `(\\]\\(\\s*|outline=([^\\s)]*,)?)${escaped}(\\s|\\)|,)`;
+  const pattern = `(\\]\\(\\s*|mark=|outline=([^\\s)]*,)?)${escaped}(\\s|\\)|,)`;
   const summaries = await grammarSummaries(ctx);
   const rows = await ctx.all(
     `SELECT p.id AS grammar_point_id, p.source_id AS point_source, array_agg(DISTINCT e.source_id) AS explained_by, array_agg(e.text) AS texts
@@ -70,7 +68,7 @@ export async function explanationNodes(ctx: QueryContext, bodies: string[]): Pro
     grammarSummaries(ctx),
     characterHits(ctx, keys("char")),
     ctx.all(
-      `SELECT sentence_id, position, 1 AS length, lexeme_id FROM sentence_token WHERE sentence_id = ANY($1::int[]) AND lexeme_id IS NOT NULL`,
+      `SELECT sentence_id, token_index AS position, 1 AS length, lexeme_id FROM (${orderedSentenceTokens}) t WHERE lexeme_id IS NOT NULL`,
       sIds,
     ),
     modelSources(ctx, sIds),
@@ -90,11 +88,9 @@ export async function explanationNodes(ctx: QueryContext, bodies: string[]): Pro
     sources.push(word.sourceId);
   });
   // Each address of a grammar point is a node of its own, all drawn as the one point.
-  const slugOf = new Map<string, string>();
   for (const [address, pid] of pointIds) {
     const point = summaries.get(pid);
     if (!point) continue;
-    slugOf.set(address, point.summary.slug);
     const { rating, ...grammar } = listedPoint(point, true);
     nodes.nodes[address] = { kind: "grammar", grammar, ...(rating === undefined ? {} : { rating }) };
   }

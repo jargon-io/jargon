@@ -42,10 +42,7 @@ export function shownToken(t: Row): ShownToken {
   };
 }
 
-// The readings a sentence shows over `tokens` (`shownReadings`), in order. `whole` says they are every token of their
-// sentences; otherwise the tokens around each are read first, enough to hold the runs it may be in. Then, in one
-// lookup each: the readings of the forms the linked tokens spell, the compounds linked to runs of them with the readings
-// of the forms the runs spell, the bracketed readings, and the words and names other runs of them spell.
+/** Read token furigana, consulting the linked forms and spellings in the same language. */
 export async function readTokens(ctx: QueryContext, tokens: ShownToken[], whole = false): Promise<(string | undefined)[]> {
   // A token with no reading of its own may take one from a run: a kanji token the analyzer gave none.
   const asked = tokens.filter((t) => t.reading !== undefined || hasKanji(t.text));
@@ -88,10 +85,13 @@ export async function readTokens(ctx: QueryContext, tokens: ShownToken[], whole 
   }
   const linked = new Map<string, [number, string]>();
   for (const t of context) if (t.lexeme !== undefined && hasKanji(t.text)) linked.set(`${t.lexeme}\t${t.text}`, [t.lexeme, t.text]);
-  const spelled = [...new Map(blocks.flatMap((block) => spelledRuns(block).map(({ position, length }) => {
-    const text = block.slice(position, position + length).map((t) => t.text).join("");
-    return [text, block[0]!.sentence] as const;
-  }))).entries()];
+  const spelled = [...new Set(blocks.flatMap((block) => spelledRuns(block).map(({ position, length }) => {
+    const text = block.slice(position, position + length).map((token) => token.text).join("");
+    return `${block[0]!.sentence}\t${text}`;
+  })))].map((key) => {
+    const tab = key.indexOf("\t");
+    return { sentence: Number(key.slice(0, tab)), text: key.slice(tab + 1) };
+  });
   const [forms, words] = await Promise.all([
     linked.size === 0
       ? []
@@ -107,22 +107,23 @@ export async function readTokens(ctx: QueryContext, tokens: ShownToken[], whole 
     spelled.length === 0
       ? []
       : ctx.all(
-          `SELECT p.text, l.kind = 'name' AS name, array_agg(r.text ORDER BY f.lexeme_id, r.position) AS readings
+          `SELECT p.sentence_id, p.text, l.kind = 'name' AS name, array_agg(r.text ORDER BY f.lexeme_id, r.position) AS readings
            FROM unnest($1::text[], $2::int[]) AS p(text, sentence_id) JOIN sentence s ON s.id = p.sentence_id
            JOIN written_form f ON f.text = p.text JOIN lexeme l ON l.id = f.lexeme_id AND l.language = s.language
            JOIN reading_form rf ON rf.written_form_id = f.id JOIN reading r ON r.id = rf.reading_id AND r.system = 'kana'
-           GROUP BY p.text, l.kind = 'name'`,
-          spelled.map(([text]) => text),
-          spelled.map(([, sentence]) => sentence),
+           GROUP BY p.sentence_id, p.text, l.kind = 'name'`,
+          spelled.map(({ text }) => text),
+          spelled.map(({ sentence }) => sentence),
         ),
   ]);
   const formOf = new Map(forms.map((r) => [`${Number(r.lexeme_id)}\t${str(r.text)}`, { name: r.kind === "name", readings: (r.readings as unknown[]).map(str) }]));
   // The readings each text spells as a word, and as a name.
   const wordReadings = new Map<string, { word: string[]; name: string[] }>();
   for (const r of words) {
-    const of = wordReadings.get(str(r.text)) ?? { word: [], name: [] };
+    const key = `${Number(r.sentence_id)}\t${str(r.text)}`;
+    const of = wordReadings.get(key) ?? { word: [], name: [] };
     of[r.name ? "name" : "word"] = (r.readings as unknown[]).map(str);
-    wordReadings.set(str(r.text), of);
+    wordReadings.set(key, of);
   }
   const shownAt = new Map<string, string | undefined>();
   for (const block of blocks) {
@@ -142,7 +143,8 @@ export async function readTokens(ctx: QueryContext, tokens: ShownToken[], whole 
       return form?.name && !readsAsItsName(t.reading, form.readings) ? [{ position: i, length: 1, readings: form.readings }] : [];
     });
     const spelledHere = spelledRuns(read, new Set(names.map((name) => name.position))).flatMap((run) => {
-      const of = wordReadings.get(block.slice(run.position, run.position + run.length).map((t) => t.text).join(""));
+      const text = block.slice(run.position, run.position + run.length).map((t) => t.text).join("");
+      const of = wordReadings.get(`${sentence}\t${text}`);
       const named = mayReadAsName(block.slice(run.position, run.position + run.length));
       const readings = of ? [...of.word, ...(named ? of.name : [])] : [];
       return readings.length > 0 ? [{ ...run, readings }] : [];

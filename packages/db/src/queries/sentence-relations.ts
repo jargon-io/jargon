@@ -24,15 +24,15 @@ export async function similar(ctx: QueryContext, id: number, language: string, t
   const [vector] = await ctx.all("SELECT embedding::text AS embedding FROM sentence_vector WHERE sentence_id = $1", id);
   if (!vector) return none;
   const rows = await ctx.sql.begin(async (tx) => {
-    await tx.unsafe(`SET LOCAL hnsw.ef_search = ${meaningCandidates}`);
+    await tx.unsafe(`SET LOCAL hnsw.ef_search = ${3 * meaningCandidates}`);
     return await tx.unsafe(
       `SELECT v.sentence_id, 1 - v.distance AS score, r.rating, r.level FROM (
-         SELECT sentence_id, embedding <=> $1::halfvec AS distance FROM sentence_vector
+         SELECT v.sentence_id, embedding <=> $1::halfvec AS distance
+         FROM sentence_vector v JOIN sentence s ON s.id = v.sentence_id
+         WHERE s.language = $2 AND v.sentence_id <> $3
+           AND NOT EXISTS (SELECT 1 FROM sentence_hidden h WHERE h.sentence_id = s.id)
          ORDER BY embedding <=> $1::halfvec LIMIT ${meaningCandidates}
-       ) v JOIN sentence s ON s.id = v.sentence_id
-       LEFT JOIN sentence_rating r ON r.sentence_id = v.sentence_id
-       WHERE s.language = $2 AND v.sentence_id <> $3
-         AND NOT EXISTS (SELECT 1 FROM sentence_hidden h WHERE h.sentence_id = s.id)
+       ) v LEFT JOIN sentence_rating r ON r.sentence_id = v.sentence_id
        ORDER BY v.distance, v.sentence_id`,
       [str(vector.embedding), language, id],
     );
@@ -62,18 +62,13 @@ export async function sentenceRelatedList(ctx: QueryContext,
 ): Promise<NodeList> {
   const { words, characters, links } = parts;
   const lexemeOf = new Map(links.map((r) => [`${str(r.source_id)}/${str(r.source_ref)}`, Number(r.lexeme_id)]));
-  // The outline lists a word once per sense it has here: gather its uses.
-  const uses = new Map<number, SentenceWord[]>();
-  for (const w of words) {
-    const lexeme = lexemeOf.get(`${w.sourceId}/${w.ref}`);
-    if (lexeme !== undefined) uses.set(lexeme, [...(uses.get(lexeme) ?? []), w]);
-  }
-  const listedWords = [...uses].map(([lexeme, of]) => ({
-    lexeme, word: of[0]!, content: of.some((word) => !word.pos.some((pos) => functionPos.has(pos))),
-  }));
+  const listedWords = words.flatMap((word) => {
+    const lexeme = lexemeOf.get(`${word.sourceId}/${word.ref}`);
+    return lexeme === undefined ? [] : [{ lexeme, word, content: !word.pos.some((pos) => functionPos.has(pos)) }];
+  });
   const [similar, kinds] = await Promise.all([
     parts.similar,
-    ctx.all("SELECT id, kind FROM lexeme WHERE id = ANY($1::int[])", [...uses.keys()]),
+    ctx.all("SELECT id, kind FROM lexeme WHERE id = ANY($1::int[])", listedWords.map((word) => word.lexeme)),
   ]);
   const kindOf = new Map(kinds.map((r) => [Number(r.id), str(r.kind)]));
   const wordTie = partTies(listedWords.filter((word) => word.content), (word) => word.word.rating);
@@ -81,9 +76,9 @@ export async function sentenceRelatedList(ctx: QueryContext,
   const kanji = characters.filter((c) => !headwords.has(c.text));
   const characterTie = partTies(kanji, (c) => c.rating);
   const features: Feature[] = [
-    ...listedWords.map(({ lexeme, word, content }, i): Feature => ({
-      ...wordFeature({ lexeme_id: lexeme, kind: kindOf.get(lexeme), rating: word.rating }, "part", i),
-      tie: content ? partShare * wordTie({ lexeme, word, content }) : listRelation.functionWord,
+    ...listedWords.map((part, i): Feature => ({
+      ...wordFeature({ lexeme_id: part.lexeme, kind: kindOf.get(part.lexeme), rating: part.word.rating }, "part", i),
+      tie: part.content ? partShare * wordTie(part) : listRelation.functionWord,
       part: true,
     })),
     ...kanji.map((c, i): Feature => ({

@@ -1,3 +1,4 @@
+import { katakanaToHiragana as toHiragana } from "./romaji.ts";
 // Which of a character's readings a word uses, guessed from the kana alone. The dataset doesn't link a word's reading
 // to its characters' readings, so this is a heuristic: it finds the reading's kana in the word's
 // reading, allowing the two sound changes that hide most of them, rendaku (か to が) and gemination (がく to がっ).
@@ -7,9 +8,7 @@ const voiced: Record<string, string> = Object.fromEntries(
 );
 
 /** Katakana as hiragana: on readings are written in katakana, word readings in hiragana. */
-export function toHiragana(text: string): string {
-  return text.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
-}
+export { toHiragana };
 
 /** The kana a reading can show up as inside a word: as written, voiced, and with a final く, つ, ち or き doubled as っ. */
 export function readingShapes(reading: string): string[] {

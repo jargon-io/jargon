@@ -8,6 +8,7 @@ import { memoBy, readerMemo } from "./memo.ts";
 import { listPageSize, meaningScale, placedSentences, placementDepth, placementWindow } from "./ranking.ts";
 import { readTokens } from "./read-token.ts";
 import { wordsByReading } from "./readings.ts";
+import { lastPage } from "./result-types.ts";
 import { addFacets, SentenceList, SentenceListBuilder } from "./sentence-list.ts";
 import { linkedSentences, modelSources } from "./sentence.ts";
 import { pageRequest, str } from "./shared.ts";
@@ -68,9 +69,9 @@ export function sentenceList(of: SentenceOwner): [list: string, column: string, 
   return [`(${listedGrammarExamples})`, "grammar_point_id", of.point];
 }
 
-// One page of linked sentences, the count of them all, and the sources of them all.
-export function lastPage(request: ReturnType<typeof pageRequest>, total: number): Page {
-  return { page: Math.min(request.page, Math.max(1, Math.ceil(total / request.size))), size: request.size, total };
+function clampedPage(request: ReturnType<typeof pageRequest>, total: number): Page {
+  const page = { page: request.page, size: request.size, total };
+  return { ...page, page: Math.min(page.page, lastPage(page)) };
 }
 
 /**
@@ -93,7 +94,7 @@ export async function nodeList(ctx: QueryContext,
   // A reading no item names narrows to nothing: it's neither offered nor kept.
   const filter = listFilter(request, readings.filter((r) => features.some((f) => f.readings.includes(r)) || sentences?.names(r)));
   const kept = features.filter((f) => matches(f, filter));
-  const shown = lastPage(pageRequest(request.page ?? 1, request.size ?? listPageSize, listPageSize), kept.length + (sentences?.kept(filter) ?? 0));
+  const shown = clampedPage(pageRequest(request.page ?? 1, request.size ?? listPageSize, listPageSize), kept.length + (sentences?.kept(filter) ?? 0));
   const end = shown.page * shown.size;
   let placed: (Feature & { score: number })[];
   if (filter.order === "easy" || filter.order === "source") {
@@ -167,10 +168,8 @@ export async function nearness(ctx: QueryContext, ids: number[]): Promise<Nearne
 
 /**
  * Every sentence of a word, a character or a grammar point as its list reads them (`SentenceList`): its rating, its
- * place easiest first, its tie by its tokens (`tokenTie`), and the node's readings its marked tokens read it by: a
- * word's (`kanaReadings`), a character's (`wordsByReading`). The build lists each text once, by its easiest
- * sentence, with its rating, its count of words and a character's tokens (`finish.ts`). A word's readings
- * are still read from each sentence's tokens and spans. They're read `listBatch` at a time, so a read holds a
+ * place easiest first, its tie by its tokens (`tokenTie`), and the node's readings named by its tokens. The dataset
+ * lists each text once with its rating, word count and character readings. Word readings are read from linked tokens. They're read `listBatch` at a time, so a read holds a
  * batch's rows and no more, and kept for the nodes asked most recently, `keptSentences` sentences together:
  * は's 238,000 take 2 s to read, and 人's 40,000 took most of its page's time.
  */
@@ -186,8 +185,7 @@ export const keptSentenceFeatures = readerMemo((ctx: QueryContext) => memoBy(
 
 export async function readSentenceFeatures(ctx: QueryContext, of: SentenceOwner, readings: string[]): Promise<SentenceList> {
   const [list, column, key] = sentenceList(of);
-  // A word's tokens and the tokens of its spans, each with its span, so a sentence counts under the reading it shows
-  // (`#shownReadings`). A character's tokens come from the build, with the analyzer's readings.
+  // A word's tokens determine its reading facet. A character's tokens come from the dataset's list.
   const nodeTokens = "lexeme" in of
     ? `(SELECT json_agg(json_build_array(t.position, t.surface, t.reading, t.lexeme_id))
         FROM sentence_token t WHERE t.sentence_id = s.sentence_id AND t.lexeme_id = $1 AND t.reading IS NOT NULL)`
@@ -203,7 +201,7 @@ export async function readSentenceFeatures(ctx: QueryContext, of: SentenceOwner,
     for (const token of kana.split("\n")) {
       if (!tokenReading.has(token)) {
         const tab = token.indexOf("\t");
-        const word = { headword: token.slice(0, tab), ...(tab === token.length - 1 ? {} : { reading: token.slice(tab + 1) }) };
+        const word = { headword: tab < 0 ? token : token.slice(0, tab), ...(tab < 0 || tab === token.length - 1 ? {} : { reading: token.slice(tab + 1) }) };
         tokenReading.set(token, wordsByReading(text, readings, [word]).find((g) => g.words.length > 0)?.reading);
       }
       const reading = tokenReading.get(token);
@@ -214,15 +212,17 @@ export async function readSentenceFeatures(ctx: QueryContext, of: SentenceOwner,
     return named;
   };
   const builder = new SentenceListBuilder(readings, "lexeme" in of ? "entry" : "character" in of ? "character" : "grammar");
-  // A list's places are its key with its node, so each batch starts after the last place read.
+  // Grammar examples have a computed position. Read them once so each batch does not rebuild the list.
+  const batched = !("point" in of);
+  // Stored lists are keyed by position, so each batch starts after the last place read.
   for (let after = -1, more = true; more; ) {
     const rows = await ctx.all(
       `SELECT s.sentence_id, s.position, s.rating, s.level, ${nodeTokens} AS node_tokens, ${kana} AS kana, s.words AS tokens
-       FROM ${list} s WHERE s.${column} = $1 AND s.position > $2 ORDER BY s.position LIMIT ${listBatch}`,
+       FROM ${list} s WHERE s.${column} = $1 AND s.position > $2 ORDER BY s.position ${batched ? `LIMIT ${listBatch}` : ""}`,
       key,
       after,
     );
-    more = rows.length === listBatch;
+    more = batched && rows.length === listBatch;
     if (rows.length > 0) after = Number(rows.at(-1)!.position);
     // Each of a word's tokens as [position, text, reading, lexeme], with the reading its sentence shows.
     const nodeTokensOf = rows.map((r) =>
@@ -250,7 +250,8 @@ export async function readSentenceFeatures(ctx: QueryContext, of: SentenceOwner,
       const rating = r.rating == null ? undefined : Math.round(Number(r.rating));
       builder.add({
         id: Number(r.sentence_id),
-        ...(rating === undefined ? {} : { rating, level: Number(r.level) as Level }),
+        ...(rating === undefined ? {} : { rating }),
+        ...(r.level == null ? {} : { level: Number(r.level) as Level }),
         tie: tokenTie(Number(r.tokens)),
         readings: named(r, i),
         place: Number(r.position),
@@ -260,14 +261,9 @@ export async function readSentenceFeatures(ctx: QueryContext, of: SentenceOwner,
   return new SentenceList(builder);
 }
 
-/**
- * A list's words, names, characters, grammar points and sentences read in full, by their items' keys, with the sources
- * of what each shows; senses, forms and explanations come with the node. `of` is the node: a word's built-from words
- * mark it, a grammar point's words its pattern, a character's words show their form with it (`#characterWordDetails`),
- * and each sentence marks it.
- */
+/** Read the payloads and source credits for one page of placed list items. */
 export async function listDetails(ctx: QueryContext, placed: Feature[], of: ListOwner, sources: string[]): Promise<Map<string, ItemPayload>> {
-  const ids = (kind: string, relation?: NodeListRelation) => placed.filter((f) => f.kind === kind && (!relation || f.relation === relation)).map((f) => f.id);
+  const ids = (kind: NodeListItem["kind"]) => placed.filter((f) => f.kind === kind).map((f) => f.id);
   const lexemes = [...ids("word"), ...ids("name")].map(Number);
   const sentenceIds = ids("sentence").map(Number);
   const [words, characters, summaries, sentences, models, ratingRows] = await Promise.all([
@@ -304,8 +300,7 @@ export async function listDetails(ctx: QueryContext, placed: Feature[], of: List
   return payloads;
 }
 
-// Sentences of a word, a character or a grammar point, in the order asked, with what they're of marked: the word's
-// tokens and spans, the tokens the character is in, the grammar point's pieces.
+/** Read the selected sentences and mark any linked word or matching character. */
 export async function markedSentences(ctx: QueryContext, of: ListOwner, ids: number[]): Promise<EntrySentence[]> {
   if ("character" in of) return linkedSentences(ctx, ids, (_sentence, _position, _lexeme, text) => text.includes(of.text));
   if ("sentence" in of) return linkedSentences(ctx, ids, (sentenceId, position) => of.marked.has(`${sentenceId}:${position}`));

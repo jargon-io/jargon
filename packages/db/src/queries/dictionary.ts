@@ -142,6 +142,7 @@ export class Dictionary {
     return searchDataset(this.context, query, page, size, vector, wanted, faceted);
   }
 
+  /** Search by meaning. `limit` caps the number of lexemes. */
   related(query: string, vector: Int8Array, limit?: number) {
     return searchRelated(this.context, query, vector, limit);
   }

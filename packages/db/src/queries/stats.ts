@@ -148,7 +148,7 @@ export class FrequencyStats {
       total: this.#zipfs.length,
       // Zipf is log10 of occurrences per billion words.
       perMillion: round(10 ** (zipf - 3), 4),
-      moreCommonThan: round((this.#zipfs.length - atLeast(this.#zipfs, zipf)) / this.#zipfs.length, 4),
+      moreCommonThan: this.wordCount === 0 ? 0 : round((this.wordCount - atLeast(this.#zipfs, zipf)) / this.wordCount, 4),
       distribution: this.#words,
     };
   }

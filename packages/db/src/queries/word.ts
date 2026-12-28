@@ -17,9 +17,6 @@ import type { DictionaryEntry, Entry, EntryGloss, EntrySenseTag, SearchHit, Tag 
 import { labelSources, senseLabels, tagKey, wordLabels } from "./usage.ts";
 import { formTie, senseDecay, senseScore } from "./wall.ts";
 
-/** Words on one page of those built from a word. */
-export const builtFromPageSize = 16;
-
 /** The spelling a lexeme is shown by, and its reading when that differs. */
 export interface Headword {
   text: string;
@@ -77,7 +74,7 @@ export async function readHeadwords(ctx: QueryContext, lexemeIds: number[]): Pro
        SELECT r.text FROM sense s
        JOIN sense_tag t ON t.sense_id = s.id AND t.kind = 'usage' AND t.tag = 'uk'
        JOIN reading r ON r.lexeme_id = s.lexeme_id
-       WHERE s.id = (SELECT id FROM sense WHERE lexeme_id = ids.value ORDER BY position LIMIT 1)
+       WHERE s.id = (SELECT id FROM sense WHERE lexeme_id = ids.value ORDER BY position, id LIMIT 1)
          AND (NOT EXISTS (SELECT 1 FROM sense_reading sr WHERE sr.sense_id = s.id)
            OR EXISTS (SELECT 1 FROM sense_reading sr WHERE sr.sense_id = s.id AND sr.reading_id = r.id))
          AND (NOT EXISTS (SELECT 1 FROM sense_form sf WHERE sf.sense_id = s.id)
@@ -87,9 +84,13 @@ export async function readHeadwords(ctx: QueryContext, lexemeIds: number[]): Pro
        ORDER BY r.position LIMIT 1
      ) AS kana, (
        SELECT r.text FROM reading r JOIN reading_form rf ON rf.reading_id = r.id
-       WHERE rf.written_form_id = f.id ORDER BY r.position, r.id LIMIT 1
+       WHERE rf.written_form_id = f.id
+       ORDER BY EXISTS (SELECT 1 FROM reading_tag t WHERE t.reading_id = r.id AND t.tag IN (${skipReadingTags})),
+         r.position, r.id LIMIT 1
      ) AS reading, (
-       SELECT r.text FROM reading r WHERE r.lexeme_id = ids.value ORDER BY r.position, r.id LIMIT 1
+       SELECT r.text FROM reading r WHERE r.lexeme_id = ids.value
+       ORDER BY EXISTS (SELECT 1 FROM reading_tag t WHERE t.reading_id = r.id AND t.tag IN (${skipReadingTags})),
+         r.position, r.id LIMIT 1
      ) AS first_reading
      FROM unnest($1::int[]) AS ids(value)
      LEFT JOIN written_form f ON f.id = coalesce(
@@ -98,7 +99,7 @@ export async function readHeadwords(ctx: QueryContext, lexemeIds: number[]): Pro
           AND NOT EXISTS (SELECT 1 FROM reading r JOIN reading_tag rt ON rt.reading_id = r.id
                           WHERE r.lexeme_id = w.lexeme_id AND r.text = w.text AND rt.tag IN (${skipReadingTags}))
         ORDER BY w.position LIMIT 1),
-       (SELECT id FROM written_form WHERE lexeme_id = ids.value ORDER BY position LIMIT 1))`,
+       (SELECT id FROM written_form WHERE lexeme_id = ids.value ORDER BY position, id LIMIT 1))`,
     lexemeIds,
   );
   return new Map(
@@ -144,8 +145,8 @@ export async function hits(ctx: QueryContext, lexemeIds: number[]): Promise<Sear
 }
 
 /**
- * The lexeme with this stable key, or undefined, with its senses, the most used first, and its list (`#nodeList`): its written forms but the
- * headword and those a reading spells, the grammar points built on it, its characters, the words built from it, the
+ * The lexeme with this stable key and its complete forms, readings, senses and node list. The list includes
+ * alternative forms, grammar points built on it, its characters, and the
  * words and names read as its headword is, the same name in its other spellings, and its sentences, one page of them
  * as `request` filters them.
  */
@@ -201,12 +202,10 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
   const formIds = formRows.map((f) => Number(f.id));
   const readingIds = readingRows.map((r) => Number(r.id));
   const allSenseIds = senseRows.map((s) => Number(s.id));
-  // Each sense's share of the sentences with a chosen sense; a word of one sense has it in all of its sentences. The
-  // sentences with any sense chosen count each once: one that uses two senses counts for both, and once in all.
+  // The stored summaries count annotated uses once per sense and once per lexeme.
   const chosen = Number(summary?.chosen ?? 0);
   const usesOf = new Map(senseRows.map((s) => [Number(s.id), Number(s.sentences)]));
   const numberOf = new Map(allSenseIds.map((senseId, i) => [senseId, i + 1]));
-  const [senseIds, glossSenseIds] = [allSenseIds, allSenseIds];
   // Each list's rows for every form, reading or sense at once, then split by its ID.
   const [formTags, formCharacters, formZipfs, readingForms, readingTags, senseTags, glosses, senseForms, senseReadings] = (
     await Promise.all([
@@ -249,16 +248,16 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
          WHERE st.sense_id = ANY($1::int[]) ORDER BY st.ord`,
         allSenseIds,
       ),
-      ctx.all("SELECT sense_id AS of, text, language, type FROM gloss WHERE sense_id = ANY($1::int[]) ORDER BY position", glossSenseIds),
+      ctx.all("SELECT sense_id AS of, text, language, type FROM gloss WHERE sense_id = ANY($1::int[]) ORDER BY position", allSenseIds),
       ctx.all(
         `SELECT sf.sense_id AS of, f.text FROM sense_form sf JOIN written_form f ON f.id = sf.written_form_id
          WHERE sf.sense_id = ANY($1::int[]) ORDER BY f.position`,
-        senseIds,
+        allSenseIds,
       ),
       ctx.all(
         `SELECT sr.sense_id AS of, r.text FROM sense_reading sr JOIN reading r ON r.id = sr.reading_id
          WHERE sr.sense_id = ANY($1::int[]) ORDER BY r.position`,
-        senseIds,
+        allSenseIds,
       ),
     ])
   ).map((rows) => groupBy(rows, "of"));
@@ -305,7 +304,7 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
       ...(g.type == null ? {} : { type: str(g.type) }),
     }));
   const senseSources = ((summary?.chosen_by ?? []) as unknown[]).map(str);
-  const senses = senseIds.map((senseId) => {
+  const senses = allSenseIds.map((senseId) => {
     const ofSense = senseTagsOf(senseId);
     const sentences = usesOf.get(senseId)!;
     return {
@@ -315,7 +314,7 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
       glosses: glossesOf(senseId),
       forms: texts(senseForms!.get(senseId)),
       readings: texts(senseReadings!.get(senseId)),
-      ...(sentences > 0 ? { usage: { sentences, share: sentences / chosen } } : {}),
+      ...(sentences > 0 && chosen > 0 ? { usage: { sentences, share: sentences / chosen } } : {}),
       ...(labelsOf.has(senseId) ? { labels: labelsOf.get(senseId)!.labels } : {}),
     };
   });
@@ -341,15 +340,16 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
     ...labelSources(ctx, [...[...labelsOf.values()].map((l) => l.labels), ...dictionaries.entries.flatMap((e) => e.senses.map((sense) => sense.labels))]),
   ];
   const headword = headwords.get(id)!;
-  const zipf = frequencies.filter((f) => f.scheme === "zipf").reduce<number | undefined>((max, f) => Math.max(max ?? -Infinity, f.value), undefined);
+  const [zipf] = frequencies.filter((frequency) => frequency.scheme === "zipf")
+    .sort((a, b) => b.value - a.value || Number(a.form === undefined) - Number(b.form === undefined));
   // Its place among the words, by the rule in `queries/levels.ts`: its Zipf value, which an estimate gives with no
   // spelling, or the one its rating stands for. A word with neither has no JLPT level, since a listed word gets an
   // estimate, so its rating is its uses in the sentences or the floor.
   const rating = lexeme.rating == null ? undefined : Number(lexeme.rating);
-  const estimated = frequencies.some((f) => f.scheme === "zipf" && f.form === undefined);
+  const estimated = zipf?.form === undefined;
   const frequency =
-    zipf !== undefined
-      ? { ...stats.word(zipf), ...(estimated ? { derived: { from: "sentences" as const } } : {}) }
+    stats.wordCount > 0 && zipf !== undefined
+      ? { ...stats.word(zipf.value), ...(estimated ? { derived: { from: "sentences" as const } } : {}) }
       : rating !== undefined && stats.wordCount > 0
         ? { ...stats.word(ratingZipf(rating)), derived: rating === wordRating(undefined) ? { from: "none" as const } : { from: "sentences" as const } }
         : undefined;

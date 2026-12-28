@@ -9,9 +9,8 @@ import type { PartFacts, PartFault } from "./parts.ts";
 import { linkParts, partFaults, partsOf, partTexts } from "./parts.ts";
 import { characterRating, listRelation } from "./ranking.ts";
 import { wordsByReading } from "./readings.ts";
-import { groupBy, rated, str, wordFeature } from "./shared.ts";
+import { groupBy, rated, str, withRating, wordFeature } from "./shared.ts";
 import { selectSources } from "./source.ts";
-import { FrequencyStats } from "./stats.ts";
 import type { Character, CharacterFact, CharacterHit, CharacterPart, CharacterReading, CharacterStrokes, CharacterVariant, CharacterWord, EntryCharacter, StrokeGroup, VariantKind } from "./types.ts";
 import { wordLabels } from "./usage.ts";
 import { firstSenseGloss, leadSenseQuery, partsOfSpeech, readHeadwords } from "./word.ts";
@@ -42,12 +41,6 @@ export const variantOrder = [
  * other: 会's lists 會's. A semantic variant is another character with the meaning, and KANJIDIC2's are loose.
  */
 export const sameCharacterVariants = new Set(["kJapaneseOldVariant", "kJapaneseNewVariant", "kTraditionalVariant", "kSimplifiedVariant", "kZVariant"]);
-
-/** Which page of a character's other lists to answer: the characters it's a part of, and its sentences. */
-export interface CharacterPages {
-  partOf?: number;
-  sentences?: number;
-}
 
 // The lexemes with a written form that uses the character `$1` names, once per form.
 export const characterLexemes = `SELECT f.lexeme_id FROM written_form_character wc
@@ -80,15 +73,6 @@ export function strokeTree(text: string, groupRows: Record<string, unknown>[], s
 /** The facts `linkParts` reads, by text, from rows of `text`, `meaning` and `written`. */
 export function partFacts(rows: Record<string, unknown>[]): Map<string, PartFacts> {
   return new Map(rows.map((r) => [String(r.text), { ...(r.meaning == null ? {} : { meaning: String(r.meaning) }), written: Boolean(r.written) }]));
-}
-
-/** Characters whose words grouped by reading a dictionary keeps, the most recently asked. */
-export const readingGroupCache = 200;
-
-/** A character with its level's rating from its place among kanji (`characterRating`), when it has one. */
-export function withRating<T extends { text: string }>(character: T, stats: FrequencyStats): T & { rating?: number } {
-  const rating = characterRating(stats.kanji(character.text)?.rank);
-  return rating === undefined ? character : { ...character, rating };
 }
 
 export async function characterTexts(ctx: QueryContext, codepoints: number[]): Promise<Map<number, string>> {
@@ -231,7 +215,6 @@ export async function readCharacter(ctx: QueryContext, text: string, request: Li
   const dataSources = [str(char.source_id), ...[...readings, ...meanings, ...facts].map((r) => r.sourceId), ...(strokes?.sourceIds ?? [])];
   // Credit the sources of the character parts and their meanings.
   const holderSources = (h: (typeof variantHolders)[number]["holders"]) => (h ? [...h.sourceIds] : []);
-  const partOfSources = holderSources(holders);
   const variantSources = variants.flatMap((v) => v.kinds.map((k) => k.sourceId));
   const sourceIds = [
     ...new Set([
@@ -239,7 +222,6 @@ export async function readCharacter(ctx: QueryContext, text: string, request: Li
       ...wordSourceRows.map((r) => str(r.source_id)),
       ...frequencySourceRows.map((r) => str(r.source_id)),
       ...variantSources,
-      ...partOfSources,
       ...((sentenceSummary?.source_ids as string[] | undefined) ?? []).map(str),
       ...grammar.sources,
     ]),
@@ -254,6 +236,9 @@ export async function readCharacter(ctx: QueryContext, text: string, request: Li
   const list = await nodeList(ctx, "character", features, wordReadings, request, sentences, (placed) => {
     // A character built on another shape is credited, with that shape's holders, on a page that shows it.
     const shown = new Set(placed.flatMap((f) => (f.relation === "variantPartOf" ? [f.id] : [])));
+    if (partOfAll.some((part) => placed.some((item) => item.relation === "partOf" && item.id === part.text))) {
+      sourceIds.push(...holderSources(holders));
+    }
     for (const v of variantHolders) if (v.holders!.characters.some((c) => shown.has(c.text))) sourceIds.push(...holderSources(v.holders));
     return listDetails(ctx, placed, { character: codepoint, text: str(char.text) }, sourceIds);
   });
@@ -384,8 +369,7 @@ export async function readPartAudit(ctx: QueryContext): Promise<{ text: string; 
 /**
  * For each page a part's tile leads to, the characters whose page shows that tile, the most common kanji first, then
  * by codepoint: the reverse of every character's parts, by the rule its page links them with (`linkParts`). 隹's 亻
- * leads to 人, so 人's page lists 隹; 準's 氵 leads to 水, so 水's lists 準. Built once, from every drawn character
- *; it is cached per dataset.
+ * leads to 人, so 人's page lists 隹. Cached per dataset.
  */
 export function readPartIndex(ctx: QueryContext): Promise<PartIndex> {
   return cachedPartIndex(ctx);
@@ -417,24 +401,27 @@ export const cachedPartIndex = readerMemo((ctx: QueryContext) => memo(() =>
   }),
 ));
 
+/** The first form that contains a character, with a reading of that same form. */
+export function firstCharacterForm(lexeme: string, codepoint: string): string {
+  return `SELECT f.text AS form, (
+    SELECT r.text FROM reading_form rf JOIN reading r ON r.id = rf.reading_id
+    WHERE rf.written_form_id = f.id ORDER BY r.position, r.id LIMIT 1
+  ) AS reading FROM written_form f JOIN written_form_character wc ON wc.written_form_id = f.id
+  WHERE f.lexeme_id = ${lexeme} AND wc.codepoint = ${codepoint} ORDER BY f.position, f.id LIMIT 1`;
+}
+
 // Every lexeme with a written form that uses the character, most frequent first: its kind and rating, and its first
 // form with the character and that form's first reading, which `wordsByReading` reads the character's reading from. A
 // word with an estimate has no counted spelling to rank by, so it ranks by its own value. `written_form_character` is
 // indexed by codepoint, so this reads only the forms that use the character: 人 is in about 3,600.
 export async function characterWords(ctx: QueryContext, codepoint: number): Promise<Row[]> {
   return ctx.all(
-    `SELECT * FROM (SELECT u.lexeme_id, l.kind, r.rating, (
-       SELECT f.text FROM written_form f JOIN written_form_character wc ON wc.written_form_id = f.id AND wc.codepoint = $1
-       WHERE f.lexeme_id = u.lexeme_id ORDER BY f.position LIMIT 1
-     ) AS form, (
-       SELECT r.text FROM written_form f JOIN written_form_character wc ON wc.written_form_id = f.id AND wc.codepoint = $1
-       JOIN reading_form rf ON rf.written_form_id = f.id JOIN reading r ON r.id = rf.reading_id
-       WHERE f.lexeme_id = u.lexeme_id ORDER BY f.position, r.position LIMIT 1
-     ) AS reading,
+    `SELECT * FROM (SELECT u.lexeme_id, l.kind, r.rating, f.form, f.reading,
      coalesce(sr.zipf, (SELECT max(lf.value) FROM lexeme_frequency lf WHERE lf.lexeme_id = u.lexeme_id AND lf.scheme = 'zipf')) AS zipf, sr.counted_nth AS nth,
      EXISTS (SELECT 1 FROM lexeme_frequency lf WHERE lf.lexeme_id = u.lexeme_id AND lf.scheme = 'common') AS common
      FROM (SELECT DISTINCT lexeme_id FROM (${characterLexemes}) f) u
      JOIN lexeme l ON l.id = u.lexeme_id LEFT JOIN lexeme_rating r ON r.lexeme_id = u.lexeme_id
+     JOIN LATERAL (${firstCharacterForm("u.lexeme_id", "$1")}) f ON true
      LEFT JOIN spelling_rank sr ON sr.lexeme_id = u.lexeme_id AND sr.counted) w
      ORDER BY zipf IS NULL, zipf DESC, nth, common DESC, lexeme_id`,
     codepoint,
@@ -448,17 +435,10 @@ export async function characterWordDetails(ctx: QueryContext, ids: number[], cod
     readHeadwords(ctx, ids),
     wordLabels(ctx, ids),
     ctx.all(
-      `SELECT l.id, l.source_id, l.source_ref, l.language, f.text AS form, (
-         SELECT r.text FROM reading r JOIN reading_form rf ON rf.reading_id = r.id
-         WHERE rf.written_form_id = f.id ORDER BY r.position LIMIT 1
-       ) AS reading, ${firstSenseGloss("lead.id")} AS gloss, ${partsOfSpeech("lead.id")} AS pos,
+      `SELECT l.id, l.source_id, l.source_ref, l.language, f.form, f.reading, ${firstSenseGloss("lead.id")} AS gloss, ${partsOfSpeech("lead.id")} AS pos,
        (SELECT max(value) FROM lexeme_frequency lf WHERE lf.lexeme_id = l.id AND lf.scheme = 'zipf') AS zipf,
        (SELECT r.rating FROM lexeme_rating r WHERE r.lexeme_id = l.id) AS rating
-       FROM lexeme l LEFT JOIN LATERAL (
-         SELECT f.id, f.text FROM written_form f
-         JOIN written_form_character wc ON wc.written_form_id = f.id AND wc.codepoint = $2
-         WHERE f.lexeme_id = l.id ORDER BY f.position LIMIT 1
-       ) f ON true
+       FROM lexeme l JOIN LATERAL (${firstCharacterForm("l.id", "$2")}) f ON true
        LEFT JOIN LATERAL (${leadSenseQuery("l.id")}) lead ON true
        WHERE l.id = ANY($1::int[])`,
       ids,

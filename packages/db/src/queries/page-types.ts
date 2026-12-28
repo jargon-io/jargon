@@ -201,7 +201,6 @@ export interface GrammarSourcePoint {
   levels: EntryLevel[];
 }
 
-/** What a grammar point means and how it's used, from one source. */
 /**
  * The nodes an explanation in Jargon's markup names, resolved for drawing: each by its address (`word:jmdict/1171900`,
  * `sentence:tatoeba/189671`, `char:雨`, `grammar:grammar-tags/ga`) as its kind's row takes it, and each sentence set with
@@ -219,6 +218,7 @@ export interface ExplanationNodes {
   outlines?: Record<string, { tokens: SentenceToken[]; words: SentenceWord[]; grammar: SentenceGrammar[] }>;
 }
 
+/** What a grammar point means and how it's used, from one source. */
 export interface GrammarExplanation {
   sourceId: string;
   ref: string;
@@ -269,7 +269,6 @@ export interface GrammarPoint {
   sources: Source[];
 }
 
-/** A kind of record in the dataset, and how many it holds. */
 /** A character a homepage lists, linked to its page. */
 export interface HomeCharacter {
   text: string;

@@ -58,10 +58,17 @@ export function labelSources(ctx: QueryContext, labels: (UsageLabels | undefined
 }
 
 function creditLabels(ctx: QueryContext, rows: Row[], labels: UsageLabels): string[] {
-  const sources = [...new Set(rows.flatMap((r) =>
-    [r.mapping_source, r.variety_source, r.name_source].flatMap((id) => id == null ? [] : [str(id)])))];
-  ctx.labelSources.set(labels, sources);
-  return sources;
+  const sources = new Set<string>();
+  for (const row of rows) {
+    const variety = labels.varieties?.some((label) => label.code === row.code);
+    const mapped = usageAxes.some((axis) => labels[axis]?.some((value) => value === row[axis]));
+    if ((variety || mapped) && row.mapping_source != null) sources.add(str(row.mapping_source));
+    if (variety && row.variety_source != null) sources.add(str(row.variety_source));
+    if (variety && row.name_source != null) sources.add(str(row.name_source));
+  }
+  const credited = [...sources];
+  ctx.labelSources.set(labels, credited);
+  return credited;
 }
 
 /** What a page that shows a listed sentence credits: its source, its translations' and its labels'. */

@@ -1,3 +1,4 @@
+import { wordRating } from "../difficulty.ts";
 import { inflection, shortCausative } from "../japanese/inflection.ts";
 import { entryCharacters } from "./character.ts";
 import type { QueryContext, Row } from "./context.ts";
@@ -7,6 +8,7 @@ import { memoBy, readerMemo } from "./memo.ts";
 import type { ListRequest } from "./node-list.ts";
 import { readTokens, shownToken } from "./read-token.ts";
 import { sentenceRelatedList, similar } from "./sentence-relations.ts";
+import { orderedSentenceTokens } from "./sentence-sql.ts";
 import { groupBy, str } from "./shared.ts";
 import { selectSources } from "./source.ts";
 import type { Distribution, EntrySentence, Sentence, SentenceDetail, SentenceGrammar, SentencePicture, SentenceSpeech, SentenceToken, SentenceWord } from "./types.ts";
@@ -40,7 +42,8 @@ export async function modelSources(ctx: QueryContext, sentenceIds: number[]): Pr
     await ctx.all(
       `SELECT source_id FROM sentence_token WHERE sentence_id = ANY($1::int[])
        UNION SELECT source_id FROM translation_choice WHERE sentence_id = ANY($1::int[])
-       UNION SELECT m.source_id FROM sentence_media l JOIN media m ON m.id = l.media_id WHERE l.sentence_id = ANY($1::int[]) ORDER BY source_id`,
+       UNION SELECT unnest(ARRAY[m.source_id, l.source_id]) FROM sentence_media l JOIN media m ON m.id = l.media_id
+       WHERE l.sentence_id = ANY($1::int[]) AND l.role = 'speech' AND m.file_url ~ '^https?://' ORDER BY source_id`,
       sentenceIds,
     )
   ).map((r) => str(r.source_id));
@@ -51,7 +54,7 @@ export function mediaUrl(m: Row): string | undefined {
 }
 
 // Sentences with their translations and their tokens, in the order asked: a token `marks` picks is marked, every other linked token links to its entry.
-// With `uses`, each has where its words and grammar points are, which a list colours it by: two queries more.
+// With `uses`, each includes its word uses for list colouring.
 export async function linkedSentences(ctx: QueryContext,
   sentenceIds: number[],
   marks: (sentenceId: number, position: number, lexemeId: number | undefined, text: string) => boolean,
@@ -73,8 +76,8 @@ export async function linkedSentences(ctx: QueryContext,
     uses
       ? ctx.all(
           `WITH uses AS MATERIALIZED (
-             SELECT sentence_id, position, 1 AS length, lexeme_id FROM sentence_token
-             WHERE sentence_id = ANY($1::int[]) AND lexeme_id IS NOT NULL
+             SELECT sentence_id, token_index AS position, 1 AS length, lexeme_id
+             FROM (${orderedSentenceTokens}) t WHERE lexeme_id IS NOT NULL
            ), words AS (
              SELECT l.lexeme_id, r.rating, ${partsOfSpeech(leadSense("l.lexeme_id"))} AS pos
              FROM (SELECT DISTINCT lexeme_id FROM uses) l LEFT JOIN lexeme_rating r ON r.lexeme_id = l.lexeme_id
@@ -140,7 +143,7 @@ export async function linkedSentences(ctx: QueryContext,
         ? {
             words: wordUses(wordsOf.get(id) ?? []).map(({ row: w, positions, runs }) => ({
               pos: ((w.pos as string[] | null) ?? []).map(str),
-              rating: Math.round(Number(w.rating)),
+              rating: w.rating == null ? wordRating(undefined) : Math.round(Number(w.rating)),
               positions,
               runs,
             })),
@@ -200,10 +203,13 @@ export async function readSentence(ctx: QueryContext, sourceId: string, ref: str
       language,
     ),
     modelSources(ctx, [id]),
-    ctx.all("SELECT position, inflection_class, inflection_form FROM sentence_token WHERE sentence_id = $1 AND inflection_form IS NOT NULL", id),
+    ctx.all(
+      `SELECT token_index AS position, inflection_class, inflection_form FROM (${orderedSentenceTokens}) t WHERE inflection_form IS NOT NULL`,
+      [id],
+    ),
     ctx.all(
       `SELECT m.*, l.source_id AS linked_by FROM sentence_media l JOIN media m ON m.id = l.media_id
-       WHERE l.sentence_id = $1 AND l.role = 'caption' AND m.kind = 'image' ORDER BY m.id`,
+       WHERE l.sentence_id = $1 AND l.role = 'caption' AND m.kind = 'image' AND m.file_url ~ '^https?://' ORDER BY m.id`,
       id,
     ),
   ]);
@@ -273,10 +279,10 @@ export async function readSentence(ctx: QueryContext, sourceId: string, ref: str
 /** The lexemes linked by the sentence's tokens, with provenance and rating. */
 async function wordLinks(ctx: QueryContext, { sentence }: { sentence: number }): Promise<Row[]> {
   return ctx.all(
-    `SELECT t.position, 1 AS length, t.source_id AS linker, l.id AS lexeme_id, l.source_id, l.source_ref, r.rating
-     FROM sentence_token t JOIN lexeme l ON l.id = t.lexeme_id
-     LEFT JOIN lexeme_rating r ON r.lexeme_id = l.id WHERE t.sentence_id = $1 ORDER BY t.position`,
-    sentence,
+    `SELECT t.token_index AS position, 1 AS length, l.id AS lexeme_id, l.source_id, l.source_ref, r.rating
+     FROM (${orderedSentenceTokens}) t JOIN lexeme l ON l.id = t.lexeme_id
+     LEFT JOIN lexeme_rating r ON r.lexeme_id = l.id ORDER BY t.token_index`,
+    [sentence],
   );
 }
 
@@ -313,7 +319,7 @@ export async function outline(ctx: QueryContext,
       pos: ((((sense ?? senses.find((s) => s.lead))?.pos) as string[] | null | undefined) ?? []).map(str),
       senses: senses.length,
       ...(sense ? {} : { glosses: senses.flatMap((s) => (s.gloss == null ? [] : [str(s.gloss)])) }),
-      rating: Math.round(Number(w.rating)),
+      rating: w.rating == null ? wordRating(undefined) : Math.round(Number(w.rating)),
       positions,
       runs,
     };
@@ -340,7 +346,7 @@ export async function outline(ctx: QueryContext,
 // hundredth of them, from the easiest up. Postgres counts the sentences at each whole rating, so no request reads every one.
 export const ratedSentences = readerMemo((ctx: QueryContext) => memoBy(async (language: string): Promise<{ total: number; distribution: Distribution }> => {
   const rows = await ctx.all(
-    `SELECT round(r.rating) AS rating, r.level, count(*) AS n FROM sentence_rating r JOIN sentence s ON s.id = r.sentence_id
+    `SELECT floor(r.rating::double precision + 0.5) AS rating, r.level, count(*) AS n FROM sentence_rating r JOIN sentence s ON s.id = r.sentence_id
      WHERE s.language = $1 GROUP BY 1, 2 ORDER BY 1, 2`,
     language,
   );

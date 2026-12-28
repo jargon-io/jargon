@@ -1,5 +1,4 @@
-import { translationKey } from "../translations.ts";
-import { characterHits, characterTexts } from "./character.ts";
+import { characterHits, characterTexts, firstCharacterForm } from "./character.ts";
 import type { QueryContext } from "./context.ts";
 import { grammarSummaries } from "./grammar.ts";
 import type { Level } from "./levels.ts";
@@ -10,68 +9,20 @@ import { listFilter } from "./node-list.ts";
 import type { Candidate } from "./ranking.ts";
 import { merge, rank, uncrowd } from "./ranking.ts";
 import { wordsByReading } from "./readings.ts";
+import { lastPage } from "./result-types.ts";
 import { katakanaToHiragana, romajiToHiragana } from "./romaji.ts";
+import { searchCandidates, type RankedCandidate, type RouteMatches } from "./search-matches.ts";
 import { meaningMatches } from "./semantic-search.ts";
-import type { SentenceMatch } from "./sentence-index.ts";
 import { grammarMatches, sentenceMatches } from "./sentence-search.ts";
+import { orderedSentenceTokens } from "./sentence-sql.ts";
 import { linkedSentences, modelSources } from "./sentence.ts";
-import { pageRequest, pageSize, str } from "./shared.ts";
+import { isEmbedding, pageRequest, pageSize, str } from "./shared.ts";
 import { selectSources } from "./source.ts";
 import type { EntrySentence, NodeListFacets, NodeListFilter, ResultKind, ResultMatch, ScoreParts, SearchResponse, SearchResult } from "./types.ts";
 import { labelSources, sentenceSources } from "./usage.ts";
 import type { Ranked } from "./wall.ts";
 import { matches } from "./wall.ts";
 import { hits } from "./word.ts";
-
-/**
- * Candidates a search takes from each of its routes, by the route's own order, before it ranks them: the list it pages
- * through and counts. The same for every page, so a page never repeats or skips a row of another.
- */
-export const searchCandidates = 500;
-
-/** Characters a query may have for search to list each of its kanji. */
-export const queryCharacters = 4;
-
-/** Words, grammar points and sentences a search takes from the semantic index. */
-export const meaningWords = 40;
-
-export const meaningGrammar = 5;
-
-export const meaningSentences = 10;
-
-/** What one route of a search found: its candidates, up to its limit. */
-export interface RouteMatches {
-  candidates: (Candidate & { meaningSense?: string; translationKey?: string })[];
-}
-
-export type RankedCandidate = RouteMatches["candidates"][number] & { score: ScoreParts };
-
-/**
- * Sentence matches found more than one way, each sentence once and exact where any way was: whole matches first, then
- * the easiest by rating, the first `limit`.
- */
-export function strongest(matches: SentenceMatch[], limit: number): SentenceMatch[] {
-  const byId = new Map<number, SentenceMatch>();
-  for (const m of matches) {
-    const seen = byId.get(m.id);
-    if (!seen || (m.exact && !seen.exact)) byId.set(m.id, m);
-  }
-  return [...byId.values()]
-    .sort((a, b) => Number(b.exact) - Number(a.exact) || (a.rating ?? Infinity) - (b.rating ?? Infinity) || a.id - b.id)
-    .slice(0, limit);
-}
-
-export function distinctTranslations<T>(items: T[], first: (item: T) => string | undefined): T[] {
-  const seen = new Set<string>();
-  return items.filter((item) => {
-    const text = first(item);
-    if (text === undefined) return true;
-    const key = translationKey(text);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
 
 /** The facets of a search that counts none. */
 export const unfaceted: NodeListFacets = { kind: { all: 0, values: [] }, level: { all: 0, values: [] }, reading: { all: 0, values: [] } };
@@ -164,7 +115,7 @@ export async function searchDataset(ctx: QueryContext, query: string, page = 1, 
   const filtered = listed(filter);
   const total = filtered.length;
   // A page past the last answers as the last page.
-  const paged = pageRequest(Math.min(requested.page, Math.max(1, Math.ceil(total / requested.size))), requested.size);
+  const paged = pageRequest(Math.min(requested.page, lastPage({ ...requested, total })), requested.size);
   const shown = filtered.slice(paged.offset, paged.offset + paged.size);
   const rendered = await results(ctx, q, shown, found);
   const sourceIds = new Set(rendered.flatMap((r) => r.sourceIds));
@@ -192,7 +143,7 @@ export async function ranked(ctx: QueryContext, q: string, limit: number, vector
     characterMatches(ctx, q, limit),
     grammarMatches(ctx, q),
     sentenceMatches(ctx, q, limit),
-    vector && ctx.semanticIndex ? meaningMatches(ctx, vector) : { candidates: [] },
+    vector && ctx.semanticIndex && isEmbedding(vector, ctx.semanticIndex.dimensions) ? meaningMatches(ctx, vector) : { candidates: [] },
   ]);
   const merged = await characterMeanings(ctx, merge(routes.flatMap((r) => r.candidates)));
   // Of sentences found by meaning alone whose listed translations read the same, the highest ranked is kept.
@@ -213,7 +164,7 @@ export async function ranked(ctx: QueryContext, q: string, limit: number, vector
  * sentence name none. One read of the words' forms, and one of the kanji's readings.
  */
 export async function searchReadings(ctx: QueryContext, q: string, found: RankedCandidate[]): Promise<{ values: string[]; of: Map<RankedCandidate, string[]> }> {
-  const words = found.filter((c) => c.kind === "word");
+  const words = found.filter((c) => c.kind === "word" && c.crowded !== "name");
   const of = new Map<RankedCandidate, string[]>();
   if (words.length === 0) return { values: [], of };
   const kanji = [...q].length === 1 ? found.find((c) => c.kind === "character" && c.features.text?.route === "character" && c.features.text.how === "exact") : undefined;
@@ -224,18 +175,9 @@ export async function searchReadings(ctx: QueryContext, q: string, found: Ranked
        ORDER BY language, CASE type WHEN 'on' THEN 0 ELSE 1 END, position, source_id`,
       kanji.id,
     ),
-    // Each word's first written form that uses the kanji, and the first reading of the forms that use it, as the
-    // kanji's page reads them (`#characterWords`).
     ctx.all(
-      `SELECT ids.lexeme_id, (
-         SELECT f.text FROM written_form f JOIN written_form_character wc ON wc.written_form_id = f.id AND wc.codepoint = $1
-         WHERE f.lexeme_id = ids.lexeme_id ORDER BY f.position LIMIT 1
-       ) AS form, (
-         SELECT r.text FROM written_form f JOIN written_form_character wc ON wc.written_form_id = f.id AND wc.codepoint = $1
-         JOIN reading_form rf ON rf.written_form_id = f.id JOIN reading r ON r.id = rf.reading_id
-         WHERE f.lexeme_id = ids.lexeme_id ORDER BY f.position, r.position LIMIT 1
-       ) AS reading
-       FROM unnest($2::int[]) ids(lexeme_id)`,
+      `SELECT ids.lexeme_id, f.form, f.reading FROM unnest($2::int[]) ids(lexeme_id)
+       JOIN LATERAL (${firstCharacterForm("ids.lexeme_id", "$1")}) f ON true`,
       kanji.id,
       words.map((c) => c.id),
     ),
@@ -352,7 +294,7 @@ export async function searchSentences(ctx: QueryContext, q: string, shown: Candi
     (hiragana === undefined || !shown.some((_, i) => partial(i))
       ? []
       : await ctx.all(
-          "SELECT sentence_id, position, surface, reading FROM sentence_token WHERE sentence_id = ANY($1::int[])",
+          `SELECT sentence_id, token_index AS position, surface, reading FROM (${orderedSentenceTokens}) t`,
           ids.filter((_, i) => partial(i)),
         )
     ).map((t) => [`${Number(t.sentence_id)}:${Number(t.position)}`, katakanaToHiragana(str(t.reading ?? t.surface))]),

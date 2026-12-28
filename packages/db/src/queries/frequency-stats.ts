@@ -18,10 +18,10 @@ export const cachedStats = readerMemo((ctx: QueryContext) => memoBy(
   (language: string) =>
     Promise.all([
       ctx.all(
-        `SELECT f.text, lf.value FROM lexeme_frequency lf
+        `SELECT DISTINCT ON (lf.lexeme_id) f.text, lf.value FROM lexeme_frequency lf
          JOIN written_form f ON f.id = lf.written_form_id
          JOIN lexeme l ON l.id = lf.lexeme_id AND l.language = $1
-         WHERE lf.scheme = 'zipf'`,
+         WHERE lf.scheme = 'zipf' ORDER BY lf.lexeme_id, lf.value DESC, lf.source_id`,
         language,
       ),
       ctx.all(countedSpellingsSql, language),

@@ -287,10 +287,7 @@ export interface GrammarRating extends SentenceRating {
 
 /** One sentence and what it's made of: its tokens and their readings, words, grammar and characters. */
 export interface SentenceDetail extends EntrySentence {
-  /**
-   * How many translations the sentence has. `translations` holds them all up to 20, and the first 10 of more, the best
-   * first: `?translations=all` answers them all.
-   */
+  /** Total translation count when a caller presents a subset. */
   translationTotal?: number;
   /** The pictures it describes (role `caption`) whose file is served, in the order of their IDs. */
   pictures?: SentencePicture[];
@@ -333,26 +330,15 @@ export interface Entry {
   headword: string;
   /** The headword's first reading, when it differs from the headword. */
   reading?: string;
-  /**
-   * The written forms its page lists (`listedForms` in `queries/bounds.ts`), by level (`formLevel`), fewest dots first, ties
-   * in the source's order, and those with a tag's note or no value last, in the source's order. More than 20 are cut to
-   * the first 10, and `?forms=all` answers them all.
-   */
+  /** The lexeme’s written forms, ordered by level and source position. */
   forms: EntryForm[];
   /** How many forms the whole list holds. */
   formTotal?: number;
-  /**
-   * The readings its page lists (`listedReadings`), in the source's order: those no listed form's furigana show, and
-   * any with tags or a restriction. More than 20 are cut to the first 10, and `?readings=all` answers them all.
-   */
+  /** The lexeme’s readings in source order. */
   readings: EntryReading[];
   /** How many readings the whole list holds. */
   readingTotal?: number;
-  /**
-   * Its senses, beside its list and not in it, by their score (`senseScore` in `queries/wall.ts`): their share
-   * of its sentences with a sense chosen, their place in the source's order and the level of that share. Each keeps its number in the source's
-   * order. The first is the leading sense. More than 20 are cut to the first 10, and `?senses=all` answers them all.
-   */
+  /** The lexeme’s senses, with the leading sense first and the original sense numbers preserved. */
   senses?: EntrySense[];
   /** How many senses it has. */
   senseTotal?: number;
@@ -361,7 +347,7 @@ export interface Entry {
    * homophones and sentences. A form carries its `reading`.
    */
   list?: NodeList;
-  /** The leading sense's glosses, its first sense: the word's main meaning. */
+  /** The leading sense's glosses. */
   leadGlosses?: EntryGloss[];
   /** The leading sense's part-of-speech codes, in the source's order: what the page colours the headword by, as a sentence colours the word. */
   leadPartsOfSpeech?: string[];

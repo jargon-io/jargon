@@ -1,12 +1,11 @@
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { StringDecoder } from "node:string_decoder";
 import { createGunzip } from "node:zlib";
 import { buildPack, CopyRows, fetchPinned, insertSource, type Db, type PackManifest } from "@jargon/build";
-import { license, pin, release } from "./pin.ts";
+import { lfLines } from "./lines.ts";
+import { cc0, license, pin, release } from "./pin.ts";
 
 const sourceId = "tatoeba";
-const cc0 = "CC0-1.0";
 const sentenceColumns = ["id", "source_id", "source_ref", "language", "text", "author", "license"] as const;
 const translationColumns = ["source_id", "sentence_id", "translation_id"] as const;
 
@@ -30,19 +29,6 @@ function allowed(sentence: SnapshotSentence): boolean {
   return sentence.license === cc0 || sentence.license === license;
 }
 
-// JSONL uses LF as its delimiter. Sentence text can contain Unicode line separators.
-async function* snapshotLines(input: AsyncIterable<Buffer>): AsyncGenerator<string> {
-  const decoder = new StringDecoder("utf8");
-  let remainder = "";
-  for await (const chunk of input) {
-    const lines = (remainder + decoder.write(chunk)).split("\n");
-    remainder = lines.pop()!;
-    yield* lines;
-  }
-  const last = remainder + decoder.end();
-  if (last) yield last;
-}
-
 export async function ingestTatoeba(db: Db, snapshot: Buffer): Promise<void> {
   await insertSource(db, [
     sourceId, "Tatoeba", "Tatoeba Association", release, "https://tatoeba.org",
@@ -59,7 +45,7 @@ export async function ingestTatoeba(db: Db, snapshot: Buffer): Promise<void> {
 
   await pipeline(Readable.from([snapshot]), createGunzip(), async (input) => {
     let lineNumber = 0;
-    for await (const line of snapshotLines(input)) {
+    for await (const line of lfLines(input)) {
       lineNumber++;
       if (lineNumber === 1) {
         const meta = JSON.parse(line) as { kind?: string; exported?: string };
@@ -93,7 +79,7 @@ export async function ingestTatoeba(db: Db, snapshot: Buffer): Promise<void> {
 export async function buildTatoebaPack(
   url: string, output: string, options: { directory?: string; mirror?: string } = {},
 ): Promise<PackManifest> {
-  const snapshot = await fetchPinned(pin, options);
+  const snapshot = await fetchPinned(options.mirror ? { ...pin, url: undefined } : pin, options);
   return buildPack(url, output, { id: sourceId, version: release, license, dependencies: [] }, (db) =>
     ingestTatoeba(db, snapshot),
   );

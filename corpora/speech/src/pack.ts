@@ -39,8 +39,9 @@ async function addVoice(db: Db, id: string, voice: Voice, meta: RecordingMeta) {
   await insertSource(db, [
     id, `Spoken sentences, ${voice.name}`, meta.provider, release, url, pin.url, pin.sha256, cc0, cc0Url,
     `Sentences recorded for Jargon with a ${meta.provider} voice. A recording of a share-alike sentence keeps the sentence's license.`,
-  ], {
+  ], { language: "ja", corpus: speechCorpus }, {
     kind: "model",
+    task: "spoken-sentences",
     model: voice.model,
     modelName: `${meta.provider} ${voice.modelName}`,
     provider: meta.provider,

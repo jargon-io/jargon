@@ -106,7 +106,7 @@ export async function ingestJlpt(db: Db, lists: readonly JlptList[]): Promise<Jl
     jlpt.license,
     jlpt.licenseUrl,
     jlpt.attribution,
-  ]);
+  ], { language: "ja", corpus: null });
   const lexemes = new Map(
     (await db<{ id: number; source_ref: string }[]>`SELECT id, source_ref FROM lexeme WHERE source_id = ${pins.jmdict.id}`).map((r) => [
       r.source_ref,

@@ -43,7 +43,7 @@ test.skipIf(!adminUrl)("loads speech from a matching pack for the sentence page 
     const second = JSON.parse(secondLine!) as typeof first;
     const custom = { ...second, ref: "21", key: "e".repeat(32), voice: "custom" };
     const dependency = await buildPack(url, tatoeba, { id: "tatoeba", version: "test", license: shareAlike, dependencies: [] }, async (db) => {
-      await insertSource(db, ["tatoeba", "Tatoeba", "Fixture", "test", "https://tatoeba.org", "", "", shareAlike, "", ""]);
+      await insertSource(db, ["tatoeba", "Tatoeba", "Fixture", "test", "https://tatoeba.org", "", "", shareAlike, "", ""], { language: null, corpus: null });
       await db`INSERT INTO sentence (id, source_id, source_ref, language, text, license) VALUES
         (12, 'tatoeba', ${first.ref}, 'ja', ${first.text}, ${shareAlike}),
         (17, 'tatoeba', ${second.ref}, 'ja', ${second.text}, ${cc0}),

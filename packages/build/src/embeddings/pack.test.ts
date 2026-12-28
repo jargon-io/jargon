@@ -36,7 +36,7 @@ test.skipIf(!adminUrl)("loads optional vectors by exact text and keeps dependenc
   const filled = join(dir.path, "filled.gz");
   const metadata = { version: "1", license: "CC0-1.0", dependencies: [] };
   await buildPack(url, words, { id: "words", ...metadata }, async (db) => {
-    await insertSource(db, ["words", "Words", "", "1", "", "", "", "CC0-1.0", "", ""]);
+    await insertSource(db, ["words", "Words", "", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null });
     await db.unsafe(`
       INSERT INTO lexeme (id, source_id, source_ref, language) VALUES (8, 'words', 'w', 'ja');
       INSERT INTO written_form (id, lexeme_id, source_id, text, script, position)
@@ -51,8 +51,8 @@ test.skipIf(!adminUrl)("loads optional vectors by exact text and keeps dependenc
     `);
   });
   await buildPack(url, corpus, { id: "corpus", ...metadata }, async (db) => {
-    await insertSource(db, ["corpus", "Corpus", "", "1", "", "", "", "CC0-1.0", "", ""]);
-    await insertSource(db, ["tatoeba", "Tatoeba", "", "2026-12-05", "", "", "", "CC0-1.0", "", ""]);
+    await insertSource(db, ["corpus", "Corpus", "", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null });
+    await insertSource(db, ["tatoeba", "Tatoeba", "", "2026-12-05", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null });
     await db.unsafe(`
       INSERT INTO sentence (id, source_id, source_ref, language, text, license) VALUES
         (15, 'corpus', 's1', 'ja', 'ご飯を食べます。', 'CC0-1.0'),

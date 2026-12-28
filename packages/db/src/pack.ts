@@ -27,10 +27,15 @@ export interface PackSource {
   license: string;
   licenseUrl: string;
   attribution: string;
+  language: string | null;
+  corpus: string | null;
   producer?: {
+    task: string;
+    readerLanguage: string | null;
     model: string;
     modelName: string;
-    provider: string;
+    provider: string | null;
+    harness: string | null;
     parameters: Record<string, unknown> | null;
   };
 }

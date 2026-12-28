@@ -212,7 +212,7 @@ function Example({ example }: { example: ProducerExample }) {
  * stay in the dataset: a tokenizer's settings say nothing of how a model reasons. A model's ID in the index is its
  * source's, so a link to `/models#<id>` lands on it.
  */
-export function ModelsPage({ models, current }: { models: Credit[]; current?: string }) {
+export function ModelsPage({ models, current, examples = [] }: { models: Credit[]; current?: string; examples?: ProducerExample[] }) {
   const groups = modelTasks(models);
   const task = groups.flatMap(({ items }) => items).find((item) => item.models.some(({ id }) => id === current));
   const source = task?.models.find(({ id }) => id === current);
@@ -233,7 +233,7 @@ export function ModelsPage({ models, current }: { models: Credit[]; current?: st
                   {i === 0 && (
                     <TableHead scope={item.models.length > 1 ? "rowgroup" : "row"} rowSpan={item.models.length} className={rowHead}>
                       <Link href={taskPath(item)} className={entryLink}>{item.name}</Link>
-                      {item.readerLanguage && <span className="block text-xs font-normal text-muted-foreground">{`in ${languageName(item.readerLanguage)}`}</span>}
+                      {item.readerLanguages.length > 0 && <span className="block text-xs font-normal text-muted-foreground">{`in ${item.readerLanguages.map(languageName).join(", ")}`}</span>}
                     </TableHead>
                   )}
                   <TableCell className={cn(cell, "first:pl-2")}><Link href={modelPath(model.id)} className="no-underline hover:underline">{recipeName(model, item.models)}</Link></TableCell>
@@ -282,10 +282,10 @@ export function ModelsPage({ models, current }: { models: Credit[]; current?: st
           <Code text={p.prompt} language="mdc" />
         </section>
       )}
-      {p?.examples && (
+      {examples.length > 0 && (
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-semibold tracking-tight">Example</h2>
-          {p.examples.map((example, i) => <Example key={i} example={example} />)}
+          {examples.map((example, i) => <Example key={i} example={example} />)}
         </section>
       )}
       {p?.outputSchema && (

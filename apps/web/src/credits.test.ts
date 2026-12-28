@@ -26,6 +26,18 @@ test("names a recipe by its model, and by its version where the model did the ta
   expect(models.map((item) => recipeName(item, models))).toEqual(["Model A", "Model B, 1", "Model B, 2"]);
 });
 
+test("gives every recipe of a task a name of its own", () => {
+  const recipe = (id: string, version: string, harness: string, more: Partial<Credit> = {}, readerLanguage?: string) => {
+    const item = model(id, "t", "Model", more, version);
+    return { ...item, producer: { ...item.producer!, harness, readerLanguage } };
+  };
+  const names = (models: Credit[]) => models.map((item) => recipeName(item, models));
+  expect(names([recipe("a", "1", "H1"), recipe("b", "2", "H1"), recipe("c", "2", "H2")])).toEqual(["Model, 1, H1", "Model, 2, H1", "Model, 2, H2"]);
+  expect(names([recipe("a", "1", "H", {}, "en"), recipe("b", "1", "H", {}, "es")])).toEqual(["Model, English", "Model, Spanish"]);
+  expect(names([recipe("a", "1", "H", { corpus: { id: "x", name: "X" } }), recipe("b", "1", "H", { corpus: { id: "y", name: "Y" } })])).toEqual(["Model, X", "Model, Y"]);
+  expect(names([recipe("a", "1", "H"), recipe("b", "1", "H")])).toEqual(["Model, a", "Model, b"]);
+});
+
 test("groups sources into corpora, each language's and every language's", () => {
   const groups = sourceGroups([
     source("rule", "Ratings", { kind: "rule" }),

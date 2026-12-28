@@ -6,9 +6,7 @@ export async function readSources(sql: Sql): Promise<Source[]> {
   const rows = await sql`
     SELECT s.*, coalesce(c.name, s.corpus) AS corpus_name, p.source_id AS produced, p.model, p.model_name, p.model_version, p.provider,
       p.method, p.method_version, p.ran_at, p.given, p.prompt, p.parameters, p.output_schema,
-      p.task, p.reader_language, p.harness,
-      (SELECT json_agg(json_build_object('messages', e.messages, 'capturedAt', e.captured_at, 'subject', e.subject) ORDER BY e.position)
-       FROM producer_example e WHERE e.source_id = s.id) AS examples
+      p.task, p.reader_language, p.harness
     FROM source s LEFT JOIN producer p ON p.source_id = s.id LEFT JOIN source c ON c.id = s.corpus ORDER BY s.id`;
   return rows.map((r): Source => ({
     id: String(r.id),
@@ -37,10 +35,16 @@ export async function readSources(sql: Sql): Promise<Source[]> {
         ...(r.prompt == null ? {} : { prompt: String(r.prompt) }),
         ...(r.parameters == null ? {} : { parameters: r.parameters as Record<string, unknown> }),
         ...(r.output_schema == null ? {} : { outputSchema: r.output_schema as Record<string, unknown> }),
-        ...(r.examples == null ? {} : { examples: r.examples as ProducerExample[] }),
       },
     }),
   }));
+}
+
+/** A model's kept exchanges, in order. They are long, so no list of sources holds them. */
+export async function readExamples(ctx: QueryContext, sourceId: string): Promise<ProducerExample[]> {
+  const rows = await ctx.sql<{ messages: ProducerExample["messages"]; captured_at: string; subject: ProducerExample["subject"] | null }[]>`
+    SELECT messages, captured_at, subject FROM producer_example WHERE source_id = ${sourceId} ORDER BY position`;
+  return rows.map(({ messages, captured_at, subject }) => ({ messages, capturedAt: captured_at, ...(subject && { subject }) }));
 }
 
 export function selectSources(ctx: QueryContext, ids?: string[]): Source[] {

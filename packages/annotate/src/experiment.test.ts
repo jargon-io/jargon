@@ -84,7 +84,36 @@ it("preflights the planned request sizes against a route with a context limit an
     max_completion_tokens: null, pricing: { prompt: "0.000001", completion: "0.000001" },
   }] } })));
   await expect(verifyRoute(run, undefined, send)).resolves.toMatchObject({ context: 65_536 });
-  await expect(verifyRoute({ ...run, disableReasoning: true }, undefined, send)).rejects.toThrow("request parameters");
+  await expect(verifyRoute({ ...run, reasoning: { effort: "none" } }, undefined, send)).rejects.toThrow("request parameters");
+});
+
+it("checks advertised reasoning settings and reports provider refusals", async () => {
+  const send = vi.fn<typeof fetch>().mockImplementation(async (url) => String(url).endsWith("/endpoints")
+    ? Response.json({ data: { endpoints: [{ tag: "one", supported_parameters: ["response_format",
+      "structured_outputs", "max_tokens", "reasoning_effort"], context_length: 65_536, max_completion_tokens: null,
+    pricing: { prompt: "0.000001", completion: "0.000001", internal_reasoning: "0.000001" } }] } })
+    : Response.json({ data: [{ id: run.model, reasoning: { mandatory: true, supported_efforts: ["low"] } }] }));
+  const reasoning: Run = { ...run, reasoning: { effort: "low", outputTokens: 1_024 } };
+  await expect(verifyRoute(reasoning, undefined, send)).resolves.toMatchObject({ context: 65_536 });
+  await expect(verifyRoute({ ...run, reasoning: { effort: "none" } }, undefined, send)).rejects.toThrow("reasoning effort none");
+  await expect(verifyRoute({ ...reasoning, reasoning: { effort: "minimal", outputTokens: 512 } }, undefined, send))
+    .rejects.toThrow("reasoning effort minimal");
+  const tmp = mkdtempSync(join(tmpdir(), "annotate-"));
+  const options = { journal: join(tmp, "work.jsonl"), output: join(tmp, "records.jsonl"), apiKey: "test-key",
+    budget: estimate(reasoning).firstPassCeilingUsd };
+  try {
+    const refusal = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ error: { code: 400,
+      message: "Provider refused the request", metadata: { raw: "Reasoning is mandatory" } } }, { status: 400 }));
+    await expect(annotate(reasoning, { ...options, budget: estimate(run).firstPassCeilingUsd }, refusal))
+      .resolves.toMatchObject({ stoppedAtBudget: true });
+    expect(refusal).not.toHaveBeenCalled();
+    await expect(annotate(reasoning, options, refusal)).rejects.toThrow("Reasoning is mandatory");
+    expect(estimate(reasoning).outputTokens).toBe(estimate(run).outputTokens + 1_024);
+    expect(JSON.parse(String(refusal.mock.calls[0]?.[1]?.body))).toMatchObject({ reasoning: { effort: "low" }, max_tokens: 1_536 });
+    expect(auditRun(reasoning, options.journal)).toMatchObject({ releasedCalls: 1, unsettledCalls: 0 });
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 it("estimates a long prompt and requires rates that cover its pricing tier", async () => {
@@ -210,7 +239,7 @@ it("keeps the reservation when a failed HTTP response carries generation data", 
   const send = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ id: "id" }, { status: 502 }));
   const options = { journal: join(tmp, "work.jsonl"), output: join(tmp, "records.jsonl"), apiKey: "test-key", budget: 1 };
   try {
-    await expect(annotate(run, options, send)).rejects.toThrow("generation data");
+    await expect(annotate(run, options, send)).rejects.toThrow("generation may exist");
     expect(auditRun(run, options.journal)).toMatchObject({ unsettledCalls: 1, releasedCalls: 0 });
     expect(send).toHaveBeenCalledTimes(1);
   } finally {

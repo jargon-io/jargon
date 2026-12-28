@@ -10,6 +10,10 @@ import { batchAnswers, hash, responseFormat, validate, type DroppedField, type R
 export type Item = { text: string; hints: number };
 export type Rates = { prompt: number; completion: number; request: number };
 type CacheRates = { read: number; write?: number; writeSurcharge?: boolean };
+const reasoningEfforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+type ReasoningEffort = typeof reasoningEfforts[number];
+type Reasoning = { effort: "none" } | { effort: Exclude<ReasoningEffort, "none">; outputTokens: number };
+type ReasoningSupport = { mandatory?: boolean; supported_efforts?: string[] | null };
 export type Run = {
   model: string;
   provider: string;
@@ -23,7 +27,7 @@ export type Run = {
   prompt: (items: Item[]) => string;
   batchSize: number;
   attempts: number;
-  disableReasoning?: boolean;
+  reasoning?: Reasoning;
   cache?: CacheRates; // A write rate enables an explicit system-message breakpoint.
   maxInputTokens?: number;
   rejectionRate?: number;
@@ -70,8 +74,10 @@ function request(run: Run, items: Item[]) {
   // framing and any schema included before the cache breakpoint.
   const prefixLimit = Buffer.byteLength(run.system) + responseBytes + 1024;
   const inputLimit = prefixLimit + Buffer.byteLength(user);
-  const outputEstimate = 32 + items.reduce((n, item) => n + 30 + 44 * item.hints, 0);
-  const outputLimit = Math.max(512, outputEstimate * 2);
+  const answerEstimate = 32 + items.reduce((n, item) => n + 30 + 44 * item.hints, 0);
+  const reasoningTokens = run.reasoning && run.reasoning.effort !== "none" ? run.reasoning.outputTokens : 0;
+  const outputEstimate = answerEstimate + reasoningTokens;
+  const outputLimit = Math.max(512, answerEstimate * 2) + reasoningTokens;
   const promptPrice = perMillion(run.rates.prompt);
   const completionPrice = perMillion(run.rates.completion);
   const body = {
@@ -79,7 +85,7 @@ function request(run: Run, items: Item[]) {
     messages: [systemMessage(run), { role: "user", content: user }],
     response_format: responseFormat,
     max_tokens: outputLimit,
-    ...(run.disableReasoning ? { reasoning: { effort: "none" } } : {}),
+    ...(run.reasoning ? { reasoning: { effort: run.reasoning.effort } } : {}),
     usage: { include: true },
     provider: {
       only: [run.provider],
@@ -98,7 +104,7 @@ function request(run: Run, items: Item[]) {
   const maximum = costInNanos(priceCeiling, inputLimit, outputLimit)
     + Math.ceil(prefixLimit * writePremium * nanosPerDollar);
   if (!Number.isSafeInteger(maximum)) throw new Error("Call cost is outside the supported range");
-  return { body, inputLimit, outputEstimate, maximum };
+  return { body, inputLimit, outputEstimate, reasoningTokens, maximum };
 }
 
 function fits(run: Run, call: ReturnType<typeof request>, limits: RequestLimits): boolean {
@@ -122,26 +128,49 @@ function* batches(run: Run, items: Item[], size: number, limits = defaultLimits)
   }
 }
 
-type PriceKey = keyof Rates | "input_cache_read" | "input_cache_write";
+type PriceKey = keyof Rates | "input_cache_read" | "input_cache_write" | "internal_reasoning";
 type EndpointPrice = Partial<Record<PriceKey, string>> & { min_prompt_tokens?: number };
+
+function checkReasoning(effort: ReasoningEffort | undefined, support: ReasoningSupport | undefined, subject: string) {
+  if (effort === undefined || !support) return;
+  if ((effort === "none" && support.mandatory) || (support.supported_efforts && !support.supported_efforts.includes(effort))) {
+    throw new Error(`${subject} does not advertise reasoning effort ${effort}`);
+  }
+}
 
 export async function verifyRoute(run: Run, signal?: AbortSignal, send = fetch): Promise<RequestLimits> {
   verifyRun(run);
   const modelPath = run.model.split("/").map(encodeURIComponent).join("/");
-  const timeout = AbortSignal.timeout(15_000);
-  const response = await send(`https://openrouter.ai/api/v1/models/${modelPath}/endpoints`, {
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  });
-  if (!response.ok) throw new Error(`OpenRouter endpoint lookup returned HTTP ${response.status}`);
-  const { data } = await response.json() as { data?: { endpoints?: {
+  const lookup = async (path: string, subject: string) => {
+    const timeout = AbortSignal.timeout(15_000);
+    const response = await send(`https://openrouter.ai/api/v1/models${path}`, {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    if (response.status !== 200) throw new Error(httpMessage(`OpenRouter ${subject}`, response.status, await readError(response)));
+    return response;
+  };
+  const response = await lookup(`/${modelPath}/endpoints`, "endpoint lookup");
+  const { data } = await response.json() as { data?: { reasoning?: ReasoningSupport; endpoints?: {
     tag: string; supported_parameters: string[]; context_length: number; max_completion_tokens: number | null;
-    pricing: EndpointPrice & { overrides?: EndpointPrice[] }; supports_implicit_caching?: boolean;
+    pricing: EndpointPrice & { overrides?: EndpointPrice[] }; supports_implicit_caching?: boolean; reasoning?: ReasoningSupport;
   }[] } };
   const endpoint = data?.endpoints?.find(({ tag }) => tag === run.provider);
   const parameters = ["response_format", "structured_outputs", "max_tokens"];
-  if (run.disableReasoning) parameters.push("reasoning");
   if (!endpoint || !parameters.every((parameter) => endpoint.supported_parameters.includes(parameter))) {
     throw new Error("Selected provider does not advertise the configured request parameters");
+  }
+  if (run.reasoning) {
+    if (!endpoint.supported_parameters.some((name) => name === "reasoning" || name === "reasoning_effort")) {
+      throw new Error("Selected provider does not advertise reasoning request parameters");
+    }
+    const { effort } = run.reasoning;
+    checkReasoning(effort, endpoint.reasoning, "Selected provider");
+    checkReasoning(effort, data?.reasoning, "Selected model");
+    if (endpoint.reasoning?.supported_efforts === undefined && data?.reasoning?.supported_efforts === undefined) {
+      const catalog = await lookup("", "model lookup");
+      const { data: models } = await catalog.json() as { data: { id: string; reasoning?: ReasoningSupport }[] };
+      checkReasoning(effort, models.find(({ id }) => id === run.model)?.reasoning, "Selected model");
+    }
   }
   const limits = { context: Math.min(defaultLimits.context, endpoint.context_length),
     output: Math.min(defaultLimits.output, endpoint.max_completion_tokens ?? endpoint.context_length) };
@@ -151,13 +180,14 @@ export async function verifyRoute(run: Run, signal?: AbortSignal, send = fetch):
   const prices = [endpoint.pricing, ...(endpoint.pricing.overrides ?? []).filter(({ min_prompt_tokens }) =>
     (min_prompt_tokens ?? 0) <= (run.maxInputTokens ?? maximumInputTokens))];
   const caps: Partial<Record<PriceKey, number>> = { ...run.rates };
+  if (run.reasoning && run.reasoning.effort !== "none") caps.internal_reasoning = run.rates.completion;
   if (run.cache) {
     caps.input_cache_read = run.cache.read;
     if (run.cache.write !== undefined) caps.input_cache_write = run.cache.write;
     else if (!endpoint.supports_implicit_caching) throw new Error("Selected provider does not advertise implicit caching");
   }
   for (const [kind, rate] of Object.entries(caps) as [PriceKey, number][]) {
-    const base = endpoint.pricing[kind] ?? (kind === "request" ? "0" : undefined);
+    const base = endpoint.pricing[kind] ?? (kind === "request" || kind === "internal_reasoning" ? "0" : undefined);
     if (prices.some((tier) => !(Number(tier[kind] ?? base) <= rate))) {
       throw new Error(`Selected provider's ${kind} price exceeds the pinned rate or is unavailable`);
     }
@@ -179,6 +209,11 @@ function verifyRun(run: Run): void {
         || (write !== undefined && (!Number.isFinite(write) || write < 0))
         || (writeSurcharge && write === undefined)) throw new Error("Invalid cache rates");
   }
+  if (run.reasoning !== undefined && (!run.reasoning || !reasoningEfforts.includes(run.reasoning.effort)
+      || (run.reasoning.effort !== "none" && (!Number.isSafeInteger(run.reasoning.outputTokens)
+        || run.reasoning.outputTokens < 1 || run.reasoning.outputTokens >= maximumOutputTokens)))) {
+    throw new Error("Invalid reasoning effort or output token allowance");
+  }
   if (run.rejectionRate !== undefined && (!Number.isFinite(run.rejectionRate)
       || run.rejectionRate < 0 || run.rejectionRate > 1)) throw new Error("Invalid rejection rate");
   if (run.maxInputTokens !== undefined && (!Number.isSafeInteger(run.maxInputTokens)
@@ -190,6 +225,7 @@ export function estimate(run: Run, inputCounts = new Map<string, number>()) {
   let calls = 0;
   let inputTokens = 0;
   let outputTokens = 0;
+  let reasoningTokens = 0;
   let estimated = 0;
   let warm = 0;
   let reserved = 0;
@@ -213,6 +249,7 @@ export function estimate(run: Run, inputCounts = new Map<string, number>()) {
     calls++;
     inputTokens += input;
     outputTokens += call.outputEstimate;
+    reasoningTokens += call.reasoningTokens;
     const uncached = costInNanos(run.rates, input - prefix, call.outputEstimate);
     estimated += cold;
     warm += run.cache && calls > 1 ? uncached + Math.ceil(prefix * run.cache.read * nanosPerDollar) : cold;
@@ -227,7 +264,8 @@ export function estimate(run: Run, inputCounts = new Map<string, number>()) {
     : 0;
   return {
     model: run.model, provider: run.provider, rates: run.rates, sentences: run.items.length, calls,
-    inputTokens, inputTokenizer: "o200k_base proxy", outputTokens, estimatedUsd: estimated / nanosPerDollar,
+    inputTokens, inputTokenizer: "o200k_base proxy", outputTokens,
+    ...(run.reasoning ? { reasoningEffort: run.reasoning.effort, reasoningTokens } : {}), estimatedUsd: estimated / nanosPerDollar,
     ...(run.cache ? { cacheRates: run.cache, cachePrefixTokens: prefixTokens, warmCacheEstimatedUsd: warm / nanosPerDollar } : {}),
     firstPassCeilingUsd: reserved / nanosPerDollar,
     rejectionRate: run.rejectionRate ?? 0, retrySentencesPerRound: run.attempts > 1 ? retrySentencesPerRound : 0,
@@ -235,7 +273,26 @@ export function estimate(run: Run, inputCounts = new Map<string, number>()) {
   };
 }
 
-type NoCompletion = { status: number; retryAfter: number };
+type ProviderError = Completion & { error?: { code?: number; message?: string; metadata?: { raw?: string } } };
+type NoCompletion = { status: number; retryAfter: number; message: string };
+
+async function readError(response: Response): Promise<{ body?: ProviderError; message: string }> {
+  const raw = await response.text();
+  let body: ProviderError | undefined;
+  try {
+    body = JSON.parse(raw) as ProviderError;
+  } catch {
+    return { message: raw.replace(/\s+/gu, " ").trim().slice(0, 512) };
+  }
+  const message = body?.error?.message;
+  const detail = body?.error?.metadata?.raw;
+  return { body, message: [message, detail === message ? undefined : detail]
+    .filter((part) => typeof part === "string").join(" — ").replace(/\s+/gu, " ").trim().slice(0, 1024) };
+}
+
+function httpMessage(subject: string, status: number, { message }: { message: string }): string {
+  return `${subject} returned HTTP ${status}${message ? `: ${message}` : ""}`;
+}
 
 function retryDelay(header: string | null): number {
   if (header === null) return 0;
@@ -253,21 +310,16 @@ async function complete(
     body: JSON.stringify(body),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
-  if (!response.ok) {
-    const raw = await response.text();
-    let error: (Completion & { error?: { code?: number; message?: string } }) | undefined;
-    try {
-      error = JSON.parse(raw) as typeof error;
-    } catch {
-      // A gateway can return a plain-text HTTP error.
-    }
-    if (error?.id || error?.usage || error?.choices?.length) {
-      throw new Error(`OpenRouter returned HTTP ${response.status} with generation data. The reservation remains in the journal`);
+  if (response.status !== 200) {
+    const { body: error, message } = await readError(response);
+    const summary = httpMessage("OpenRouter", response.status, { message });
+    if (response.ok || error?.id || error?.usage || error?.choices?.length) {
+      throw new Error(`${summary} (generation may exist). The reservation remains in the journal`);
     }
     if (response.status >= 500 && (typeof error?.error?.code !== "number" || typeof error.error.message !== "string")) {
-      throw new Error(`OpenRouter returned HTTP ${response.status} without an error envelope. The reservation remains in the journal`);
+      throw new Error(`${summary} (no error envelope). The reservation remains in the journal`);
     }
-    return { httpError: { status: response.status, retryAfter: retryDelay(response.headers.get("Retry-After")) } };
+    return { httpError: { status: response.status, message, retryAfter: retryDelay(response.headers.get("Retry-After")) } };
   }
   return { completion: await response.json() as Completion };
 }
@@ -282,18 +334,20 @@ async function getUsage(answer: Completion, generation: string, key: string, sen
   if (usable(answer.usage)) return answer.usage;
   const url = new URL("https://openrouter.ai/api/v1/generation");
   url.searchParams.set("id", generation);
+  let receiptError: string | undefined;
   for (const delay of [0, 500, 1_000, 2_000]) {
     if (delay) await sleep(delay);
     const receipt = await send(url, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) });
-    if (receipt.ok) {
+    if (receipt.status === 200) {
       const { data } = await receipt.json() as { data?: { total_cost?: number; native_tokens_prompt?: number; native_tokens_completion?: number } };
       const usage = { cost: data?.total_cost, prompt_tokens: data?.native_tokens_prompt, completion_tokens: data?.native_tokens_completion };
       if (usable(usage)) return usage;
-    } else if (receipt.status !== 404 && receipt.status !== 429 && receipt.status < 500) {
-      break;
+    } else {
+      receiptError = httpMessage("OpenRouter generation lookup", receipt.status, await readError(receipt));
+      if (receipt.status !== 404 && receipt.status !== 429 && receipt.status < 500) break;
     }
   }
-  throw new Error("OpenRouter did not report a usable charge. The reservation remains in the journal");
+  throw new Error(`${receiptError ?? "OpenRouter did not report a usable charge"}. The reservation remains in the journal`);
 }
 
 function checkAnswers(answer: Completion, batch: Item[], run: Run) {
@@ -333,8 +387,11 @@ export function writeRecords(path: string, rows: Iterable<unknown>): void {
 }
 
 function fingerprint(run: Run) {
+  // Keep the journal keys for the original absent and disabled request forms.
+  const reasoning = run.reasoning === undefined ? false : run.reasoning.effort === "none" ? true
+    : [run.reasoning.effort, run.reasoning.outputTokens];
   return hash(JSON.stringify([run.model, run.provider, run.rates, run.system, run.promptVersion,
-    run.inputVersion, run.lexiconVersion, run.batchSize, run.attempts, hash(run.prompt(run.items.slice(0, 1))), responseFormat, run.disableReasoning ?? false,
+    run.inputVersion, run.lexiconVersion, run.batchSize, run.attempts, hash(run.prompt(run.items.slice(0, 1))), responseFormat, reasoning,
     run.items.map(({ text }) => hash(text)),
     ...(run.cache || run.maxInputTokens !== undefined ? [run.cache, run.maxInputTokens] : [])]));
 }
@@ -377,13 +434,15 @@ export async function annotate(
           }
           const result = await complete(call.body, options.apiKey, send, options.signal);
           if ("httpError" in result) {
-            const { status, retryAfter } = result.httpError;
+            const { status, retryAfter, message } = result.httpError;
             journal.release({ kind: "release", id, status });
             const retryable = status === 429 || (status >= 500 && status <= 599);
             const delay = Math.max(backoff ?? 0, retryAfter);
+            const summary = httpMessage("OpenRouter", status, { message });
             if (!retryable || backoff === null || delay > 2_147_483_647) {
-              throw new Error(`OpenRouter returned HTTP ${status}`);
+              throw new Error(summary);
             }
+            console.error(summary);
             await sleep(delay, undefined, { signal: options.signal });
             continue;
           }

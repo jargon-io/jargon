@@ -7,8 +7,8 @@ import { prepare, type Input, type Lexeme, type Point, type Sample } from "./ann
 
 const runNames = ["gold-1", "gold-2", "gold-3", "annotator", "cheap-1", "cheap-2"] as const;
 type RunName = typeof runNames[number];
-type Model = Pick<Run, "model" | "provider" | "rates" | "batchSize" | "attempts" | "disableReasoning" | "cache" | "maxInputTokens" | "rejectionRate">;
-type Plan = Record<RunName, Model>;
+type Model = Pick<Run, "model" | "provider" | "rates" | "batchSize" | "attempts" | "reasoning" | "cache" | "maxInputTokens" | "rejectionRate">;
+type Plan = Record<RunName, Model & { disableReasoning?: boolean }>;
 
 const { values } = parseArgs({ options: {
   input: { type: "string" }, plan: { type: "string" }, run: { type: "string" },
@@ -74,8 +74,9 @@ async function main() {
   const inputVersion = hash(inputBytes);
   const asProbe = (run: Run): Run => ({ ...run, items: prepared.items.slice(0, limit), attempts: 1, rejectionRate: 0 });
   const runs = new Map<RunName, Run>(runNames.map((name) => {
-    const { model, provider, rates, batchSize, attempts, disableReasoning, cache, maxInputTokens, rejectionRate } = plan[name];
-    const run = { ...prepared, model, provider, rates, batchSize, attempts, disableReasoning, cache, maxInputTokens,
+    const { model, provider, rates, batchSize, attempts, cache, maxInputTokens, rejectionRate } = plan[name];
+    const reasoning = plan[name].reasoning ?? (plan[name].disableReasoning === true ? { effort: "none" as const } : undefined);
+    const run = { ...prepared, model, provider, rates, batchSize, attempts, reasoning, cache, maxInputTokens,
       rejectionRate, inputVersion, items: name.startsWith("gold-") ? goldItems : prepared.items };
     return [name, limit !== undefined && !probeResults ? asProbe(run) : run];
   }));
@@ -95,8 +96,14 @@ async function main() {
         throw new Error(`Probe is incomplete or has unsettled charges or an overrun for ${name}`);
       }
       const rejectionRate = (requested - result.firstPassAccepted) / requested;
-      return { run: name, ...estimate({ ...run, rejectionRate }, inputCounts),
-        probe: { requested, firstPassAccepted: result.firstPassAccepted } };
+      const full = estimate({ ...run, rejectionRate }, inputCounts);
+      const plannedProbe = estimate(probe, inputCounts);
+      const outputTokens = result.calls.reduce((sum, call) => sum + call.outputTokens, 0);
+      const projectedFirstPassUsd = full.estimatedUsd * result.spentUsd / plannedProbe.estimatedUsd;
+      return { run: name, ...full,
+        probe: { requested, firstPassAccepted: result.firstPassAccepted, spentUsd: result.spentUsd, outputTokens,
+          projectedFirstPassOutputTokens: Math.ceil(full.outputTokens * outputTokens / plannedProbe.outputTokens),
+          projectedFirstPassUsd, projectedWithColdRetriesUsd: projectedFirstPassUsd + full.retryEstimatedUsd } };
     })));
     return;
   }
@@ -107,7 +114,8 @@ async function main() {
     const { records, calls, spentUsd, unsettledCalls, reservedUsd, started, overruns,
       firstPassAttempted, firstPassAccepted, droppedFields, releasedCalls } = audit(name);
     return { run: name, model: plan[name].model, requested: runs.get(name)!.items.length, records: records.size,
-      started, calls: calls.length, spentUsd, unsettledCalls, overruns, releasedCalls, firstPassAttempted,
+      started, calls: calls.length, spentUsd, outputTokens: calls.reduce((sum, call) => sum + call.outputTokens, 0),
+      unsettledCalls, overruns, releasedCalls, firstPassAttempted,
       firstPassAccepted, droppedFields, ...(includeReservations ? { reservedUsd } : {}) };
   };
 

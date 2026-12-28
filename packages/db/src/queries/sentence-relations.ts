@@ -2,13 +2,13 @@ import type { QueryContext, Row } from "./context.ts";
 import { grammarSummaries } from "./grammar.ts";
 import type { Level } from "./levels.ts";
 import { ratingLevel } from "./levels.ts";
-import { memo, memoBy, readerMemo } from "./memo.ts";
+import { memoBy, readerMemo } from "./memo.ts";
 import type { Feature, ListRequest } from "./node-list.ts";
 import { listDetails, nodeList } from "./node-list.ts";
 import { listRelation, partShare } from "./ranking.ts";
 import { distinctSentences } from "./semantic-search.ts";
 import { groupBy, rated, str, wordFeature } from "./shared.ts";
-import { candidatePoints, candidatesPerPoint, grammarCandidates, meaningCandidates, pointWeight, similarScore, similarSentences } from "./similar.ts";
+import { candidatePoints, candidatesPerPoint, grammarCandidates, meaningCandidates, pointWeight, rarePointWeight, similarScore, similarSentences } from "./similar.ts";
 import type { EntryCharacter, NodeList, SentenceWord } from "./types.ts";
 import { functionPos, partTies } from "./wall.ts";
 
@@ -19,8 +19,13 @@ export interface SimilarSentences {
 }
 
 // Count matched sentences, including distinct sentences with the same text.
-const pointSentenceCounts = readerMemo((ctx: QueryContext) => memo(async () => {
-  const rows = await ctx.all("SELECT grammar_point_id, count(DISTINCT sentence_id) AS sentences FROM grammar_point_match GROUP BY grammar_point_id");
+const pointSentenceCounts = readerMemo((ctx: QueryContext) => memoBy(async (language: string) => {
+  const rows = await ctx.all(
+    `SELECT m.grammar_point_id, count(DISTINCT m.sentence_id) AS sentences
+     FROM grammar_point_match m JOIN sentence s ON s.id = m.sentence_id
+     WHERE s.language = $1 GROUP BY m.grammar_point_id`,
+    language,
+  );
   return new Map(rows.map((r) => [Number(r.grammar_point_id), Number(r.sentences)]));
 }));
 
@@ -39,20 +44,22 @@ export async function similar(
   ]);
   const target = new Set(matches.map((m) => Number(m.grammar_point_id)));
   const [counts, total] = target.size
-    ? await Promise.all([pointSentenceCounts(ctx), languageSentenceCount(ctx, language)])
+    ? await Promise.all([pointSentenceCounts(ctx, language), languageSentenceCount(ctx, language)])
     : [new Map<number, number>(), 0] as const;
   const weight = (point: number) => pointWeight(counts.get(point) ?? 0, total);
-  const rarest = [...target].sort((a, b) => weight(b) - weight(a) || a - b).slice(0, candidatePoints);
+  const rarest = [...target].filter((point) => weight(point) >= rarePointWeight)
+    .sort((a, b) => weight(b) - weight(a) || a - b).slice(0, candidatePoints);
   const embedding = vector && str(vector.embedding);
   const [byGrammar, byMeaning] = await Promise.all([
     rarest.length
       ? ctx.all(
+          // The materialized example list already excludes hidden sentences.
           `SELECT g.sentence_id FROM unnest($1::int[], $2::float8[]) AS w(point, weight)
            CROSS JOIN LATERAL (
-             SELECT sentence_id FROM grammar_point_match_sentence WHERE grammar_point_id = w.point
-             ORDER BY position LIMIT ${candidatesPerPoint}
-           ) g JOIN sentence s ON s.id = g.sentence_id
-           WHERE g.sentence_id <> $3 AND s.language = $4
+             SELECT e.sentence_id FROM grammar_point_match_sentence e JOIN sentence s ON s.id = e.sentence_id
+             WHERE e.grammar_point_id = w.point AND e.sentence_id <> $3 AND s.language = $4
+             ORDER BY e.position LIMIT ${candidatesPerPoint}
+           ) g
            GROUP BY g.sentence_id ORDER BY sum(w.weight) DESC, g.sentence_id LIMIT ${grammarCandidates}`,
           rarest, rarest.map(weight), id, language,
         )
@@ -62,7 +69,8 @@ export async function similar(
       : ctx.sql.begin(async (tx) => {
           await tx.unsafe(`SET LOCAL hnsw.ef_search = ${3 * meaningCandidates}`);
           return await tx.unsafe(
-            `SELECT v.sentence_id FROM sentence_vector v JOIN sentence s ON s.id = v.sentence_id
+            `SELECT v.sentence_id, 1 - (v.embedding <=> $1::halfvec) AS cosine
+             FROM sentence_vector v JOIN sentence s ON s.id = v.sentence_id
              WHERE s.language = $2 AND v.sentence_id <> $3
                AND NOT EXISTS (SELECT 1 FROM sentence_hidden h WHERE h.sentence_id = s.id)
              ORDER BY v.embedding <=> $1::halfvec LIMIT ${meaningCandidates}`,
@@ -72,16 +80,18 @@ export async function similar(
   ]);
   const candidates = [...new Set([...byGrammar, ...byMeaning].map((r) => Number(r.sentence_id)))];
   if (candidates.length === 0) return { hits: [], sourceIds: [] };
+  const cosines = new Map(byMeaning.map((r) => [Number(r.sentence_id), Number(r.cosine)]));
+  const grammarOnly = candidates.filter((id) => !cosines.has(id));
   const [candidateMatches, cosineRows] = await Promise.all([
     target.size
       ? ctx.all("SELECT DISTINCT sentence_id, grammar_point_id FROM grammar_point_match WHERE sentence_id = ANY($1::int[])", candidates)
       : [],
-    embedding === undefined
+    embedding === undefined || grammarOnly.length === 0
       ? []
-      : ctx.all("SELECT sentence_id, 1 - (embedding <=> $1::halfvec) AS cosine FROM sentence_vector WHERE sentence_id = ANY($2::int[])", embedding, candidates),
+      : ctx.all("SELECT sentence_id, 1 - (embedding <=> $1::halfvec) AS cosine FROM sentence_vector WHERE sentence_id = ANY($2::int[])", embedding, grammarOnly),
   ]);
   const points = groupBy(candidateMatches, "sentence_id");
-  const cosines = new Map(cosineRows.map((r) => [Number(r.sentence_id), Number(r.cosine)]));
+  for (const row of cosineRows) cosines.set(Number(row.sentence_id), Number(row.cosine));
   const scores = new Map<number, number>();
   for (const candidate of candidates) {
     const grammar = new Set(points.get(candidate)?.map((r) => Number(r.grammar_point_id)));
@@ -91,6 +101,7 @@ export async function similar(
   if (scores.size === 0) return { hits: [], sourceIds: [] };
   const ranked = [...scores.keys()].sort((a, b) => scores.get(b)! - scores.get(a)! || a - b);
   const kept = await distinctSentences(ctx, ranked, similarSentences, [text]);
+  if (kept.length === 0) return { hits: [], sourceIds: [] };
   const ratings = await ctx.all("SELECT sentence_id, rating, level FROM sentence_rating WHERE sentence_id = ANY($1::int[])", kept);
   const ratedById = new Map(ratings.map((r) => [Number(r.sentence_id), r]));
   return {
@@ -113,26 +124,23 @@ export async function sentenceRelatedList(ctx: QueryContext,
 ): Promise<NodeList> {
   const { words, characters, links, matches } = parts;
   const lexemeOf = new Map(links.map((r) => [`${str(r.source_id)}/${str(r.source_ref)}`, Number(r.lexeme_id)]));
-  const uses = new Map<number, SentenceWord[]>();
-  for (const word of words) {
-    const lexeme = lexemeOf.get(`${word.sourceId}/${word.ref}`);
-    if (lexeme === undefined) continue;
-    const seen = uses.get(lexeme) ?? [];
-    seen.push(word);
-    uses.set(lexeme, seen);
-  }
   const summaries = await grammarSummaries(ctx);
   const spans = matches.flatMap((m) => {
     const pattern = summaries.get(Number(m.grammar_point_id))?.summary.pattern.replaceAll("～", "");
     return pattern === undefined ? [] : [{ pattern, start: Number(m.position), end: Number(m.position) + Number(m.length) }];
   });
   // Keep a word if any of its uses isn't already represented by a grammar point spelled the same way.
-  const covered = (word: SentenceWord) => word.runs.every((run) =>
+  const covered = (word: SentenceWord) => word.runs.length > 0 && word.runs.every((run) =>
     spans.some(({ pattern, start, end }) => pattern === word.headword && start <= run.position && run.position + run.length <= end),
   );
-  const listedWords = [...uses].filter(([, words]) => !words.every(covered)).map(([lexeme, words]) => ({
-    lexeme, word: words[0]!, content: words.some((word) => !word.pos.some((pos) => functionPos.has(pos))),
-  }));
+  const byLexeme = new Map<number, { word: SentenceWord; content: boolean }>();
+  for (const word of words) {
+    const lexeme = lexemeOf.get(`${word.sourceId}/${word.ref}`);
+    if (lexeme === undefined || covered(word)) continue;
+    const content = !word.pos.some((pos) => functionPos.has(pos));
+    if (!byLexeme.has(lexeme) || content) byLexeme.set(lexeme, { word, content });
+  }
+  const listedWords = [...byLexeme].map(([lexeme, part]) => ({ lexeme, ...part }));
   const [similar, kinds] = await Promise.all([
     parts.similar,
     ctx.all("SELECT id, kind FROM lexeme WHERE id = ANY($1::int[])", listedWords.map((word) => word.lexeme)),

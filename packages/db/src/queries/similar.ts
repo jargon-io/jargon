@@ -7,9 +7,9 @@ export const grammarCandidates = 200;
 
 const meaningFloor = 0.7;
 const similarFloor = 0.3;
-const rarePointShare = 150;
 const strongGrammar = 0.75;
 const grammarWeight = 0.5;
+export const rarePointWeight = Math.log(150);
 
 /** Inverse document frequency of a grammar point in its language. */
 export function pointWeight(sentences: number, total: number): number {
@@ -31,7 +31,7 @@ export function similarScore(
     either += w;
     if (candidate.has(point)) {
       shared += w;
-      rare ||= w >= Math.log(rarePointShare);
+      rare ||= w >= rarePointWeight;
     }
   }
   for (const point of candidate) {

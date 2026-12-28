@@ -22,8 +22,8 @@ and use `jargon` as the image name.
 
 The server needs a Postgres database with pgvector 0.7 or newer. The loader's
 database user needs permission to create schemas and install the extension.
-Start Postgres, mount a built pack, and run the loader once before starting
-the server. This example uses local credentials and a pack in `./pack`.
+Start Postgres, load the [released packs](https://github.com/jargon-io/jargon/releases)
+and start the server. This example uses local credentials.
 
 ```sh
 image='ghcr.io/jargon-io/jargon:main-<short-sha>-<unix-timestamp>'
@@ -35,15 +35,19 @@ docker run -d --name jargon-db --network jargon \
 until docker exec jargon-db pg_isready -q -h 127.0.0.1 -U postgres -d jargon; do sleep 1; done
 database_url=postgres://postgres:jargon@jargon-db:5432/jargon
 docker run --rm --network jargon -e DATABASE_URL="$database_url" \
-  -v "$PWD/pack:/pack:ro" "$image" dataset:load /pack
+  -e JARGON_PACKS=ja,kanjivg,kradfile,tatoeba -e GITHUB_TOKEN \
+  "$image" dataset:load --release
 docker run --rm --network jargon -e DATABASE_URL="$database_url" \
   -p 127.0.0.1:8080:8080 "$image"
 ```
 
-For bare COPY files, pass the schema version as a second argument to
-`dataset:load /pack`. Run `docker run --rm "$image" dataset:load --schema-version`
-to print the version the image reads. Keep the dataset files for reloading
-after an unclean Postgres restart.
+`JARGON_PACKS` selects a comma-separated list of packs. Include any packs
+they depend on. The loader uses the latest pack release by default. Pass a
+tag after `--release` to load a specific release. It checks each pack against
+its content hash and rejects a schema mismatch before loading. Run
+`docker run --rm "$image" dataset:load --schema-version` to print the schema
+version the image reads. Run the same load command after an unclean Postgres
+restart.
 
 Use `/livez` for liveness and `/readyz` or `/healthz` for readiness. `/healthz`
 reports `commit` and `schemaVersion` as JSON. It returns `200` after the
@@ -70,6 +74,18 @@ pnpm test
 Run `actionlint` when you change a GitHub Actions workflow. CI pins its version
 and checksum in [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 Follow the [actionlint installation guide](https://github.com/rhysd/actionlint/blob/main/docs/install.md) to install it locally.
+
+### Release packs
+
+Run [Release packs](.github/workflows/pack-release.yml) from the Actions tab.
+It builds the four packs, loads the release assets into an empty database and
+checks the word, character, sentence and search pages. The release contains one
+asset per pack and lists its version, content hash, license, source credits, size,
+dependencies and schema. A run with the same pack content leaves the existing
+release in place.
+
+The workflow stages reproducible archives with `scripts/stage-pack-release.ts`,
+which requires GNU tar.
 
 ### Japanese dictionary pack
 
@@ -191,6 +207,9 @@ directory where it was invoked.
 ```sh
 JARGON_PACKS=ja,my-corpus pnpm --filter @jargon/db dataset:load ./packs
 ```
+
+In the container, mount a built pack directory and run `dataset:load /pack`.
+For a directory of bare COPY files, pass the schema version as a second argument.
 
 Each manifest lists its dependencies as `{"id": "ja", "contentHash": "<sha256>"}`
 objects. Include every required pack. Each source has one owning pack.

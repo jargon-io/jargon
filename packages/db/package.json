@@ -11,6 +11,10 @@
     "dataset:load": "node src/load-cli.ts"
   },
   "dependencies": {
-    "postgres": "^4.2.0"
+    "postgres": "^4.2.0",
+    "tar-stream": "^3.3.0"
+  },
+  "devDependencies": {
+    "@types/tar-stream": "^3.1.5"
   }
 }

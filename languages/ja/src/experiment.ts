@@ -1,11 +1,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { annotate, auditRun, compareSpans, estimate, fieldNames, goldSummary, hash, passesBaseline, scoreAgainstGold,
   scoreExperiment, validate, verifyRoute, writeRecords,
   type Fields, type Run, type ScoredFields, type Span } from "@jargon/annotate";
-import { prepare, withGrammarInstructions, type Input, type Lexeme, type Point, type Sample } from "./annotation.ts";
-import { addParticlePoints, normalizeReadings, validateParticlePoints, type ParticlePoints } from "./scoring.ts";
+import particlePoints from "../particle-points.json" with { type: "json" };
+import { prepare, type Input, type Lexeme, type Point, type Sample } from "./annotation.ts";
+import { normalizeReadings } from "./scoring.ts";
 
 const runNames = ["gold-1", "gold-2", "gold-3", "annotator", "cheap-1", "cheap-2"] as const;
 type RunName = typeof runNames[number];
@@ -17,8 +18,6 @@ const { values } = parseArgs({ options: {
   limit: { type: "string" }, "probe-results": { type: "string" },
   estimate: { type: "boolean" }, budget: { type: "string" }, status: { type: "boolean" },
   report: { type: "boolean" }, baseline: { type: "string" }, out: { type: "string" },
-  "grammar-followup": { type: "boolean" }, "followup-results": { type: "string" },
-  "particle-points": { type: "string" },
 } });
 
 function json(value: unknown): string {
@@ -51,14 +50,6 @@ async function main() {
     throw new Error("--probe-results requires --estimate and --limit");
   }
   if (values.report && values.limit !== undefined) throw new Error("--report requires the full sample");
-  const followupResults = values["followup-results"];
-  const particlePoints = values["particle-points"];
-  if (!values.report && (followupResults !== undefined || particlePoints !== undefined)) {
-    throw new Error("--followup-results and --particle-points require --report");
-  }
-  if (values["grammar-followup"] && (values.run !== "annotator" || values.limit !== undefined)) {
-    throw new Error("--grammar-followup requires --run annotator and the full gold sample");
-  }
   const inputBytes = readFileSync(values.input);
   const input = JSON.parse(inputBytes.toString()) as Input;
   const plan = JSON.parse(readFileSync(values.plan, "utf8")) as Plan;
@@ -89,16 +80,13 @@ async function main() {
     const { model, provider, rates, batchSize, attempts, cache, maxInputTokens, rejectionRate } = plan[name];
     const reasoning = plan[name].reasoning ?? (plan[name].disableReasoning === true ? { effort: "none" as const } : undefined);
     const run = { ...prepared, model, provider, rates, batchSize, attempts, reasoning, cache, maxInputTokens,
-      rejectionRate, inputVersion, items: name.startsWith("gold-") ? goldItems : prepared.items };
+      rejectionRate, inputVersion, items: name.startsWith("gold-") ? goldItems : prepared.items,
+      ...(name === "annotator" ? { grammarBySense: particlePoints } : {}) };
     return [name, limit !== undefined && !probeResults ? asProbe(run) : run];
   }));
   const chosen = values.run;
   if (chosen !== undefined && !isRunName(chosen)) throw new Error(`Unknown run ${chosen}`);
   const selected: readonly RunName[] = chosen ? [chosen] : runNames;
-  const makeFollowup = (): Run => ({
-    ...runs.get("annotator")!, ...withGrammarInstructions(prepared), items: goldItems,
-  });
-  if (values["grammar-followup"]) runs.set("annotator", makeFollowup());
 
   if (values.estimate) {
     const inputCounts = new Map<string, number>();
@@ -125,9 +113,6 @@ async function main() {
   }
   const out = values.out;
   if (!out) throw new Error("Pass --out for journals and records");
-  if (followupResults && resolve(followupResults) === resolve(out)) {
-    throw new Error("--followup-results must be separate from --out");
-  }
   const audit = (name: RunName) => auditRun(runs.get(name)!, join(out, `${name}.journal.jsonl`));
   const describe = (name: RunName, run = runs.get(name)!, result = audit(name), includeReservations = true) => {
     const { records, calls, spentUsd, unsettledCalls, reservedUsd, started, overruns,
@@ -152,7 +137,7 @@ async function main() {
     );
     const get = (name: RunName) => records(audits.get(name)!);
     const reviewers = [get("gold-1"), get("gold-2"), get("gold-3")] as const;
-    const initial = {
+    const answers = {
       baseline: normalized(loadBaseline(values.baseline!, texts)),
       annotator: normalized(get("annotator")),
       cheap1: normalized(get("cheap-1")),
@@ -163,32 +148,19 @@ async function main() {
       sampleKeys: [...texts.keys()], goldKeys,
       reviewers: [normalized(reviewers[0]), normalized(reviewers[1]), normalized(reviewers[2])],
       unanimousReviewers: [...reviewers],
-      baseline: initial.baseline, annotator: initial.annotator, cheap: [initial.cheap1, initial.cheap2],
+      baseline: answers.baseline, annotator: answers.annotator, cheap: [answers.cheap1, answers.cheap2],
     });
-    const variants: Record<string, ReadonlyMap<string, ScoredFields>> = { ...initial };
-    if (particlePoints) {
-      const points = JSON.parse(readFileSync(particlePoints, "utf8")) as ParticlePoints;
-      validateParticlePoints(points, prepared.reference);
-      variants.particleLinks = new Map(Array.from(initial.annotator, ([key, fields]) => [key, addParticlePoints(fields, points)]));
-    }
-    const next = followupResults ? makeFollowup() : undefined;
-    const followup = next && auditRun(next, join(followupResults!, "annotator.journal.jsonl"));
-    if (followup && next) {
-      if (!followup.records.size) throw new Error("The follow-up journal has no records");
-      variants.grammarPrompt = normalized(records(followup));
-    }
     const split = Math.ceil(goldKeys.length / 2);
     const developmentKeys = goldKeys.slice(0, split);
     const development = new Set(developmentKeys);
     const scoreSplit = (keys: string[]) => {
       const goldFields = goldSummary(gold, keys);
-      const results = Object.fromEntries(Object.entries(variants).map(([name, answers]) =>
-        [name, scoreAgainstGold(gold, keys, answers)]));
+      const results = Object.fromEntries(Object.entries(answers).map(([name, fields]) =>
+        [name, scoreAgainstGold(gold, keys, fields)]));
       const baseline = results.baseline!;
       const scored = keys.filter((key) => gold.has(key)).length;
       return {
         sentences: keys.length, scored, goldFields, results, pass: passesBaseline(results.annotator!, baseline, goldFields, scored),
-        ...(results.grammarPrompt ? { followupPass: passesBaseline(results.grammarPrompt, baseline, goldFields, scored) } : {}),
       };
     };
     const evidence = runNames.map((name) => {
@@ -201,8 +173,7 @@ async function main() {
       goldCandidates: goldSamples.length, gold: gold.size, unanimousRecords: unanimous.length,
       disputes: disputes.length, ...scores, allGold: scoreSplit(goldKeys), development: scoreSplit(developmentKeys),
       heldOut: scoreSplit(goldKeys.slice(split)), runs: evidence,
-      ...(followup && next ? { followup: { ...describe("annotator", next, followup), prompt: next.promptVersion } } : {}),
-      spentUsd: evidence.reduce((sum, run) => sum + run.spentUsd, followup?.spentUsd ?? 0) };
+      spentUsd: evidence.reduce((sum, run) => sum + run.spentUsd, 0) };
     writeRecords(join(out, "attribution.jsonl"), input.samples.map(({ text, corpus, sourceRef, license, author, translations }) =>
       ({ key: hash(text), corpus, sourceRef, license, author, translations })));
     writeRecords(join(out, "gold.jsonl"), Array.from(gold, ([key, { fields, grammarAbsenceKnown }]) => ({
@@ -215,24 +186,17 @@ async function main() {
       ...calls.map((call) => ({ run, model, settled: true, ...call })),
       ...Array.from({ length: unsettledCalls }, () => ({ run, model, settled: false })),
     ];
-    writeRecords(join(out, "calls.jsonl"), [
-      ...runNames.flatMap((name) => callRows(name, plan[name].model, audits.get(name)!)),
-      ...(followup && next ? callRows("annotator-grammar", next.model, followup) : []),
-    ]);
+    writeRecords(join(out, "calls.jsonl"), runNames.flatMap((name) => callRows(name, plan[name].model, audits.get(name)!)));
     const lexicon = new Map(input.lexicon.map((word) => [word.entry, word]));
     const points = new Map(input.grammar.map((point) => [point.slug, point]));
-    const reviewKeys = followup && goldKeys.every((key) => followup.records.has(key)) ? goldKeys : developmentKeys;
-    const reviewSet = new Set(reviewKeys);
-    writeReview(join(out, "gold-review.md"), disputes.filter((key) => reviewSet.has(key)),
-      unanimous.filter((key) => reviewSet.has(key)).slice(0, 50), reviewers, samples, lexicon, points);
-    writeSpotChecks(join(out, "gold-spot-check.md"), gold, reviewKeys, samples, lexicon, points);
+    writeReview(join(out, "gold-review.md"), disputes, unanimous.slice(0, 50), reviewers, samples, lexicon, points);
+    writeSpotChecks(join(out, "gold-spot-check.md"), gold, goldKeys, samples, lexicon, points);
     writeFileSync(join(out, "report.json"), json(report) + "\n");
     console.log(json(report));
     return;
   }
 
   if (!chosen || !values.budget?.trim()) throw new Error("Paid runs require --run and a positive --budget");
-  if (values["grammar-followup"]) audit(chosen);
   const stop = new AbortController();
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => stop.abort(new Error(`Received ${signal}`)));
   try {

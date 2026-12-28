@@ -11,9 +11,10 @@ export type DroppedField =
   | { kind: "reading" | "sense" | "reason"; span: Span }
   | { kind: "grammar" };
 export type Fields = { units: Unit[]; grammar: Grammar[] };
+export type GrammarBySense = Readonly<Record<string, Readonly<Record<string, string>>>>;
 export type Annotation = Fields & {
   text: string;
-  by: { model: string; prompt: string; lexicon: string };
+  by: { model: string; prompt: string; lexicon: string; grammarRule?: string };
 };
 export type Reference = {
   entries: ReadonlyMap<string, { senses: number; readings: readonly string[] }>;
@@ -26,6 +27,22 @@ export function hash(text: string | Buffer): string {
 
 export function compareSpans(a: Span, b: Span): number {
   return a[0] - b[0] || a[1] - b[1];
+}
+
+export function addGrammarBySense({ units, grammar }: Fields, rules: GrammarBySense, points: ReadonlySet<string>): Grammar[] {
+  const result = [...grammar];
+  const present = new Set(grammar.map(({ point, spans }) => JSON.stringify([point, spans])));
+  for (const unit of units) {
+    if (!("entry" in unit) || unit.sense === undefined) continue;
+    const point = rules[unit.entry]?.[unit.sense];
+    if (!point || !points.has(point)) continue;
+    const spans = [unit.span];
+    const key = JSON.stringify([point, spans]);
+    if (present.has(key)) continue;
+    result.push({ point, spans });
+    present.add(key);
+  }
+  return result;
 }
 
 const array = (items: object) => ({ type: "array", items });

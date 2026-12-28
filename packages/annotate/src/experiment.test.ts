@@ -49,6 +49,40 @@ it("reserves before sending, journals a rejected reply, and skips a completed re
   }
 });
 
+it("journals mapped grammar once per occurrence and binds the rule to the run", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "annotate-"));
+  const mapped: Run = {
+    ...run,
+    items: [{ text: "aaaa", hints: 4 }],
+    reference: { ...reference, entries: new Map([[linked.entry, { senses: 2, readings: ["a"] }]]) },
+    grammarBySense: { [linked.entry]: { 1: "point", 2: "unavailable" } },
+  };
+  const send = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({
+    id: "id", usage: { cost: 0.0001, prompt_tokens: 3, completion_tokens: 5 },
+    choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ annotations: [{
+      number: 1,
+      units: [1, 2, 1, 3].map((sense, index) => ({ ...linked, sense, span: [index, index + 1] })),
+      grammar: [{ point: "point", spans: [[0, 1]] }],
+    }] }) } }],
+  }));
+  const options = { journal: join(tmp, "work.jsonl"), output: join(tmp, "records.jsonl"), apiKey: "test-key",
+    budget: estimate(mapped).firstPassCeilingUsd };
+  try {
+    await expect(annotate(mapped, options, send)).resolves.toMatchObject({ records: 1 });
+    const record = auditRun(mapped, options.journal).records.get(hash("aaaa"));
+    expect(record?.annotation.grammar).toEqual([
+      { point: "point", spans: [[0, 1]] }, { point: "point", spans: [[2, 3]] },
+    ]);
+    expect(record?.annotation.by.grammarRule).toMatch(/^sense@[0-9a-f]{64}$/u);
+    expect(JSON.parse(readFileSync(options.output, "utf8"))).toEqual(record);
+    expect(() => auditRun({ ...mapped, grammarBySense: undefined }, options.journal)).toThrow("different run");
+    await annotate(mapped, options, send);
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 it("scores missing and incorrect predictions and reports when two cheap passes agree on an error", () => {
   const first = hash("a");
   const second = hash("b");

@@ -5,7 +5,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Tiktoken } from "js-tiktoken/lite";
 import o200k from "js-tiktoken/ranks/o200k_base";
 import { auditJournal, Journal, nanosPerDollar, type Result } from "./journal.ts";
-import { batchAnswers, hash, responseFormat, validate, type DroppedField, type Reference } from "./record.ts";
+import { addGrammarBySense, batchAnswers, hash, responseFormat, validate, type DroppedField,
+  type GrammarBySense, type Reference } from "./record.ts";
 
 export type Item = { text: string; hints: number };
 export type Rates = { prompt: number; completion: number; request: number };
@@ -24,6 +25,7 @@ export type Run = {
   inputVersion: string;
   lexiconVersion: string;
   reference: Reference;
+  grammarBySense?: GrammarBySense;
   prompt: (items: Item[]) => string;
   batchSize: number;
   attempts: number;
@@ -366,6 +368,7 @@ function checkAnswers(answer: Completion, batch: Item[], run: Run) {
   } catch {
     // A malformed completion is billed and its sentences can be retried.
   }
+  const rule = grammarRule(run);
   for (const [index, { text }] of batch.entries()) {
     const key = hash(text);
     try {
@@ -373,8 +376,10 @@ function checkAnswers(answer: Completion, batch: Item[], run: Run) {
       if (!value) throw new Error("Missing or duplicate answer");
       const dropped: DroppedField[] = [];
       const fields = validate(value, text, run.reference, dropped);
+      if (run.grammarBySense) fields.grammar = addGrammarBySense(fields, run.grammarBySense, run.reference.points);
       records.push({ key, annotation: { text, ...fields, by: {
         model: run.model, prompt: run.promptVersion, lexicon: run.lexiconVersion,
+        ...(rule ? { grammarRule: rule } : {}),
       } }, ...(dropped.length ? { dropped } : {}) });
     } catch (error) {
       rejected.push({ key, error: error instanceof Error ? error.message : "Invalid annotation" });
@@ -390,14 +395,20 @@ export function writeRecords(path: string, rows: Iterable<unknown>): void {
   renameSync(temporary, path);
 }
 
+function grammarRule(run: Run): string | undefined {
+  return run.grammarBySense ? `sense@${hash(JSON.stringify(run.grammarBySense))}` : undefined;
+}
+
 function fingerprint(run: Run) {
   // Keep the journal keys for the original absent and disabled request forms.
   const reasoning = run.reasoning === undefined ? false : run.reasoning.effort === "none" ? true
     : [run.reasoning.effort, run.reasoning.outputTokens];
+  const rule = grammarRule(run);
   return hash(JSON.stringify([run.model, run.provider, run.rates, run.system, run.promptVersion,
     run.inputVersion, run.lexiconVersion, run.batchSize, run.attempts, hash(run.prompt(run.items.slice(0, 1))), responseFormat, reasoning,
     run.items.map(({ text }) => hash(text)),
-    ...(run.cache || run.maxInputTokens !== undefined ? [run.cache, run.maxInputTokens] : [])]));
+    ...(run.cache || run.maxInputTokens !== undefined ? [run.cache, run.maxInputTokens] : []),
+    ...(rule ? [rule] : [])]));
 }
 
 export function auditRun(run: Run, path: string) {

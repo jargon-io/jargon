@@ -67,6 +67,17 @@ export function createApp({ dictionary, render, assetRoot }: AppOptions) {
     }
   }
 
+  app.onError(async (error, c) => {
+    console.error(error);
+    c.header("Cache-Control", "no-store");
+    const title = "Something went wrong";
+    try {
+      return c.html(await render({ kind: "error", title, url: new URL(c.req.url) }), 500);
+    } catch (renderError) {
+      console.error(renderError);
+      return c.text(title, 500);
+    }
+  });
   app.notFound(async (c) => c.html(await render({ kind: "error", title: "Page not found", url: new URL(c.req.url) }), 404));
   return app;
 }

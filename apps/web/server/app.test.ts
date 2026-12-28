@@ -77,4 +77,13 @@ describe("HTTP pages", () => {
     });
     expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*Dictionary attribution[\s\S]*<\/turbo-frame>/);
   });
+
+  test("a failed frame request shows the error as a full document", async () => {
+    ready = true;
+    const response = await fetch(`${origin}/entry/dictionary/missing`, {
+      headers: { "Turbo-Frame": "node-list" },
+    });
+    expect(response.status).toBe(404);
+    expect(await response.text()).toContain('<meta name="turbo-visit-control" content="reload"/>');
+  });
 });

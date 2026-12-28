@@ -79,6 +79,7 @@ export default defineConfig(
     files: ["apps/web/src/**/*.{tsx,jsx}"],
     rules: {
       "no-restricted-imports": ["error", {
+        paths: [{ name: "react-dom/client", message: "Render static templates on the server." }],
         patterns: [{
           regex: "^react$",
           importNamePattern: "^use(?!Id$)",

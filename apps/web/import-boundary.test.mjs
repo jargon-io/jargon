@@ -64,6 +64,7 @@ test("declares @jargon/db as the only local web dependency", () => {
 test.each([
   'import { useEffect } from "react"; useEffect(() => {});',
   'import React from "react"; React.useEffect(() => {});',
+  'import { hydrateRoot } from "react-dom/client"; export { hydrateRoot };',
   'export const template = <input ref={null} />;',
   'export const template = <button onClick={() => {}}>Search</button>;',
 ])("rejects browser React in a static template: %s", async (source) => {

@@ -17,6 +17,7 @@ export function ListFrame({ children }: { children: ReactNode }) {
     id: listFrameId,
     target: "_top",
     className: "block",
+    "data-turbo": "false",
     "data-controller": "list",
     "data-action": "turbo:frame-load->list#focus",
   }, children);
@@ -46,7 +47,7 @@ function Facet({
       {options.map(({ text, count, active, change }) => (
         <a key={text} href={listHref(url, { ...change, page: undefined })}
           aria-current={active || undefined}
-          data-turbo-frame={frame} data-turbo-action={frame ? "advance" : undefined}
+          data-turbo={frame ? "true" : undefined} data-turbo-frame={frame} data-turbo-action={frame ? "advance" : undefined}
           className={`rounded-full border px-2.5 py-1 text-xs ${active ? "border-chip-border bg-chip" : "hover:bg-accent"}`}>
           {text} <span className="text-muted-foreground tabular-nums">{count.toLocaleString("en")}</span>
         </a>
@@ -67,7 +68,7 @@ function ListFacets({
   return (
     <nav aria-label="Filters" className="space-y-2">
       <Facet label="Kind" url={url} frame={frame} options={[
-        { text: "All kinds", count: facets.kind.all, active: !filter.kind, change: { kind: undefined } },
+        { text: "All kinds", count: facets.kind.all, active: !filter.kind, change: { kind: undefined, order: undefined } },
         ...facets.kind.values.map(({ value, count }) => ({
           text: kinds[value], count, active: filter.kind === value, change: { kind: value, order: undefined },
         })),
@@ -100,7 +101,7 @@ function Sort({ url, frame, order }: { url: URL; frame: string; order: NodeListF
         {orders.map(({ value, label }) => (
           <DropdownMenuItem key={value} asChild>
             <a href={listHref(url, { order: value === "ranked" ? undefined : value, page: undefined })}
-              data-turbo-frame={frame} data-turbo-action="advance" aria-current={value === current.value || undefined}>{label}</a>
+              data-turbo="true" data-turbo-frame={frame} data-turbo-action="advance" aria-current={value === current.value || undefined}>{label}</a>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
@@ -114,10 +115,10 @@ function Pager({ page, url, frame }: { page: Page; url: URL; frame?: string }) {
   return (
     <nav aria-label="Pages" className="flex flex-wrap items-center justify-center gap-4 text-sm">
       {page.page > 1 && <a rel="prev" href={listHref(url, { page: page.page === 2 ? undefined : page.page - 1 })}
-        data-turbo-frame={frame} data-turbo-action={frame ? "advance" : undefined}>Previous</a>}
+        data-turbo={frame ? "true" : undefined} data-turbo-frame={frame} data-turbo-action={frame ? "advance" : undefined}>Previous</a>}
       <span aria-current="page">Page {page.page} of {last}</span>
       {page.page < last && <a rel="next" href={listHref(url, { page: page.page + 1 })}
-        data-turbo-frame={frame} data-turbo-action={frame ? "advance" : undefined}>Next</a>}
+        data-turbo={frame ? "true" : undefined} data-turbo-frame={frame} data-turbo-action={frame ? "advance" : undefined}>Next</a>}
     </nav>
   );
 }

@@ -1,9 +1,10 @@
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RecordingSentence } from "@jargon/db";
 import type { SpeechProvider, SpeechQuote } from "./provider.ts";
 import { Journal, writeAtomic } from "./journal.ts";
 import {
-  checkMeta, encodeRecordings, sha256, speechKey,
+  checkMeta, encodeRecordings, readRecordings, sha256, speechKey,
   type AudioFile, type Recording, type RecordingMeta, type RecordingSection, type Voice,
 } from "./recordings.ts";
 import { speakerRating, voiceFor, type Ratings } from "./speakers.ts";
@@ -58,6 +59,11 @@ async function processBatch(options: BatchOptions) {
   const journal = new Journal(directory, fingerprint);
   const meta: RecordingMeta = { ...configuration, ranAt: journal.started };
   checkMeta(meta);
+  const output = join(directory, "recordings.jsonl.gz");
+  const previous = existsSync(output) ? readRecordings(readFileSync(output))[options.baseline.length] : undefined;
+  if (previous && previous.meta.ranAt !== journal.started) throw new Error("Recordings file belongs to a different run");
+  const recordings = previous?.recordings ?? [];
+  const finished = new Set(recordings.map(sentenceKey));
   const spent = [...journal.attempts.values()].reduce((sum, attempt) => sum + (attempt.cost ?? attempt.maximum), 0);
   const account = await provider.balance?.();
   if (account && (![account.used, account.limit, account.reserve].every((n) => Number.isSafeInteger(n) && n >= 0) || !account.plan)) {
@@ -68,7 +74,7 @@ async function processBatch(options: BatchOptions) {
     account && remaining !== undefined ? remaining - account.reserve : Infinity));
 
   const cached = new Map<string, AudioFile>();
-  for (const section of options.baseline) {
+  for (const section of previous ? [...options.baseline, previous] : options.baseline) {
     if (section.meta.provider !== provider.name) continue;
     for (const recording of section.recordings) {
       const { sha256, bytes, durationMs, peaks } = recording;
@@ -76,7 +82,6 @@ async function processBatch(options: BatchOptions) {
     }
   }
   const selected: RecordingSentence[] = [];
-  const recordings: Recording[] = [];
   const seen = new Set<string>();
   const uncertain = new Set<string>();
   let characters = 0;
@@ -87,6 +92,7 @@ async function processBatch(options: BatchOptions) {
     for (const item of planned(options)) {
       if (options.stopped?.()) break;
       const { key, sentence, voice } = item;
+      if (finished.has(sentenceKey(sentence))) continue;
       const attempt = journal.attempts.get(key);
       let media = cached.get(key) ?? (attempt && journal.audio(key));
       if (!media && attempt) {
@@ -124,7 +130,7 @@ async function processBatch(options: BatchOptions) {
     }
   } finally {
     if (!estimate) {
-      writeAtomic(join(directory, "recordings.jsonl.gz"), encodeRecordings(
+      writeAtomic(output, encodeRecordings(
         recordings.length ? [...options.baseline, { meta, recordings }] : options.baseline.length
           ? options.baseline : [{ meta, recordings: [] }],
       ));

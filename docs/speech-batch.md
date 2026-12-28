@@ -36,7 +36,8 @@ skips sentences already covered by the pin even when that pack is absent. Set
    want to continue past the original limit. The command saves each request
    before sending and each MP3 when received. A request with no saved MP3
    keeps its maximum charge in the budget and is reported as unresolved on
-   resume. Check it with the provider before attempting it again. After an
+   resume. If the provider can recover the same response, save it under the
+   reported key as `audio/<key>.mp3` in the run directory. After an
    unclean exit, remove an orphaned `recording.lock` directory only after
    checking that the original process is gone.
 
@@ -45,7 +46,8 @@ skips sentences already covered by the pin even when that pack is absent. Set
    Set `JARGON_MEDIA_BUCKET`, plus `JARGON_S3_ENDPOINT` for a custom S3
    endpoint. AWS CLI reads `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
    the normal AWS profile, region and session-token settings. The bucket
-   needs to allow object checks and conditional writes. The command verifies
+   needs to allow `s3:ListBucket`, `s3:GetObject` and `s3:PutObject` for
+   object checks and conditional writes. The command verifies
    local files against the manifest and skips objects the bucket already
    holds. It writes the original and the 0.75× and 0.5× variants.
 
@@ -54,8 +56,8 @@ skips sentences already covered by the pin even when that pack is absent. Set
    ```
 
 5. Submit `recordings.jsonl.gz` and the new `audio/` files for review.
-   Publish the approved manifest as a release asset and update the asset
-   name, URL and SHA-256 in `corpora/speech/src/pin.ts` in the pull request.
+   Publish the approved manifest as a release asset and update the release
+   date, asset URL and SHA-256 in `corpora/speech/src/pin.ts` in the pull request.
    The generated manifest already includes the earlier sections from the
    pin. To continue from a newer manifest still under review, pass
    `--from <recordings.jsonl.gz>` in a new run directory. To check a pack

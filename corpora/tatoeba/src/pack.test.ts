@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { buildPack } from "@jargon/build";
+import { connect, loadDataset } from "@jargon/db";
 import { expect, test } from "vitest";
-import { ingestTatoeba } from "./pack.ts";
+import { ingestTatoeba, partitionTatoeba } from "./pack.ts";
 import { license, release } from "./pin.ts";
 
 const url = process.env.JARGON_TEST_DATABASE_URL;
@@ -24,7 +25,7 @@ test.skipIf(!url)("keeps licensed sentences and direct links from a snapshot exc
       translations: [{ ...cc0.translations[0], id: 13 }] }));
     const snapshot = gzipSync(lines.join("\n") + "\n");
     const pack = await buildPack(url!, join(directory, "tatoeba"), { id: "tatoeba", version: release, license, dependencies: [] }, async (db) => {
-      await ingestTatoeba(db, snapshot);
+      await ingestTatoeba(db, snapshot, await partitionTatoeba(snapshot, new Set()));
       expect(await db`SELECT id, source_ref, language, author, license FROM sentence ORDER BY id`).toEqual([
         { id: 1297, source_ref: "1297", language: "ja", author: "xtofu80", license },
         { id: 1401, source_ref: "1401", language: "en", author: "chanchan", license },
@@ -59,3 +60,62 @@ test.skipIf(!url)("keeps licensed sentences and direct links from a snapshot exc
     await rm(directory, { recursive: true, force: true });
   }
 }, 30_000);
+
+test.skipIf(!url)("moves marked sentences and exclusive translations together", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "jargon-tatoeba-partition-"));
+  try {
+    const excerpt = await readFile(new URL("../samples/sentences.jsonl", import.meta.url), "utf8");
+    const [meta, first, second] = excerpt.split("\n");
+    const japanese = JSON.parse(first!);
+    const other = JSON.parse(second!);
+    const shared = japanese.translations[0];
+    const exclusive = { ...shared, id: 100 };
+    japanese.translations.push(exclusive);
+    other.translations.push(shared);
+    const snapshot = gzipSync([meta, JSON.stringify(japanese), JSON.stringify(other)].join("\n") + "\n");
+    const marked = new Set<number>([japanese.id, other.translations[0].id]);
+    const partition = await partitionTatoeba(snapshot, marked);
+    const baseDir = join(directory, "tatoeba");
+    const explicitDir = join(directory, "tatoeba-explicit");
+    const base = await buildPack(url!, baseDir, { id: "tatoeba", version: release, license, dependencies: [] },
+      (db) => ingestTatoeba(db, snapshot, partition));
+    const explicit = await buildPack(url!, explicitDir, {
+      id: "tatoeba-explicit", version: release, license, dependencies: [{ id: base.id, contentHash: base.contentHash }],
+    }, (db) => ingestTatoeba(db, snapshot, partition, true));
+
+    expect(explicit.rowCounts.sentence_tag).toBe(2);
+    const baseDataset = await loadDataset(url!, baseDir, { vectorIndexes: false, keep: false });
+    const mergedDataset = await loadDataset(url!, [baseDir, explicitDir], { vectorIndexes: false, keep: false });
+    const before = connect(url!, { schema: baseDataset.schema });
+    const after = connect(url!, { schema: mergedDataset.schema });
+    try {
+      expect(await before`SELECT source_ref FROM sentence ORDER BY source_ref`).toEqual(
+        [String(other.id), String(shared.id), ...other.translations.slice(1, -1).map(({ id }: { id: number }) => String(id))]
+          .sort().map((source_ref) => ({ source_ref })),
+      );
+      expect(await after`SELECT s.source_ref, t.source_id FROM sentence_tag t JOIN sentence s ON s.id = t.sentence_id ORDER BY s.source_ref`)
+        .toEqual([...marked].map(String).sort().map((source_ref) => ({ source_ref, source_id: "tatoeba-explicit-review" })));
+      expect(await after`SELECT e.source_ref FROM translation t JOIN sentence s ON s.id = t.sentence_id
+        JOIN sentence e ON e.id = t.translation_id WHERE s.source_ref = ${String(japanese.id)} ORDER BY e.source_ref`)
+        .toEqual([String(exclusive.id), String(shared.id)].sort().map((source_ref) => ({ source_ref })));
+    } finally {
+      await Promise.all([before.end(), after.end()]);
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("requires a verdict for a word-list match", async () => {
+  const snapshot = gzipSync([
+    JSON.stringify({ kind: "meta", exported: release }),
+    JSON.stringify({
+      id: 1, text: "書類を記入してください。", license,
+      translations: [{ id: 2, text: "The form asks for your sex.", license }],
+    }),
+  ].join("\n"));
+  await expect(partitionTatoeba(snapshot, new Set(), new Set())).rejects.toThrow("sentence 2 needs an explicit-content verdict");
+  await expect(partitionTatoeba(snapshot, new Set(), new Set([2]))).resolves.toEqual({
+    marked: new Set(), defaultEnglish: new Set([2]),
+  });
+});

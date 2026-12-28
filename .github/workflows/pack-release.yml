@@ -83,12 +83,17 @@ jobs:
         run: |
           docker exec "$POSTGRES_CONTAINER" createdb -U postgres jargon_build
           pnpm pack:ja "$RUNNER_TEMP/ja"
-          JARGON_SOURCE_DIR="$RUNNER_TEMP/tatoeba-source" pnpm pack:tatoeba "$RUNNER_TEMP/tatoeba"
+          JARGON_SOURCE_DIR="$RUNNER_TEMP/tatoeba-source" pnpm pack:tatoeba "$RUNNER_TEMP/tatoeba" "$RUNNER_TEMP/tatoeba-explicit"
           JARGON_SOURCE_DIR="$RUNNER_TEMP/speech-source" pnpm pack:speech "$RUNNER_TEMP/speech" "$RUNNER_TEMP/tatoeba"
+          JARGON_SOURCE_DIR="$RUNNER_TEMP/speech-source" pnpm pack:speech "$RUNNER_TEMP/speech-explicit" "$RUNNER_TEMP/tatoeba-explicit"
           pnpm pack:embeddings "$RUNNER_TEMP/embeddings" "$RUNNER_TEMP/ja" "$RUNNER_TEMP/tatoeba" \
             "$EMBEDDINGS_FILE" --distribution "$EMBEDDINGS_DISTRIBUTION"
+          pnpm pack:embeddings "$RUNNER_TEMP/embeddings-explicit" "$RUNNER_TEMP/ja" "$RUNNER_TEMP/tatoeba-explicit" \
+            "$EMBEDDINGS_FILE" --distribution "$EMBEDDINGS_DISTRIBUTION" --supplement "$RUNNER_TEMP/embeddings"
           node scripts/stage-pack-release.ts "$RUNNER_TEMP/pack-release" \
-            "$RUNNER_TEMP/ja" "$RUNNER_TEMP/ja-kanjivg" "$RUNNER_TEMP/ja-kradfile" "$RUNNER_TEMP/tatoeba" "$RUNNER_TEMP/speech" "$RUNNER_TEMP/embeddings"
+            "$RUNNER_TEMP/ja" "$RUNNER_TEMP/ja-kanjivg" "$RUNNER_TEMP/ja-kradfile" \
+            "$RUNNER_TEMP/tatoeba" "$RUNNER_TEMP/speech" "$RUNNER_TEMP/embeddings" \
+            "$RUNNER_TEMP/tatoeba-explicit" "$RUNNER_TEMP/speech-explicit" "$RUNNER_TEMP/embeddings-explicit"
       - name: Load released packs into an empty database and check the image
         env:
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/jargon_release
@@ -98,6 +103,8 @@ jobs:
         run: |
           docker build --platform linux/amd64 --build-arg "JARGON_COMMIT=$GITHUB_SHA" --tag jargon:pack-check .
           bash scripts/check-pack-release.sh jargon:pack-check "$RUNNER_TEMP/pack-release"
+          JARGON_PACKS="$JARGON_PACKS,tatoeba-explicit,speech-explicit,embeddings-explicit" JARGON_VECTOR_INDEXES=no \
+            bash scripts/check-pack-release.sh jargon:pack-check "$RUNNER_TEMP/pack-release"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pack-release

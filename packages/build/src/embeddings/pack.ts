@@ -1,20 +1,20 @@
 import { pipeline } from "node:stream/promises";
-import { type Db, insertSource } from "@jargon/db/build";
+import { type Db, insertSource, readPackManifest } from "@jargon/db/build";
 import { buildPack } from "../pack.ts";
 import { type EmbeddingText, readEmbeddingInputs } from "./input.ts";
 import { license, model, readVectors, textKey } from "./vectors.ts";
 
-const sourceId = "embeddings";
-const sourceBytes = Buffer.from(sourceId);
+const baseId = "embeddings";
 const modelUrl = "https://openrouter.ai/google/gemini-embedding-2";
 const licenseUrl = "https://creativecommons.org/licenses/by-sa/4.0/";
 const copyHeader = Buffer.from("PGCOPY\n\xff\r\n\0\0\0\0\0\0\0\0\0", "latin1");
 const copyEnd = Buffer.from([0xff, 0xff]);
 
 async function copyVectors(
-  db: Db, kind: "sense" | "sentence", rows: (EmbeddingText & { key: string })[], vectors: ReadonlyMap<string, Buffer>,
+  db: Db, kind: "sense" | "sentence", sourceId: string, rows: (EmbeddingText & { key: string })[], vectors: ReadonlyMap<string, Buffer>,
 ) {
   let inserted = 0;
+  const sourceBytes = Buffer.from(sourceId);
   // pgvector's binary halfvec is the dimension, an unused int16, then the
   // big-endian float16 elements. Stream the same values as a cast to halfvec.
   const embeddingBytes = 4 + 2 * model.dimensions;
@@ -54,9 +54,19 @@ async function copyVectors(
 }
 
 export async function buildEmbeddingsPack(
-  url: string, output: string, lexicon: string, corpus: string, file: string, distribution = modelUrl,
+  url: string, output: string, lexicon: string, corpus: string, file: string, distribution = modelUrl, supplement?: string,
 ) {
-  const inputs = await readEmbeddingInputs(url, lexicon, corpus);
+  const inputs = await readEmbeddingInputs(url, supplement ? undefined : lexicon, corpus);
+  const sourceId = supplement ? "embeddings-explicit" : baseId;
+  if (supplement) {
+    const base = await readPackManifest(supplement);
+    if (base.id !== baseId) throw new Error("Expected the base embeddings pack");
+    const [sentences] = inputs.dependencies;
+    if (sentences!.id === base.id || base.dependencies.some(({ id }) => id === sentences!.id)) {
+      throw new Error("Expected a sentence pack outside the base embeddings dependencies");
+    }
+    inputs.dependencies.push({ id: base.id, contentHash: base.contentHash });
+  }
   const senses = inputs.senses.map((row) => ({ ...row, key: textKey(row.text) }));
   const sentences = inputs.sentences.map((row) => ({ ...row, key: textKey(row.text) }));
   const wanted = new Set<string>();
@@ -74,9 +84,9 @@ export async function buildEmbeddingsPack(
       given: "The word sense's headword, reading and glosses, or the sentence's own text.",
       parameters: { dimensions: model.dimensions, input: model.documentPrefix + "{{text}}" },
     });
-    indexedSenses = await copyVectors(db, "sense", senses, kept);
-    indexedSentences = await copyVectors(db, "sentence", sentences, kept);
-    await db`INSERT INTO semantic_index (id, source_id, model, dimensions, query_prefix, document_prefix, distribution,
+    if (!supplement) indexedSenses = await copyVectors(db, "sense", sourceId, senses, kept);
+    indexedSentences = await copyVectors(db, "sentence", sourceId, sentences, kept);
+    if (!supplement) await db`INSERT INTO semantic_index (id, source_id, model, dimensions, query_prefix, document_prefix, distribution,
       senses, indexed, sentences, sentences_indexed, grammar_points, grammar_points_indexed)
       VALUES (1, ${sourceId}, ${model.id}, ${model.dimensions}, ${model.queryPrefix}, ${model.documentPrefix}, ${distribution},
         ${senses.length}, ${indexedSenses}, ${sentences.length}, ${indexedSentences}, 0, 0)`;

@@ -85,9 +85,9 @@ function readSenses(db: Db) {
     ORDER BY s.id`;
 }
 
-export async function readEmbeddingInputs(url: string, lexicon: string, corpus: string) {
-  const [words, sentences] = await Promise.all([readPackManifest(lexicon), readPackManifest(corpus)]);
-  if (words.id === sentences.id || !words.files[`sense${packCopySuffix}`] || !sentences.files[`sentence${packCopySuffix}`]) {
+export async function readEmbeddingInputs(url: string, lexicon: string | undefined, corpus: string) {
+  const [words, sentences] = await Promise.all([lexicon && readPackManifest(lexicon), readPackManifest(corpus)]);
+  if (words && (words.id === sentences.id || !words.files[`sense${packCopySuffix}`] || !sentences.files[`sentence${packCopySuffix}`])) {
     throw new Error("Expected distinct lexicon and sentence packs");
   }
   const db = connect(url);
@@ -96,9 +96,9 @@ export async function readEmbeddingInputs(url: string, lexicon: string, corpus: 
     return await db.begin(async (tx) => {
       const schema = `jargon_embed_${randomUUID().replaceAll("-", "")}`;
       await createDatasetSchema(tx, schema);
-      await stageInput(tx, lexicon, words, lexiconTables);
+      if (lexicon && words) await stageInput(tx, lexicon, words, lexiconTables);
       await stageInput(tx, corpus, sentences, { sentence: [], sentence_hidden: ["sentence_id"] });
-      const senseTexts = await readSenses(tx);
+      const senseTexts = words ? await readSenses(tx) : [];
       // This snapshot predates its visibility metadata. Match exact source references for that version.
       const { source, version, refs } = tatoebaExclusions;
       const excluded = sentences.sources.some((entry) => entry.id === source && entry.version === version)
@@ -115,7 +115,7 @@ export async function readEmbeddingInputs(url: string, lexicon: string, corpus: 
       await tx`DROP SCHEMA ${tx(schema)} CASCADE`;
       return {
         senses: senseTexts, sentences: sentenceTexts,
-        dependencies: [words, sentences].map(({ id, contentHash }) => ({ id, contentHash })),
+        dependencies: (words ? [words, sentences] : [sentences]).map(({ id, contentHash }) => ({ id, contentHash })),
       };
     });
   } finally {

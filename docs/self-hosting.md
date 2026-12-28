@@ -34,6 +34,9 @@ After a crash or power loss, run
 - Packs: edit `JARGON_PACKS` in `compose.yaml`. Include any packs they depend
   on. To load a specific release, add its tag after `--release`. The loader
   checks each pack against its content hash and rejects a schema mismatch.
+- Explicit sentences are opt-in. Append `tatoeba-explicit` to the Compose
+  pack list and [reload the dataset](#update) to include them.
+  [Pack details](packs.md#explicit-sentences)
 - Your own Postgres: set `DATABASE_URL` on `load` and `web`, then remove the
   `db` service and `load`'s `depends_on`. Your Postgres needs pgvector
   0.7 or newer and a user who can create schemas and install the extension.

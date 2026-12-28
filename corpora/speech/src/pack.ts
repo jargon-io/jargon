@@ -65,23 +65,24 @@ export async function writeSpeechPack(url: string, output: string, tatoeba: stri
   const dependency = await readPackManifest(tatoeba);
   const sentenceFile = `sentence${packCopySuffix}`;
   const digest = dependency.files[sentenceFile];
-  if (dependency.id !== speechCorpus || !digest || !/^[0-9a-f]{64}$/.test(digest)) {
-    throw new Error("Expected a Tatoeba pack with a sentence table");
+  const explicit = dependency.id === "tatoeba-explicit";
+  if ((!explicit && (dependency.id !== speechCorpus || !digest)) || (digest && !/^[0-9a-f]{64}$/.test(digest))) {
+    throw new Error("Expected a Tatoeba or Tatoeba explicit pack");
   }
   const sections = readRecordings(input);
   const recordings = sections.flatMap((section) => section.recordings);
   const candidates = recordings.filter(({ source }) => source === speechCorpus);
   const counts = { linked: 0, outsideCorpus: recordings.length - candidates.length, missing: 0, mismatch: 0 };
   const metadata = {
-    id: "speech", version: release, license: cc0, dependencies: [{ id: dependency.id, contentHash: dependency.contentHash }],
+    id: explicit ? "speech-explicit" : "speech", version: release, license: cc0, dependencies: [{ id: dependency.id, contentHash: dependency.contentHash }],
   };
 
   const manifest = await buildPack(url, output, metadata, async (db) => {
     const columns = await copyColumns(db, "sentence");
     await db`CREATE TEMP TABLE speech_sentences (LIKE sentence INCLUDING INDEXES) ON COMMIT DROP`;
-    await readCopy(db, "speech_sentences", columns.map(({ sqlName }) => sqlName), join(tatoeba, sentenceFile), digest);
+    if (digest) await readCopy(db, "speech_sentences", columns.map(({ sqlName }) => sqlName), join(tatoeba, sentenceFile), digest);
     const [count] = await db<{ rows: number }[]>`SELECT count(*) AS rows FROM speech_sentences`;
-    if (Number(count?.rows) !== dependency.rowCounts.sentence) {
+    if (Number(count?.rows) !== (dependency.rowCounts.sentence ?? 0)) {
       throw new Error("Tatoeba sentence row count differs from the manifest");
     }
     const sentences = await db<Sentence[]>`
@@ -101,7 +102,7 @@ export async function writeSpeechPack(url: string, output: string, tatoeba: stri
         const identity = identities.get(voice.id)!;
         if (voices.has(identity)) continue;
         const name = `${meta.provider}-${voice.name}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-        const base = `speech-${name}`;
+        const base = `${metadata.id}-${name}`;
         const id = meta.provider === "ElevenLabs" && !sourceIds.has(base) ? base : `${base}-${sha256(identity).slice(0, 12)}`;
         sourceIds.add(id);
         voices.set(identity, await addVoice(db, id, voice, meta));

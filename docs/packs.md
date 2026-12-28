@@ -9,6 +9,7 @@ Jargon's data ships as packs. Each pack is a directory of tables with a
 | `kanjivg` | Kanji strokes and stroke groups | [Japanese](../languages/ja/README.md) |
 | `kradfile` | Kanji parts | [Japanese](../languages/ja/README.md) |
 | `tatoeba` | Japanese sentences with English translations | [Tatoeba](../corpora/tatoeba/README.md) |
+| `tatoeba-explicit` (optional) | Marked sexually explicit sentences and their translations | [Explicit sentences](#explicit-sentences) |
 | `speech` (optional) | Japanese sentence recordings by ElevenLabs voices | [Speech](#sentence-recordings) |
 | `embeddings` (optional) | Vectors for word senses and visible Japanese sentences | [Search by meaning](#search-by-meaning) |
 
@@ -76,6 +77,18 @@ which requires GNU tar.
 After a change to the schema version merges, run this workflow on the same
 commit. An image loads only packs built for its schema version.
 
+## Explicit sentences
+
+`tatoeba-explicit` depends on the exact base `tatoeba` pack. It adds
+sexually explicit sentences and translations kept out of the base pack.
+The default Compose setup leaves it out. To opt in, add `tatoeba-explicit`
+to `JARGON_PACKS` and [reload the dataset](self-hosting.md#update).
+
+`speech` and `embeddings` work with either setup. To include any recordings
+and vectors available for the optional sentences, also add `speech-explicit`
+or `embeddings-explicit`. Both require `tatoeba-explicit`.
+`embeddings-explicit` also requires `embeddings`.
+
 ## Sentence recordings
 
 Add `speech` to `JARGON_PACKS` in the Compose `load` service alongside
@@ -86,7 +99,7 @@ Add `speech` to `JARGON_PACKS` in the Compose `load` service alongside
 JARGON_PACKS=ja,kanjivg,kradfile,tatoeba,speech pnpm --filter @jargon/db dataset:load ./packs
 ```
 
-The pack archive is 2.6 MB. It contains 20,027 recording links and their credits.
+The pack archive is 2.6 MB. It contains 20,024 recording links and their credits.
 Browsers stream MP3s from `https://media.jargon.io`. For a mirror, set
 `JARGON_MEDIA_BASE_URL` in the `web` service environment to the mirror's HTTP
 or HTTPS base URL. Serve each original as `<key>.mp3` and its slower variants

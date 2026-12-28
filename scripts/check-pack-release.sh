@@ -7,7 +7,7 @@ pack_names=${JARGON_PACKS:-ja,kanjivg,kradfile,tatoeba}
 : "${DATABASE_URL:?Set DATABASE_URL to an empty Postgres database}"
 
 docker run --rm --network host -e DATABASE_URL -e "JARGON_PACKS=$pack_names" \
-  -e JARGON_INDEX_MEMORY -e JARGON_INDEX_WORKERS \
+  -e JARGON_INDEX_MEMORY -e JARGON_INDEX_WORKERS -e JARGON_VECTOR_INDEXES \
   --mount "type=bind,source=$packs,target=/packs,readonly" "$image" dataset:load /packs
 web=$(docker run -d --network host -e DATABASE_URL -e PORT=18080 "$image")
 trap 'status=$?; if ((status)); then docker logs "$web" >&2; fi; docker rm -f "$web" >/dev/null' EXIT
@@ -23,6 +23,16 @@ for path in '/entry/jmdict/1000320' '/character/%E4%B8%80' '/sentence/tatoeba/12
   printf '%s %s\n' "$status" "$path"
   [[ $status == 200 ]]
 done
+
+if [[ ",${pack_names//[[:space:]]/}," == *,tatoeba,* ]]; then
+  expected=404
+  if [[ ",${pack_names//[[:space:]]/}," == *,tatoeba-explicit,* ]]; then expected=200; fi
+  for ref in 4291901 7768174; do
+    status=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' "$origin/sentence/tatoeba/$ref")
+    printf '%s /sentence/tatoeba/%s\n' "$status" "$ref"
+    [[ $status == "$expected" ]]
+  done
+fi
 
 if [[ ",${pack_names//[[:space:]]/}," == *,embeddings,* ]]; then
   page=$(curl --fail --silent --show-error --max-time 10 "$origin/models/embeddings")

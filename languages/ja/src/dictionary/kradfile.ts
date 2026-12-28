@@ -47,7 +47,7 @@ export async function ingestKradfile(db: Db, file: KradfileFile, known: Readonly
   await insertSource(db, [
     source, kradfile.name, kradfile.publisher, kradfile.release, kradfile.project,
     `jmdict-simplified ${kradfile.release}`, kradfile.sha256, kradfile.license, kradfile.licenseUrl, kradfile.attribution,
-  ]);
+  ], { language: "ja", corpus: null });
   const base = jisX0208Kanji();
   const rows = new CopyRows();
   for (const [text, components] of Object.entries(file.kanji)) {

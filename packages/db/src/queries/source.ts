@@ -1,12 +1,15 @@
 import type { Sql } from "postgres";
 import type { QueryContext } from "./context.ts";
-import type { ModelList, Source, SourceKind, SourceList } from "./types.ts";
+import type { ModelList, ProducerExample, Source, SourceKind, SourceList } from "./types.ts";
 
 export async function readSources(sql: Sql): Promise<Source[]> {
   const rows = await sql`
-    SELECT s.*, p.source_id AS produced, p.model, p.model_name, p.model_version, p.provider,
-      p.method, p.method_version, p.ran_at, p.given, p.prompt, p.parameters, p.output_schema
-    FROM source s LEFT JOIN producer p ON p.source_id = s.id ORDER BY s.id`;
+    SELECT s.*, coalesce(c.name, s.corpus) AS corpus_name, p.source_id AS produced, p.model, p.model_name, p.model_version, p.provider,
+      p.method, p.method_version, p.ran_at, p.given, p.prompt, p.parameters, p.output_schema,
+      p.task, p.reader_language, p.harness,
+      (SELECT json_agg(json_build_object('messages', e.messages, 'capturedAt', e.captured_at, 'subject', e.subject) ORDER BY e.position)
+       FROM producer_example e WHERE e.source_id = s.id) AS examples
+    FROM source s LEFT JOIN producer p ON p.source_id = s.id LEFT JOIN source c ON c.id = s.corpus ORDER BY s.id`;
   return rows.map((r): Source => ({
     id: String(r.id),
     name: String(r.name),
@@ -16,8 +19,12 @@ export async function readSources(sql: Sql): Promise<Source[]> {
     licenseUrl: String(r.license_url),
     attribution: String(r.attribution),
     kind: r.kind as SourceKind,
+    ...(r.language == null ? {} : { language: String(r.language) }),
+    ...(r.corpus == null ? {} : { corpus: { id: String(r.corpus), name: String(r.corpus_name) } }),
     ...(r.produced == null ? {} : {
       producer: {
+        task: String(r.task),
+        ...(r.reader_language == null ? {} : { readerLanguage: String(r.reader_language) }),
         method: String(r.method),
         methodVersion: String(r.method_version),
         given: String(r.given),
@@ -25,10 +32,12 @@ export async function readSources(sql: Sql): Promise<Source[]> {
         ...(r.model_name == null ? {} : { modelName: String(r.model_name) }),
         ...(r.model_version == null ? {} : { modelVersion: String(r.model_version) }),
         ...(r.provider == null ? {} : { provider: String(r.provider) }),
+        ...(r.harness == null ? {} : { harness: String(r.harness) }),
         ...(r.ran_at == null ? {} : { ranAt: String(r.ran_at) }),
         ...(r.prompt == null ? {} : { prompt: String(r.prompt) }),
         ...(r.parameters == null ? {} : { parameters: r.parameters as Record<string, unknown> }),
         ...(r.output_schema == null ? {} : { outputSchema: r.output_schema as Record<string, unknown> }),
+        ...(r.examples == null ? {} : { examples: r.examples as ProducerExample[] }),
       },
     }),
   }));

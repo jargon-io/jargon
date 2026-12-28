@@ -8,40 +8,64 @@ const languages = new Intl.DisplayNames("en", { type: "language" });
 /** A language's English name by its BCP 47 tag, or the tag when it has none. */
 export const languageName = (tag: string) => languages.of(tag) ?? tag;
 
-/** The sources no model made: the corpora, which hold sentences, then reference data, then what a rule derived. */
-export function sourceGroups(sources: Credit[]): { title: string; sources: Credit[] }[] {
-  const published = sources.filter((source) => (source.kind ?? "source") === "source");
-  return [
-    { title: "Corpora", sources: published.filter((source) => source.sentences?.length) },
-    { title: "Reference data", sources: published.filter((source) => !source.sentences?.length) },
-    { title: "Derived by a rule", sources: sources.filter((source) => source.kind === "rule") },
-  ]
-    .filter((group) => group.sources.length > 0)
-    .map((group) => ({ ...group, sources: group.sources.sort((a, b) => a.name.localeCompare(b.name, "en")) }));
+/** Items under a heading for each studied language, in name order, then those that cover several. */
+function byLanguage<T extends { language?: string }>(items: T[]): { title: string; items: T[] }[] {
+  const groups = Map.groupBy(items, (item) => item.language);
+  const title = (language: string | undefined) => (language === undefined ? "Every language" : languageName(language));
+  return [...groups]
+    .sort(([a], [b]) => Number(a === undefined) - Number(b === undefined) || title(a).localeCompare(title(b), "en"))
+    .map(([language, group]) => ({ title: title(language), items: group }));
+}
+
+/** The sources no model made: the corpora, then each language's, then those for every language. */
+export function sourceGroups(sources: Credit[]): { title: string; items: Credit[]; corpora?: true }[] {
+  const listed = sources.filter((source) => source.kind !== "model").sort((a, b) => a.name.localeCompare(b.name, "en"));
+  const inCorpus = (source: Credit) => source.kind !== "rule" && source.corpus !== undefined;
+  const corpora = listed.filter(inCorpus);
+  return [...(corpora.length > 0 ? [{ title: "Corpora", items: corpora, corpora: true as const }] : []), ...byLanguage(listed.filter((source) => !inCorpus(source)))];
 }
 
 /** A model by its short name. */
 export const modelName = (source: Source) => source.producer?.modelName ?? source.name;
 
-/** The task a model did, without the model's name: "Example model: word senses" is "Word senses". */
+/** A task by its ID's words: `word-senses` is "Word senses". */
 export function taskName(source: Source): string {
-  const model = source.producer?.modelName;
-  const task = model && source.name.startsWith(`${model}: `) ? source.name.slice(model.length + 2) : source.name;
-  return task.charAt(0).toUpperCase() + task.slice(1);
+  const words = source.producer?.task.replaceAll("-", " ") ?? source.name;
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** The tasks models did, in name order, each with a source per model that did it. */
-export function modelTasks(sources: Credit[]): { name: string; models: Credit[] }[] {
-  const tasks = new Map<string, Credit[]>();
-  for (const source of sources) {
-    const name = taskName(source);
-    const models = tasks.get(name);
-    if (models) models.push(source);
-    else tasks.set(name, [source]);
-  }
-  return [...tasks]
-    .map(([name, models]) => ({ name, models }))
-    .sort((a, b) => a.name.localeCompare(b.name, "en"));
+/** A task in one language, with a source for each recipe that did it, the one that made the most rows first. */
+export interface Task {
+  id: string;
+  name: string;
+  language?: string;
+  readerLanguage?: string;
+  models: Credit[];
+}
+
+const rowCount = (source: Credit) => (source.rows ?? []).reduce((sum, { rows }) => sum + rows, 0);
+
+/** The tasks models did, in name order, under each language. */
+export function modelTasks(sources: Credit[]): { title: string; items: Task[] }[] {
+  const tasks = Map.groupBy(sources, (source) => `${source.language ?? ""} ${source.producer?.task ?? source.id}`);
+  return byLanguage(
+    [...tasks.values()]
+      .map((models): Task => {
+        const [first] = models.sort((a, b) => rowCount(b) - rowCount(a) || a.id.localeCompare(b.id));
+        const { language, producer } = first!;
+        return { id: producer?.task ?? first!.id, name: taskName(first!), language, readerLanguage: producer?.readerLanguage, models };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, "en")),
+  );
+}
+
+/** What tells a task's recipes apart: the model, with its prompt's version where a model did the task twice, or what ran it. */
+export function recipeName(source: Credit, models: Credit[]): string {
+  const same = models.filter((other) => modelName(other) === modelName(source));
+  if (same.length === 1) return modelName(source);
+  const version = source.producer?.methodVersion;
+  const versions = same.filter((other) => other.producer?.methodVersion === version);
+  return `${modelName(source)}, ${versions.length === 1 ? version : (source.producer?.harness ?? source.id)}`;
 }
 
 const longDate = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" });

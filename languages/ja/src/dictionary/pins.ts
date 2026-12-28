@@ -51,5 +51,5 @@ export async function recordDictionary(db: Db, pin: DictionaryPin, version: stri
   const attribution = `This dataset uses the ${pin.attributionName} dictionary file. This file is the property of the ${publisher}, and is used in conformance with the Group's licence (${licenseUrl}). JSON conversion by jmdict-simplified (https://github.com/scriptin/jmdict-simplified).`;
   await insertSource(db, [
     pin.id, pin.name, publisher, version, pin.project, pin.url, pin.sha256, license, licenseUrl, attribution,
-  ]);
+  ], { language: "ja", corpus: null });
 }

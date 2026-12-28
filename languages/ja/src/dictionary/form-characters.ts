@@ -32,8 +32,9 @@ export function formCharacters(rows: CopyRows, known: Set<number>) {
         source, "Characters of written forms", "Jargon", "1", `https://github.com/jargon-io/jargon/blob/main/${path}`, path, "",
         license, "https://creativecommons.org/licenses/by-sa/4.0/",
         "Jargon lists the characters in each written form (https://github.com/jargon-io/jargon), under CC BY-SA 4.0.",
-      ], {
+      ], { language: "ja", corpus: null }, {
         kind: "rule",
+        task: "form-characters",
         method: path,
         methodVersion: "1",
         given: "JMdict written forms and KANJIDIC2 characters",

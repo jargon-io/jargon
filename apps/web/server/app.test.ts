@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import type { Dictionary, Entry, SearchResult, SentenceDetail, SentenceSpeech, Source, SourceDetail } from "@jargon/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { characterPath, entryPath, grammarPath, modelPath, modelsPath, sentencePath, sourcePath, sourcesPath } from "../src/links.ts";
+import { characterPath, entryPath, grammarPath, modelPath, modelsPath, sentencePath, sourcePath, sourcesPath, taskPath } from "../src/links.ts";
 import { render } from "../src/render.tsx";
 import { createApp } from "./app.ts";
 import type { PageDictionary } from "./routes.ts";
@@ -60,11 +60,14 @@ const annotated: SentenceDetail = {
 };
 const wordsOnly: SentenceDetail = { ...annotated, ref: "words-only", grammar: [], pictures: [] };
 const senses = (id: string, modelName: string): SourceDetail => ({
-  ...source, id, name: `${modelName}: word senses`, kind: "model", rows: [],
-  producer: { modelName, method: "senses.ts", methodVersion: "1", given: "Text", ranAt: "2026-12-17", prompt: `Prompt for ${modelName}:\n\n{{sentence.text}}`, outputSchema: { type: "array" } },
+  ...source, id, name: `${modelName}: word senses`, kind: "model", language: "ja", rows: [],
+  producer: { task: "word-senses", modelName, method: "senses.ts", methodVersion: "1", given: "Text", ranAt: "2026-12-17", prompt: `Prompt for ${modelName}:\n\n{{sentence.text}}`, outputSchema: { type: "array" },
+    examples: [{ capturedAt: "2026-12-18", subject: { kind: "sentence", source: "corpus", ref: "7" }, messages: [
+      { role: "user", content: `Question for ${modelName}` }, { role: "assistant", content: '{"1": 2}' },
+    ] }] },
 });
 const listed: SourceDetail[] = [
-  { ...source, rows: [{ table: "sentence_token", rows: 42 }], sentences: [{ language: "es", count: 7 }] },
+  { ...source, corpus: { id: source.id, name: source.name }, rows: [{ table: "sentence_token", rows: 42 }], sentences: [{ language: "es", count: 7 }] },
   senses("senses-a", "Model A"),
   senses("senses-b", "Model B"),
 ];
@@ -125,6 +128,8 @@ describe("HTTP pages", () => {
     [sourcesPath, 200, /<h1[^>]*>Sources<\/h1>/],
     [modelsPath, 200, /<h1[^>]*>Models<\/h1>/],
     [modelPath("senses-a"), 200, /<h1[^>]*>Word senses<\/h1>/],
+    [taskPath({ id: "word-senses", language: "ja" }), 200, /<h1[^>]*>Word senses<\/h1>/],
+    [taskPath({ id: "word-senses", language: "es" }), 404, /<h1[^>]*>No such task\.<\/h1>/],
     [sourcePath("senses-a"), 200, /<h1[^>]*>Word senses<\/h1>/],
     [sourcePath("dictionary"), 200, /<h1[^>]*>Dictionary<\/h1>/],
     [modelPath("dictionary"), 404, /<h1[^>]*>No such source\.<\/h1>/],
@@ -217,6 +222,7 @@ describe("HTTP pages", () => {
     ready = true;
     const index = await (await fetch(origin + modelsPath)).text();
     expect(index.match(/>Word senses</g)).toHaveLength(1);
+    expect(index).toMatch(/<h2[^>]*>Japanese<\/h2>[^]*href="\/models\/ja\/word-senses"/);
     expect(index).toMatch(/<th[^>]*scope="rowgroup"[^>]*rowSpan="2"[^>]*>[^]*?>Word senses</i);
     expect(index).toContain(">Dec 17, 2026<");
     for (const id of ["senses-a", "senses-b"]) expect(index).toMatch(new RegExp(`<tr[^>]*id="${id}"[^>]*>[\\s\\S]*?href="${modelPath(id)}"`));
@@ -227,6 +233,7 @@ describe("HTTP pages", () => {
     expect(page).toMatch(/<span style="color:var\(--code-input\)">sentence\.text</);
     expect(page).toMatch(/<span style="color:var\(--code-key\)">type</);
     expect(page).not.toContain("Prompt for Model A");
+    expect(page).toMatch(/December 18, 2026[^]*href="\/sentence\/corpus\/7"[^]*User<[^]*Question for Model B[^]*Assistant</);
     const tabs = page.match(/<nav aria-label="Models that did this task"[\s\S]*?<\/nav>/)?.[0];
     expect(tabs?.match(/<a[^>]*aria-current="page"[^>]*>([^<]*)/)?.[1]).toBe("Model B");
     expect(tabs).toContain(`href="${modelPath("senses-a")}"`);

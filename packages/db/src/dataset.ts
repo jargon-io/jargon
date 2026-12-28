@@ -137,17 +137,40 @@ export const sourceColumns = [
 /** What made a source's rows: a source that states them, a rule in this repo that derives them, or a model. */
 export type SourceKind = "source" | "rule" | "model";
 
+/** What a source covers. Both are stated, null included, so a pack can't leave one out by mistake. */
+export interface SourceScope {
+  /** The studied language its rows describe, as a BCP 47 tag. Null for several. */
+  language: string | null;
+  /** The corpus its rows belong to, by its source's ID. Null for none, or for work that covers every corpus. */
+  corpus: string | null;
+}
+
+/** An exchange with a model, as sent and received. */
+export interface ProducerExample {
+  messages: readonly { role: string; content: string }[];
+  /** An ISO 8601 date or time. */
+  capturedAt: string;
+  /** The page of a record it made. */
+  subject?: { kind: string; source: string; ref: string };
+}
+
 /** How a rule or a model made its source's rows: its `producer` row. */
 export interface Producer {
   kind: Exclude<SourceKind, "source">;
+  /** What was done, whatever did it, in lowercase words joined by hyphens: `word-senses`. The same in every language. */
+  task: string;
+  /** The language of the text it writes for a reader, as a BCP 47 tag. None when it writes none. */
+  readerLanguage?: string;
   /** The model's ID where it's published or served: `google/gemini-embedding-2`. None for a rule. */
   model?: string;
   /** The model's name as a page's footer shows it: `Gemini Embedding 2`. A model has one, a rule none. */
   modelName?: string;
   /** The model's own version, when its ID doesn't pin one. */
   modelVersion?: string;
-  /** What ran the model: a service such as OpenRouter, or a program such as Lindera. None for a rule. */
+  /** The service that served the model, such as OpenRouter. None for a rule, or for a model run on the builder's machine. */
   provider?: string;
+  /** The program that ran the model, such as an agent or a tokenizer. A model has a provider, a harness or both. */
+  harness?: string;
   /** The code or prompt that made the rows: a path in this repo. */
   method: string;
   /** Moves when the method changes what it makes. */
@@ -165,31 +188,48 @@ export interface Producer {
   parameters?: Record<string, unknown>;
   /** The JSON Schema the model's output was held to, when it answered in JSON. */
   outputSchema?: Record<string, unknown>;
+  /** Real exchanges with the model, never written by hand. */
+  examples?: readonly ProducerExample[];
 }
+
+const isLanguageTag = (tag: string) => {
+  try {
+    return Intl.getCanonicalLocales(tag)[0] === tag;
+  } catch {
+    return false;
+  }
+};
 
 /**
  * Writes a `source` row: its values in the order of `sourceColumns`. A source a rule or a model made writes its
  * `producer` row too, and is of that kind; any other is a source that states its rows.
  */
-export async function insertSource(db: Db, values: readonly string[], producer?: Producer): Promise<void> {
+export async function insertSource(db: Db, values: readonly string[], scope: SourceScope, producer?: Producer): Promise<void> {
+  if (scope?.language === undefined || scope.corpus === undefined) throw new Error(`${values[0]}: state its language and corpus, null for none`);
+  for (const tag of [scope.language, producer?.readerLanguage]) {
+    if (tag != null && !isLanguageTag(tag)) throw new Error(`${values[0]}: ${JSON.stringify(tag)} isn't a BCP 47 tag`);
+  }
+  if (producer && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(producer.task)) throw new Error(`${values[0]}: ${JSON.stringify(producer.task)} isn't a task ID`);
   if (
     producer &&
     ((producer.model === undefined) !== (producer.kind === "rule") ||
-      (producer.model === undefined) !== (producer.provider === undefined) ||
+      (producer.model === undefined) !== (producer.provider === undefined && producer.harness === undefined) ||
       (producer.model === undefined) !== (producer.modelName === undefined))
   ) {
     throw new Error(`${values[0]}: a model names its model, its display name and what ran it, and a rule names none of them`);
   }
-  const columns = [...sourceColumns, "kind"];
+  const columns = [...sourceColumns, "kind", "language", "corpus"];
   await db.unsafe(`INSERT INTO source (${columns.join(", ")}) VALUES (${columns.map((_, i) => `$${i + 1}`).join(", ")})`, [
     ...values,
     producer?.kind ?? "source",
+    scope.language,
+    scope.corpus,
   ]);
   if (!producer) return;
   await db.unsafe(
     `INSERT INTO producer (source_id, model, model_name, model_version, provider, method, method_version, ran_at, given,
-       prompt, parameters, output_schema)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::jsonb, $12::text::jsonb)`,
+       prompt, parameters, output_schema, task, reader_language, harness)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::jsonb, $12::text::jsonb, $13, $14, $15)`,
     [
       values[0]!,
       producer.model ?? null,
@@ -203,6 +243,15 @@ export async function insertSource(db: Db, values: readonly string[], producer?:
       producer.prompt ?? null,
       producer.parameters === undefined ? null : JSON.stringify(producer.parameters),
       producer.outputSchema === undefined ? null : JSON.stringify(producer.outputSchema),
+      producer.task,
+      producer.readerLanguage ?? null,
+      producer.harness ?? null,
     ],
   );
+  for (const [position, { messages, capturedAt, subject }] of (producer.examples ?? []).entries()) {
+    await db.unsafe(
+      "INSERT INTO producer_example (source_id, position, messages, captured_at, subject) VALUES ($1, $2, $3::text::jsonb, $4, $5::text::jsonb)",
+      [values[0]!, position, JSON.stringify(messages), capturedAt, subject === undefined ? null : JSON.stringify(subject)],
+    );
+  }
 }

@@ -1,31 +1,40 @@
-import type { Source } from "@jargon/db";
 import { expect, test } from "vitest";
-import { modelTasks, runDate, shortRunDate, sourceGroups, type Credit } from "./credits.ts";
+import { modelTasks, recipeName, runDate, shortRunDate, sourceGroups, type Credit } from "./credits.ts";
 
 const source = (id: string, name: string, more: Partial<Credit> = {}): Credit => ({
   id, name, version: "1", url: "https://example.org", license: "CC0-1.0", licenseUrl: "", attribution: "", kind: "source", ...more,
 });
-const model = (id: string, name: string, modelName: string) =>
-  source(id, name, { kind: "model", producer: { modelName, method: "m", methodVersion: "1", given: "g" } as Source["producer"] });
+const model = (id: string, task: string, modelName: string, more: Partial<Credit> = {}, methodVersion = "1") =>
+  source(id, id, { kind: "model", language: "ja", ...more, producer: { task, modelName, method: "m", methodVersion, given: "g" } });
 
-test("lists a task once with every model that did it", () => {
-  const tasks = modelTasks([
-    model("a", "Model A: word senses", "Model A"),
-    model("t", "Translations", "Model A"),
-    model("b", "Model B: word senses", "Model B"),
+const ids = (groups: { title: string; items: { id: string }[] }[]) => groups.map(({ title, items }) => [title, items.map(({ id }) => id)]);
+
+test("lists a task once in each language, with the recipe that made the most rows first", () => {
+  const groups = modelTasks([
+    model("a", "word-senses", "Model A"),
+    model("b", "word-senses", "Model B", { rows: [{ table: "sentence_sense", rows: 2 }] }),
+    model("t", "translations", "Model A"),
+    model("s", "word-senses", "Model A", { language: "es" }),
+    model("v", "vectors", "Model C", { language: undefined }),
   ]);
-  expect(tasks.map(({ name, models }) => [name, models.map(({ id }) => id)])).toEqual([["Translations", ["t"]], ["Word senses", ["a", "b"]]]);
+  expect(ids(groups)).toEqual([["Japanese", ["translations", "word-senses"]], ["Spanish", ["word-senses"]], ["Every language", ["vectors"]]]);
+  expect(groups[0]!.items[1]).toMatchObject({ name: "Word senses", models: [{ id: "b" }, { id: "a" }] });
 });
 
-test("groups sources by whether they hold sentences and what made them", () => {
+test("names a recipe by its model, and by its version where the model did the task twice", () => {
+  const models = [model("a", "t", "Model A"), model("b", "t", "Model B", {}, "1"), model("c", "t", "Model B", {}, "2")];
+  expect(models.map((item) => recipeName(item, models))).toEqual(["Model A", "Model B, 1", "Model B, 2"]);
+});
+
+test("groups sources into corpora, each language's and every language's", () => {
   const groups = sourceGroups([
     source("rule", "Ratings", { kind: "rule" }),
-    source("dictionary", "Dictionary"),
-    model("model", "Translations", "Model A"),
-    source("corpus", "Corpus", { sentences: [{ language: "es", count: 2 }] }),
+    source("dictionary", "Dictionary", { language: "ja" }),
+    model("model", "translations", "Model A"),
+    source("corpus", "Corpus", { corpus: { id: "corpus", name: "Corpus" } }),
+    source("tags", "Corpus tags", { corpus: { id: "corpus", name: "Corpus" } }),
   ]);
-  expect(groups.map(({ title, sources }) => [title, sources.map(({ id }) => id)]))
-    .toEqual([["Corpora", ["corpus"]], ["Reference data", ["dictionary"]], ["Derived by a rule", ["rule"]]]);
+  expect(ids(groups)).toEqual([["Corpora", ["corpus", "tags"]], ["Japanese", ["dictionary"]], ["Every language", ["rule"]]]);
 });
 
 test.each([

@@ -92,7 +92,7 @@ export async function ingestKanjivg(db: Db, xml: string, known: ReadonlySet<numb
   await insertSource(db, [
     source, kanjivg.name, kanjivg.publisher, kanjivg.release, kanjivg.project,
     `${kanjivg.filename}, commit ${kanjivg.commit}`, kanjivg.sha256, kanjivg.license, kanjivg.licenseUrl, kanjivg.attribution,
-  ]);
+  ], { language: "ja", corpus: null });
   const rows = new CopyRows();
   for (const { codepoint, root } of parseKanjivg(xml)) {
     const text = String.fromCodePoint(codepoint);

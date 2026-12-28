@@ -1,8 +1,8 @@
 import type { Character, Dictionary, Entry, GrammarPoint, Home, ListRequest, ModelList, NodeListFilter, SearchResponse, SentenceDetail, SourceList } from "@jargon/db";
 import { boundCharacter, boundEntry, boundSentence } from "../src/bounds.ts";
-import { modelName, taskName } from "../src/credits.ts";
+import { modelName, modelTasks, taskName } from "../src/credits.ts";
 import { levelQuery } from "../src/levels.ts";
-import { characterPattern, entryPattern, grammarPattern, modelPattern, modelsPath, sentencePattern, sourcePattern, sourcesPath } from "../src/links.ts";
+import { characterPattern, entryPattern, grammarPattern, modelPattern, modelsPath, sentencePattern, sourcePattern, sourcesPath, taskPattern } from "../src/links.ts";
 import type { SemanticSearch } from "./semantic-search.ts";
 
 export type View =
@@ -121,6 +121,15 @@ export const pages: Page[] = [
     paths: [sourcesPath],
     async load(dictionary, _params, url) {
       return { kind: "sources", data: await dictionary.sourceList(), title: "Sources", url };
+    },
+  },
+  {
+    paths: [taskPattern],
+    missing: "No such task.",
+    async load(dictionary, { language, task }, url) {
+      const data = await dictionary.modelList();
+      const found = modelTasks(data.models).flatMap(({ items }) => items).find((item) => item.id === task && (item.language ?? "mul") === language);
+      if (found) return { kind: "models", data, current: found.models[0]!.id, title: found.name, url };
     },
   },
   {

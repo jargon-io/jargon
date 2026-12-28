@@ -43,7 +43,7 @@ export async function ingestJoyo(db: Db, kanji: readonly string[], known: Set<nu
   const source = joyo.id;
   await insertSource(db, [
     source, joyo.name, joyo.publisher, joyo.version, joyo.url, joyo.download, joyo.sha256, joyo.license, joyo.licenseUrl, joyo.attribution,
-  ]);
+  ], { language: "ja", corpus: null });
   const rows = new CopyRows();
   for (const text of kanji) {
     if (!/^\p{Script=Han}$/u.test(text)) throw new Error(`jōyō table: expected one Han character, got ${JSON.stringify(text)}`);

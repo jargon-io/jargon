@@ -82,7 +82,7 @@ export async function ingestWordfreq(db: Db, frequencies: Frequencies): Promise<
     wordfreq.license,
     wordfreq.licenseUrl,
     wordfreq.attribution,
-  ]);
+  ], { language: "ja", corpus: null });
   const quote = (codes: string[]) => codes.map((c) => `'${c}'`).join(", ");
   // Each lexeme's spellings, with `kana` set on a kana spelling (one that is
   // also the text of a reading of the lexeme) and `skip` on one marked rare,
@@ -223,8 +223,9 @@ export async function shareWordfreq(db: Db): Promise<SharesReport> {
     src.license,
     src.licenseUrl,
     src.attribution,
-  ], {
+  ], { language: "ja", corpus: null }, {
     kind: "rule",
+    task: "word-frequencies",
     method: sharesPath,
     methodVersion: src.version,
     given: `${wordfreq.id}'s count of each spelling, the lexemes that count it, and each lexeme's JMdict common flag and JLPT level`,

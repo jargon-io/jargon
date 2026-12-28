@@ -30,18 +30,18 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
       await sql.begin(async (db) => {
         await createDatasetSchema(db, buildSchema);
         for (const id of ["lexicon", "examples", "patterns", "characters", "counts", "records"]) {
-          await insertSource(db, [id, id, "Fixture", "1", "", "", "", "CC0-1.0", "", ""]);
+          await insertSource(db, [id, id, "Fixture", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null });
         }
-        await insertSource(db, ["helper", "Helper", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], {
-          kind: "rule", method: "fixture", methodVersion: "1", given: "fixture rows",
+        await insertSource(db, ["helper", "Helper", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null }, {
+          kind: "rule", task: "fixture-task", method: "fixture", methodVersion: "1", given: "fixture rows",
         });
         for (const id of ["match-rule", "span-rule", "sense-rule"]) {
-          await insertSource(db, [id, id, "Fixture", "1", "", "", "", "CC0-1.0", "", ""], {
-            kind: "rule", method: "fixture", methodVersion: "1", given: "fixture rows",
+          await insertSource(db, [id, id, "Fixture", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null }, {
+            kind: "rule", task: "fixture-task", method: "fixture", methodVersion: "1", given: "fixture rows",
           });
         }
-        await insertSource(db, ["vectors", "Vectors", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], {
-          kind: "model", model: "test/embedding", modelName: "Fixture embeddings", provider: "Fixture",
+        await insertSource(db, ["vectors", "Vectors", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null }, {
+          kind: "model", task: "fixture-task", model: "test/embedding", modelName: "Fixture embeddings", provider: "Fixture",
           method: "fixture", methodVersion: "1", given: "fixture rows",
           ranAt: "2026-01-01T00:00:00Z", prompt: "Fixture input", parameters: { dimensions: 768 },
           outputSchema: { type: "array" },

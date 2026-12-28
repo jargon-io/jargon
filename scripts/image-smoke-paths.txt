@@ -1,3 +1,6 @@
 /
 /search?q=%E5%BD%BC%E5%87%A6
 /entry/jmdict/1000320
+/sentence/wikibooks-jlpt/4567610-1
+/character/%E4%B8%80
+/grammar/%E3%81%A7%E3%81%99

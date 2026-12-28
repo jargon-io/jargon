@@ -353,6 +353,7 @@ export function NodeStack({
   const long = rows.map((row, i) => !!span?.[i] || rowLines(row, column) > spanLines);
   const places = stackPlaces(long, spanTrailingSingleton);
   return (
+    // Keep list semantics in Safari with the list markers hidden.
     <ol role="list" aria-label={label} className={cn("grid grid-cols-[minmax(0,1fr)] gap-x-8 lg:grid-cols-2", className)}>
       {rows.map((row, i) => (
         <li
@@ -774,6 +775,7 @@ export function SenseRow({ sense, n, lang = "ja", lead = false, level = false }:
 export function SenseList({
   senses,
   label,
+  spanTrailingSingleton,
   lang = "ja",
   lead = false,
   levels = false,
@@ -782,6 +784,7 @@ export function SenseList({
 }: {
   senses: EntrySense[];
   label?: string;
+  spanTrailingSingleton?: boolean;
   lang?: string;
   lead?: boolean;
   levels?: boolean;
@@ -789,7 +792,7 @@ export function SenseList({
   className?: string;
 }) {
   return (
-    <NodeStack label={label} spanTrailingSingleton={false} className={className}>
+    <NodeStack label={label} spanTrailingSingleton={spanTrailingSingleton} className={className}>
       {senses.map((sense, i) => {
         const n = sense.number ?? start + i;
         return <SenseRow key={n} sense={sense} n={n} lang={lang} lead={lead && n === 1} level={levels} />;

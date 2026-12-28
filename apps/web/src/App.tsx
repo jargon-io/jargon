@@ -691,7 +691,7 @@ export function matchReason(result: SearchResult): string | undefined {
 /**
  * A search's results as a node's list (`ListBlock`): its kind, level and reading filters over the stack, then
  * the results, ranked, each node as its row (`NodeRow`) with why it matched under the row when the row doesn't show it,
- * read across row by row as a node's list is, then one pager. The kind facet counts every name the query matches;
+ * read down the left column first as a node's list is, then one pager. The kind facet counts every name the query matches;
  * the list of every kind keeps the first few. The heading counts what the filters leave, so the list's island is the
  * section with the heading in it: a chip's swap changes the count with the list.
  */

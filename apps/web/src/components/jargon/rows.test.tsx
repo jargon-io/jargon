@@ -8,7 +8,9 @@ function renderedRows(count: number, span?: readonly boolean[], spanTrailingSing
       {Array.from({ length: count }, (_, i) => <a key={i} href={`/${i + 1}`}>Item {i + 1}</a>)}
     </NodeStack>,
   );
-  expect(html).toContain('<ol role="list" aria-label="Results"');
+  const listTag = html.match(/^<ol\b[^>]*>/)?.[0];
+  expect(listTag).toContain(' role="list"');
+  expect(listTag).toContain(' aria-label="Results"');
   return Array.from(html.matchAll(/<li[^>]*style="--row:(\d+);--column:([^"]+)"[^>]*><a href="\/(\d+)"/g),
     ([, row, column, link]) => [link, row, column]);
 }
@@ -36,10 +38,12 @@ test("keeps a spanning row between two column-first groups", () => {
   ]);
 });
 
-test("keeps an unpaired short row in one column after a ranked list's last span", () => {
-  expect(renderedRows(3, [false, true], false)).toEqual([
-    ["1", "1", "1 / -1"],
-    ["2", "2", "1 / -1"],
-    ["3", "3", "1"],
+test.each([[true, "1 / -1"], [false, "1"]])("preserves odd-run spans with spanTrailingSingleton=%s", (spanLast, lastColumn) => {
+  expect(renderedRows(5, [false, false, false, true], spanLast)).toEqual([
+    ["1", "1", "1"],
+    ["2", "1", "2"],
+    ["3", "2", "1 / -1"],
+    ["4", "3", "1 / -1"],
+    ["5", "4", lastColumn],
   ]);
 });

@@ -74,7 +74,7 @@ export function EntryPage({ entry, url }: { entry: Entry; url: URL }) {
               source's order and its level. */}
           {senses.length > 0 && (
             <Block title={`Senses: ${(entry.senseTotal ?? senses.length).toLocaleString("en")}`}>
-              <SenseList senses={senses} label="Senses" lang={lang} levels />
+              <SenseList senses={senses} label="Senses" lang={lang} levels spanTrailingSingleton={false} />
               {/* The link keeps the list's filter and page, which the page's URL holds beside it. */}
               <BoundLink
                 list="senses"

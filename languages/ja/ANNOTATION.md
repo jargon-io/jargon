@@ -40,7 +40,7 @@ pnpm --filter @jargon/ja annotate --input /path/to/input.json --plan /path/to/pl
   --out /path/to/results --report --baseline /path/to/baseline.jsonl
 ```
 
-`gold.jsonl` contains per-field gold and all three model answers. The fields use serialized span or grammar occurrence keys. A null value marks an undecided position. The file omits agreed absences. Each row includes its split. Join the annotation and gold rows to `attribution.jsonl` on `key` for sentence and translation credits. `gold-review.md` lists disagreements, missing answers and up to 50 unanimous records. `gold-spot-check.md` shows up to 50 per-field gold sentences. Both review files show only the development split until the follow-up has returned all its records.
+`gold.jsonl` contains per-field gold and all three model answers. The fields use serialized span or grammar occurrence keys. A null value marks an undecided position. The file omits agreed absences. Omitted grammar positions are undecided if `grammarAbsenceKnown` is false. Each row includes its split. Join the annotation and gold rows to `attribution.jsonl` on `key` for sentence and translation credits. `gold-review.md` lists disagreements, missing answers and up to 50 unanimous records. `gold-spot-check.md` shows up to 50 per-field gold sentences. Both review files show only the development split until the follow-up has returned all its records.
 
 The runner keeps a sentence when its units tile the text and its linked entries exist. It drops invalid readings, senses, grammar occurrences and stray reasons, and keeps the raw completion in the journal when it drops a field or rejects a sentence. The report counts drops by field and run. A dropped scored field counts as a miss. Gold records with drops go to human review.
 

@@ -205,8 +205,9 @@ async function main() {
       spentUsd: evidence.reduce((sum, run) => sum + run.spentUsd, followup?.spentUsd ?? 0) };
     writeRecords(join(out, "attribution.jsonl"), input.samples.map(({ text, corpus, sourceRef, license, author, translations }) =>
       ({ key: hash(text), corpus, sourceRef, license, author, translations })));
-    writeRecords(join(out, "gold.jsonl"), Array.from(gold, ([key, { fields }]) => ({
+    writeRecords(join(out, "gold.jsonl"), Array.from(gold, ([key, { fields, grammarAbsenceKnown }]) => ({
       key, text: texts.get(key), split: development.has(key) ? "development" : "held-out",
+      grammarAbsenceKnown,
       fields: Object.fromEntries(fieldNames.map((field) => [field, [...fields[field]].filter(([, value]) => value !== undefined)])),
       answers: reviewers.map((reviewer) => reviewer.get(key)),
     })));
@@ -220,7 +221,7 @@ async function main() {
     ]);
     const lexicon = new Map(input.lexicon.map((word) => [word.entry, word]));
     const points = new Map(input.grammar.map((point) => [point.slug, point]));
-    const reviewKeys = followup?.records.size === goldKeys.length ? goldKeys : developmentKeys;
+    const reviewKeys = followup && goldKeys.every((key) => followup.records.has(key)) ? goldKeys : developmentKeys;
     const reviewSet = new Set(reviewKeys);
     writeReview(join(out, "gold-review.md"), disputes.filter((key) => reviewSet.has(key)),
       unanimous.filter((key) => reviewSet.has(key)).slice(0, 50), reviewers, samples, lexicon, points);

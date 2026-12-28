@@ -102,6 +102,12 @@ it("excludes undecided grammar when a reviewer dropped a grammar field", () => {
     baseline: absent, annotator: answer, cheap: [answer, answer] });
   expect(outcome.goldFields.grammar).toEqual({ items: 0, undecided: 1 });
   expect(outcome.accuracy.annotator.grammar).toEqual({ correct: 0, total: 0 });
+
+  const extra = new Map([[key, { ...fields, grammar: [{ point: "extra", spans: [[0, 1] as [number, number]] }] }]]);
+  const incomplete = scoreExperiment({ sampleKeys: [key], goldKeys: [key], reviewers: [answer, repaired, repaired],
+    baseline: absent, annotator: extra, cheap: [extra, extra] });
+  expect(incomplete.goldFields.grammar).toEqual({ items: 0, undecided: 1 });
+  expect(incomplete.accuracy.annotator.grammar).toEqual({ correct: 0, total: 0 });
 });
 
 it("requires 100 gold items in each field and coverage of the scored gold sentences", () => {
@@ -111,6 +117,9 @@ it("requires 100 gold items in each field and coverage of the scored gold senten
     baseline: gold, annotator: gold, cheap: [gold, gold] as const };
   expect(scoreExperiment(input).pass).toBe(true);
   expect(scoreExperiment({ ...input, goldKeys: keys.slice(0, 99) }).pass).toBeNull();
+  const incomplete = new Map(gold);
+  incomplete.delete(keys[0]!);
+  expect(scoreExperiment({ ...input, annotator: incomplete }).pass).toBeNull();
 });
 
 it("records an overrun and prevents new calls without losing the recorded charge", async () => {

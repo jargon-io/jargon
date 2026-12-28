@@ -23,7 +23,7 @@ pnpm directly.
 - `pnpm typecheck` runs strict TypeScript checks in every package.
 - `pnpm lint` runs ESLint, including the web import boundary.
 - `pnpm test` runs the Vitest suites once.
-- `actionlint` checks GitHub Actions workflows. CI pins its version and checksum in `.github/workflows/ci.yml`.
+- `actionlint` checks GitHub Actions workflows. See the Development section in `README.md` for installation.
 
 ## Rules
 

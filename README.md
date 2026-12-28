@@ -30,6 +30,7 @@ pnpm test
 
 Run `actionlint` when you change a GitHub Actions workflow. CI pins its version
 and checksum in [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+Follow the [actionlint installation guide](https://github.com/rhysd/actionlint/blob/main/docs/install.md) to install it locally.
 
 ## Layout
 

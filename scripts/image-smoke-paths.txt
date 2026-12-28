@@ -4,3 +4,5 @@
 /sentence/wikibooks-jlpt/4567610-1
 /character/%E4%B8%80
 /grammar/%E3%81%A7%E3%81%99
+/entry/jmnedict/5000000
+/sources

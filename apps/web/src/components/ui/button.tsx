@@ -1,7 +1,7 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentProps } from "react";
-import { cn } from "@/lib/utils.ts";
+import { cn } from "../../lib/utils.ts";
 
 // shadcn/ui's Button, without the drop shadow on the filled and outlined variants, and filled with the theme's filled
 // control (`--fill` in `styles.css`) in place of `--primary`. Focus is a 2 px line 2 px outside the button, on the page,

@@ -2,8 +2,8 @@
 // number or a step's grammar point. The chunks are the ones a list's sentence sets, in the same colours and with
 // the same furigana and marks (`SentenceChunk`).
 import type { ReactNode } from "react";
-import type { SentenceGrammarUse, SentenceToken, SentenceWordUse } from "@/api.ts";
-import { cn } from "@/lib/utils.ts";
+import type { SentenceGrammarUse, SentenceToken, SentenceWordUse } from "../../api.ts";
+import { cn } from "../../lib/utils.ts";
 import { furiganaLines, sentenceRuns } from "./furigana.tsx";
 import { roleClasses, type Role } from "./roles.tsx";
 import { ChunkInSentence, sentenceChunks, tokenRole, type Chunk } from "./sentence.tsx";

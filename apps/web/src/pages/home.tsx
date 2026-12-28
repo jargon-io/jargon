@@ -1,12 +1,12 @@
 // The homepage: the tagline, then a random draw of themes, each what search finds for its topic as a stack of rows across the page, a
 // spotlight character and facts the dataset tells about written Japanese. Tiles of different shapes and
 // kinds in one grid; each visit draws other themes and another character. No counts and no lists that stay the same.
-import { characterPath, type Home, type NodeList, type NodeListKind } from "@/api.ts";
-import { CoverageCurve, FrequencyPanel, ShareBar } from "@/components/jargon/frequency.tsx";
-import { Glyph } from "@/components/jargon/glyph.tsx";
-import { CharacterGrid } from "@/components/jargon/structure.tsx";
-import { MeaningLead } from "@/components/jargon/text.tsx";
-import { StatFigure, ThemePanel } from "@/components/jargon/theme.tsx";
+import { characterPath, type Home, type NodeList, type NodeListKind } from "../api.ts";
+import { CoverageCurve, FrequencyPanel, ShareBar } from "../components/jargon/frequency.tsx";
+import { Glyph } from "../components/jargon/glyph.tsx";
+import { CharacterGrid } from "../components/jargon/structure.tsx";
+import { MeaningLead } from "../components/jargon/text.tsx";
+import { StatFigure, ThemePanel } from "../components/jargon/theme.tsx";
 import { characterSchemes, factValue } from "../App.tsx";
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;

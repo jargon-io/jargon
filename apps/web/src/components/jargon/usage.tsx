@@ -1,10 +1,10 @@
 // Words and sentences as a reader scans them: dense lists with the meaning at reading size, reading filters, and
 // sentences lined up on the word they use.
 import type { CSSProperties, ReactNode } from "react";
-import { Badge } from "@/components/ui/badge.tsx";
-import { Link } from "@/components/ui/link.tsx";
-import { licenses, sentenceUrl, type EntrySentence, type Sentence, type SentenceToken, type Source } from "@/api.ts";
-import { cn } from "@/lib/utils.ts";
+import { Badge } from "../ui/badge.tsx";
+import { Link } from "../ui/link.tsx";
+import { licenses, sentenceUrl, type EntrySentence, type Sentence, type SentenceToken, type Source } from "../../api.ts";
+import { cn } from "../../lib/utils.ts";
 import { markText, twinMarks } from "./twins.ts";
 import { Tokens } from "./data.tsx";
 import { LevelDots } from "./frequency.tsx";

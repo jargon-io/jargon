@@ -1,7 +1,7 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentProps } from "react";
-import { cn } from "@/lib/utils.ts";
+import { cn } from "../../lib/utils.ts";
 
 // Edit: the filled badge takes the theme's current chip (`--chip` in `styles.css`) in place of `--primary`: it's the
 // current chip in a filter and its count, quieter than a filled button. Focus is the button's 2 px line

@@ -4,9 +4,9 @@
 // readings, colours, translation and outline on the sentence page. The dialog is its own element, found by its ID, so a
 // page sets the link where the picture shows and the dialog where its caption can't mix with the page's own sentence.
 // The footer credits the picture; the picture carries no credit.
-import type { SentencePicture } from "@/api.ts";
-import { Dialog, DialogClose } from "@/components/ui/dialog.tsx";
-import { cn } from "@/lib/utils.ts";
+import type { SentencePicture } from "../../api.ts";
+import { Dialog, DialogClose } from "../ui/dialog.tsx";
+import { cn } from "../../lib/utils.ts";
 import type { ReactNode } from "react";
 
 /** A picture at its own width and height, scaled to its box, with the sentence that describes it as its text. */

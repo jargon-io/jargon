@@ -6,8 +6,8 @@
 // or a node the server didn't resolve, draws nothing. It's all HTML, with no script.
 import type { ReactNode } from "react";
 import { explanationMarkup } from "@jargon/db";
-import { characterPath, entryPath, grammarPath, sentencePath, type ExplanationNodes, type ListedNode } from "@/api.ts";
-import { Link } from "@/components/ui/link.tsx";
+import { characterPath, entryPath, grammarPath, sentencePath, type ExplanationNodes, type ListedNode } from "../../api.ts";
+import { Link } from "../ui/link.tsx";
 import { Furigana } from "./furigana.tsx";
 import { roleClasses } from "./roles.tsx";
 import { MachineMark } from "./rows.tsx";

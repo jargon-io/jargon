@@ -1,8 +1,8 @@
 // A homepage's blocks: a theme, what search finds for a topic as a stack of its rows, and a figure.
 import type { ReactNode } from "react";
-import { Link } from "@/components/ui/link.tsx";
-import type { ListedNode, ResultMatch } from "@/api.ts";
-import { cn } from "@/lib/utils.ts";
+import { Link } from "../ui/link.tsx";
+import type { ListedNode, ResultMatch } from "../../api.ts";
+import { cn } from "../../lib/utils.ts";
 import { NodeRow, NodeStack, nodeKey, themeColumn } from "./rows.tsx";
 
 /** The sense of a word search by meaning found for the topic, when it isn't the gloss the row leads with. */

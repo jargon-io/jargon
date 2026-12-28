@@ -1,5 +1,5 @@
-import { Badge } from "@/components/ui/badge.tsx";
-import { cn } from "@/lib/utils.ts";
+import { Badge } from "../ui/badge.tsx";
+import { cn } from "../../lib/utils.ts";
 import { LevelDots } from "./frequency.tsx";
 import { Glyph, type GlyphSize } from "./glyph.tsx";
 

@@ -2,7 +2,7 @@
 // together or apart, and the sentence page's outline rows for those nodes directly under the sentence. The explanation markup's
 // `outline=` tag names the nodes; this draws them.
 import { useId } from "react";
-import { sentencePath, type SentenceDetail } from "@/api.ts";
+import { sentencePath, type SentenceDetail } from "../../api.ts";
 import { MachineMark } from "./rows.tsx";
 import { SpanOutline } from "./outline.tsx";
 import { AnnotatedSentence, listedSentenceLink, listedTranslation } from "./sentence.tsx";

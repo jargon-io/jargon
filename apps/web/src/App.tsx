@@ -1,8 +1,8 @@
-import { Alert, AlertTitle } from "@/components/ui/alert.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { Input } from "@/components/ui/input.tsx";
-import { Label } from "@/components/ui/label.tsx";
-import { Link } from "@/components/ui/link.tsx";
+import { Alert, AlertTitle } from "./components/ui/alert.tsx";
+import { Button } from "./components/ui/button.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Label } from "./components/ui/label.tsx";
+import { Link } from "./components/ui/link.tsx";
 import {
   Pagination,
   PaginationContent,
@@ -11,10 +11,10 @@ import {
   PaginationLink,
   PaginationNext,
   PaginationPrevious,
-} from "@/components/ui/pagination.tsx";
-import { Separator } from "@/components/ui/separator.tsx";
-import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table.tsx";
-import { cn } from "@/lib/utils.ts";
+} from "./components/ui/pagination.tsx";
+import { Separator } from "./components/ui/separator.tsx";
+import { Table, TableBody, TableCell, TableRow } from "./components/ui/table.tsx";
+import { cn } from "./lib/utils.ts";
 import { type ReactNode } from "react";
 import {
   explanationUrl,

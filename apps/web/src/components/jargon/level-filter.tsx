@@ -1,8 +1,8 @@
-import type { NodeListFacets } from "@/api.ts";
-import { badgeVariants } from "@/components/ui/badge.tsx";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu.tsx";
-import { levels, toggleLevel, type Level } from "@/levels.ts";
-import { cn } from "@/lib/utils.ts";
+import type { NodeListFacets } from "../../api.ts";
+import { badgeVariants } from "../ui/badge.tsx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu.tsx";
+import { levels, toggleLevel, type Level } from "../../levels.ts";
+import { cn } from "../../lib/utils.ts";
 import { Dots } from "./frequency.tsx";
 import { listLink } from "./list-frame.tsx";
 import { FieldLabel } from "./text.tsx";

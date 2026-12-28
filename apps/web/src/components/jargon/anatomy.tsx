@@ -1,7 +1,7 @@
 // A character drawn from its strokes, with the parts it's built from where they sit in it. The strokes are KanjiVG's:
 // paths on a 109 by 109 grid, grouped by the part they belong to.
-import type { StrokeGroup } from "@/api.ts";
-import { cn } from "@/lib/utils.ts";
+import type { StrokeGroup } from "../../api.ts";
+import { cn } from "../../lib/utils.ts";
 import { joinParts, partsOf, strokesOf } from "./parts.ts";
 
 export type { StrokeGroup };

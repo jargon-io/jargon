@@ -7,10 +7,10 @@
 // its pill, and moved in only as far as it must to stay inside the block. Faint lines on the curve mark where each
 // level starts.
 import { useId } from "react";
-import type { Distribution } from "@/api.ts";
-import { drawnAxis } from "@/distribution.ts";
-import { levelName, levels, type Level, type Scale } from "@/levels.ts";
-import { cn } from "@/lib/utils.ts";
+import type { Distribution } from "../../api.ts";
+import { drawnAxis } from "../../distribution.ts";
+import { levelName, levels, type Level, type Scale } from "../../levels.ts";
+import { cn } from "../../lib/utils.ts";
 
 const round = (n: number) => Math.round(n * 100) / 100;
 

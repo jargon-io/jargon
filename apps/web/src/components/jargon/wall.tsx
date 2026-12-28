@@ -2,7 +2,7 @@
 // kind, in the order the server ranked it, with its facets above it as links and one pager under it, which Turbo swaps in place with its credits. Each item is its kind's row from `rows.tsx`; an
 // item larger than a row, a specimen, spans both columns of the stack.
 import { cloneElement, type ReactElement, type ReactNode } from "react";
-import type { EntryParts, GrammarExplanation, NodeList, NodeListFilter, NodeListItem, NodeListKind } from "@/api.ts";
+import type { EntryParts, GrammarExplanation, NodeList, NodeListFilter, NodeListItem, NodeListKind } from "../../api.ts";
 import { ExplanationBody } from "./explanation.tsx";
 import { LevelFilter, levelFilterLabel } from "./level-filter.tsx";
 import { CharacterRow, FormRow, GrammarRow, NodeStack, SentenceRow, WordRow, wideColumn } from "./rows.tsx";

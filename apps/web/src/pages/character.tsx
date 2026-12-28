@@ -3,14 +3,14 @@
 // its sentences, ranked. Its on and kun readings are among the facets that narrow it. A well beside it
 // holds what identifies it: how common it is, the character drawn with its parts apart, when a source draws it and it
 // has parts, its strokes and levels, and its other forms.
-import { characterPath, type Character } from "@/api.ts";
-import { ExplodedGlyph, PartMap, type PartInfo } from "@/components/jargon/anatomy.tsx";
-import { FrequencyPanel } from "@/components/jargon/frequency.tsx";
-import { Glyph } from "@/components/jargon/glyph.tsx";
-import { VariantSet } from "@/components/jargon/structure.tsx";
-import { FactList, MeaningLead } from "@/components/jargon/text.tsx";
-import { NodeLayout, WellSection } from "@/components/jargon/well.tsx";
-import { ListBlock, listFacets, wallHref } from "@/components/jargon/wall.tsx";
+import { characterPath, type Character } from "../api.ts";
+import { ExplodedGlyph, PartMap, type PartInfo } from "../components/jargon/anatomy.tsx";
+import { FrequencyPanel } from "../components/jargon/frequency.tsx";
+import { Glyph } from "../components/jargon/glyph.tsx";
+import { VariantSet } from "../components/jargon/structure.tsx";
+import { FactList, MeaningLead } from "../components/jargon/text.tsx";
+import { NodeLayout, WellSection } from "../components/jargon/well.tsx";
+import { ListBlock, listFacets, wallHref } from "../components/jargon/wall.tsx";
 import { Pager, characterFact, languageNames, readingTypes, variantLabels, variantLang } from "../App.tsx";
 
 const language = (c: Character) => c.readings[0]?.language ?? "ja";

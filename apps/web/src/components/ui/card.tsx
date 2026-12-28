@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { cn } from "@/lib/utils.ts";
+import { cn } from "../../lib/utils.ts";
 
 // shadcn/ui's Card, without the drop shadow: the border alone sets it apart.
 function Card({ className, ...props }: ComponentProps<"div">) {

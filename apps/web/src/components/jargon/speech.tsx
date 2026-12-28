@@ -3,10 +3,10 @@
 // recording comes before a model's. A row draws a chip under its dots, play and who speaks it; a
 // sentence's page draws a player in its well: play, its waveform or how far it has played and its length,
 // then who speaks it and three speeds. A model's recording carries the mark a model's translation does.
-import type { SentenceSpeech } from "@/api.ts";
-import { mediaBaseUrl, slowSpeechName, slowSpeechRates } from "@/lib/speech.ts";
-import { buttonVariants } from "@/components/ui/button.tsx";
-import { cn } from "@/lib/utils.ts";
+import type { SentenceSpeech } from "../../api.ts";
+import { mediaBaseUrl, slowSpeechName, slowSpeechRates } from "../../lib/speech.ts";
+import { buttonVariants } from "../ui/button.tsx";
+import { cn } from "../../lib/utils.ts";
 import { ModelMark } from "./rows.tsx";
 
 /** The seconds a recording lasts, to a tenth: `1.4 s`. */

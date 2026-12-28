@@ -1,7 +1,7 @@
 // A reference box at the side of a page, the way an encyclopedia's infobox sits to the right of its article, and the
 // one layout every node page sets its header, article and well in.
 import type { ReactNode } from "react";
-import { cn } from "@/lib/utils.ts";
+import { cn } from "../../lib/utils.ts";
 
 /**
  * One part of a well, with a small label over it when it has a title. A part with no title takes `label` as its name,

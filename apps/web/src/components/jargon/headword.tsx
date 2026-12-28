@@ -1,7 +1,7 @@
 // A word's spelling as every row and tile sets it: part by part in the colours its page sets it in, when the analyzer
 // splits it into the words it's made of, or whole in its part of speech's colour.
-import type { HeadwordParts } from "@/api.ts";
-import { cn } from "@/lib/utils.ts";
+import type { HeadwordParts } from "../../api.ts";
+import { cn } from "../../lib/utils.ts";
 import { Furigana, alignFurigana, furiganaLeading, furiganaSizes, rubySizes, sentenceRuns } from "./furigana.tsx";
 import { bandClasses, bandOf, markClasses, roleClasses, standingClass, wordRole } from "./roles.tsx";
 import { banded, sentenceChunks, tokenRole } from "./sentence.tsx";

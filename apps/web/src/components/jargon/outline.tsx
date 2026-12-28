@@ -7,8 +7,8 @@
 // An outline of more than four rows starts narrowed to a part of the sentence (`outlineFocus` in `narrow.ts`), its
 // tokens marked. The outline's controller narrows it to the tokens a reader selects in the sentence
 // instead, the whole sentence for the whole outline.
-import { entryPath, grammarPath, type SentenceGrammar, type SentenceToken, type SentenceWord } from "@/api.ts";
-import { cn } from "@/lib/utils.ts";
+import { entryPath, grammarPath, type SentenceGrammar, type SentenceToken, type SentenceWord } from "../../api.ts";
+import { cn } from "../../lib/utils.ts";
 import { Fragment, useId, type ReactNode } from "react";
 import { LevelDots } from "./frequency.tsx";
 import { japaneseNumbers } from "./japanese-numbers.ts";

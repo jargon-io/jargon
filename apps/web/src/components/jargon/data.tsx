@@ -1,9 +1,9 @@
 // Pieces of data the pages and the component system both show: tag codes, a sentence's tokens and who wrote a sentence.
 import { useId } from "react";
-import { Badge } from "@/components/ui/badge.tsx";
-import { Link } from "@/components/ui/link.tsx";
-import { Tooltip, TooltipContent } from "@/components/ui/tooltip.tsx";
-import { entryPath, licenses, sentenceUrl, type Sentence, type SentenceToken, type Source, type Tag } from "@/api.ts";
+import { Badge } from "../ui/badge.tsx";
+import { Link } from "../ui/link.tsx";
+import { Tooltip, TooltipContent } from "../ui/tooltip.tsx";
+import { entryPath, licenses, sentenceUrl, type Sentence, type SentenceToken, type Source, type Tag } from "../../api.ts";
 
 /**
  * A tag as its code, an abbreviation whose description shows on hover or focus, with no script. The abbreviation

@@ -20,13 +20,13 @@ import {
   type Sentence,
   type Tag,
   type UsageLabels,
-} from "@/api.ts";
-import { Badge } from "@/components/ui/badge.tsx";
-import { cn } from "@/lib/utils.ts";
+} from "../../api.ts";
+import { Badge } from "../ui/badge.tsx";
+import { cn } from "../../lib/utils.ts";
 import { Code, Codes } from "./data.tsx";
 import { Furigana, alignFurigana, furiganaLines } from "./furigana.tsx";
 import { Glyph } from "./glyph.tsx";
-import { formLevel, shareLevel, uncountedTags } from "@/levels.ts";
+import { formLevel, shareLevel, uncountedTags } from "../../levels.ts";
 import { Dots, dotsWidth, LevelDots, LevelNote, type RatedKind } from "./frequency.tsx";
 import { roleClasses } from "./roles.tsx";
 import { ListedSentence, listedTranslation } from "./sentence.tsx";

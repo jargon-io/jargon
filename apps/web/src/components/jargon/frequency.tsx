@@ -1,7 +1,7 @@
 // How common a word or a character is: where it sits among its kind, its level, and how often it turns up in text.
-import type { FrequencyRank } from "@/api.ts";
-import { cn } from "@/lib/utils.ts";
-import { characterRating, levelName, levels, ratingLevel, zipfLevel, type Level, type Scale } from "@/levels.ts";
+import type { FrequencyRank } from "../../api.ts";
+import { cn } from "../../lib/utils.ts";
+import { characterRating, levelName, levels, ratingLevel, zipfLevel, type Level, type Scale } from "../../levels.ts";
 import { DistributionBlock, nearerEnd, pillClasses } from "./distribution.tsx";
 
 /**

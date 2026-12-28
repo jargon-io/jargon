@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
-import { isCut, isWhole, listFirst } from "@/bounds.ts";
+import { isCut, isWhole, listFirst } from "../../bounds.ts";
 import { listLink } from "./list-frame.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
-import { Link } from "@/components/ui/link.tsx";
-import { Separator } from "@/components/ui/separator.tsx";
-import { cn } from "@/lib/utils.ts";
+import { Badge } from "../ui/badge.tsx";
+import { Link } from "../ui/link.tsx";
+import { Separator } from "../ui/separator.tsx";
+import { cn } from "../../lib/utils.ts";
 
 const headwordSizes = { md: "text-3xl", lg: "text-5xl", xl: "text-7xl" } as const;
 

@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
-import { buttonVariants, type Button } from "@/components/ui/button.tsx";
-import { cn } from "@/lib/utils.ts";
+import { buttonVariants, type Button } from "./button.tsx";
+import { cn } from "../../lib/utils.ts";
 
 // shadcn/ui's Pagination. The repo has no icon package, so lucide's chevron and ellipsis paths are inlined.
 // The nav takes its label from the caller, since a page can hold more than one list.

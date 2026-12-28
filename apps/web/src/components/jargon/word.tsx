@@ -1,7 +1,7 @@
-import { Link } from "@/components/ui/link.tsx";
+import { Link } from "../ui/link.tsx";
 import { Attribution, Tokens } from "./data.tsx";
-import type { EntryForm, EntrySentence, Source } from "@/api.ts";
-import { cn } from "@/lib/utils.ts";
+import type { EntryForm, EntrySentence, Source } from "../../api.ts";
+import { cn } from "../../lib/utils.ts";
 import { listedTranslation } from "./sentence.tsx";
 import { WordHeadword, type HeadwordNode } from "./headword.tsx";
 

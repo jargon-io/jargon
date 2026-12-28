@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { cn } from "@/lib/utils.ts";
+import { cn } from "../../lib/utils.ts";
 
 // shadcn/ui's Table. Rows have no hover fill, since no row is a control, and cells wrap, so long glosses fit a phone.
 // A table wider than its container becomes a named, focusable region, so the keyboard can scroll it; one that fits adds no tab stop.

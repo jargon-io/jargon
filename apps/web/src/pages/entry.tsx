@@ -4,18 +4,18 @@
 // grammar points built on it and those whose explanations link it, its kanji, the words it's a part of, the words
 // read as it is and its sentences. Its readings are among the facets. One well holds how common the
 // word is, its levels and its kanji. On a phone the well sits above the ranked list.
-import { characterPath, type Entry } from "@/api.ts";
-import { paramHref } from "@/bounds.ts";
-import { FrequencyPanel } from "@/components/jargon/frequency.tsx";
-import { Furigana, Interlinear, alignFurigana } from "@/components/jargon/furigana.tsx";
-import { Block, BoundLink, FactList, MeaningLead } from "@/components/jargon/text.tsx";
-import { SenseList } from "@/components/jargon/rows.tsx";
-import { SentenceOutline } from "@/components/jargon/outline.tsx";
-import { standingClass, wordRole } from "@/components/jargon/roles.tsx";
-import { CharacterGrid } from "@/components/jargon/structure.tsx";
-import { cn } from "@/lib/utils.ts";
-import { NodeLayout, WellSection } from "@/components/jargon/well.tsx";
-import { ListBlock, listFacets, wallHref } from "@/components/jargon/wall.tsx";
+import { characterPath, type Entry } from "../api.ts";
+import { paramHref } from "../bounds.ts";
+import { FrequencyPanel } from "../components/jargon/frequency.tsx";
+import { Furigana, Interlinear, alignFurigana } from "../components/jargon/furigana.tsx";
+import { Block, BoundLink, FactList, MeaningLead } from "../components/jargon/text.tsx";
+import { SenseList } from "../components/jargon/rows.tsx";
+import { SentenceOutline } from "../components/jargon/outline.tsx";
+import { standingClass, wordRole } from "../components/jargon/roles.tsx";
+import { CharacterGrid } from "../components/jargon/structure.tsx";
+import { cn } from "../lib/utils.ts";
+import { NodeLayout, WellSection } from "../components/jargon/well.tsx";
+import { ListBlock, listFacets, wallHref } from "../components/jargon/wall.tsx";
 import { Pager, levelSchemes, schemeTitles } from "../App.tsx";
 
 export function EntryPage({ entry, url }: { entry: Entry; url: URL }) {

@@ -1,8 +1,8 @@
 // Furigana over the characters they read, not over the whole word: 食(た)べる, 学(がく)生(せい), 梅雨(つゆ).
 import { Fragment, useId, type CSSProperties, type ReactNode } from "react";
-import { Tooltip, TooltipContent } from "@/components/ui/tooltip.tsx";
-import { characterPath } from "@/api.ts";
-import { cn } from "@/lib/utils.ts";
+import { Tooltip, TooltipContent } from "../ui/tooltip.tsx";
+import { characterPath } from "../../api.ts";
+import { cn } from "../../lib/utils.ts";
 import { readingShapes, toHiragana } from "./readings.ts";
 import { markClasses } from "./roles.tsx";
 

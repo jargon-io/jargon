@@ -5,18 +5,18 @@
 // and its kanji: on a phone, the picture comes above the sentence, and the rest of the well after the outline, above
 // the list. Its labels, where, how and when it's used, follow it by name. The footer credits it, its translations, its
 // recordings, its picture and its labels at their source.
-import { characterPath, type SentenceDetail } from "@/api.ts";
-import { paramHref } from "@/bounds.ts";
-import { CharacterGrid } from "@/components/jargon/structure.tsx";
-import { SentenceOutline } from "@/components/jargon/sentence-outline.tsx";
-import { PictureDialog, PictureLink } from "@/components/jargon/media.tsx";
-import { MachineMark, UsageBadges } from "@/components/jargon/rows.tsx";
-import { RatingPanel, Translations, listedTranslation } from "@/components/jargon/sentence.tsx";
-import { SpeechPlayer } from "@/components/jargon/speech.tsx";
-import { FactList } from "@/components/jargon/text.tsx";
-import { ListBlock, listFacets, wallHref } from "@/components/jargon/wall.tsx";
+import { characterPath, type SentenceDetail } from "../api.ts";
+import { paramHref } from "../bounds.ts";
+import { CharacterGrid } from "../components/jargon/structure.tsx";
+import { SentenceOutline } from "../components/jargon/sentence-outline.tsx";
+import { PictureDialog, PictureLink } from "../components/jargon/media.tsx";
+import { MachineMark, UsageBadges } from "../components/jargon/rows.tsx";
+import { RatingPanel, Translations, listedTranslation } from "../components/jargon/sentence.tsx";
+import { SpeechPlayer } from "../components/jargon/speech.tsx";
+import { FactList } from "../components/jargon/text.tsx";
+import { ListBlock, listFacets, wallHref } from "../components/jargon/wall.tsx";
 import { Pager } from "../App.tsx";
-import { NodeLayout, WellSection } from "@/components/jargon/well.tsx";
+import { NodeLayout, WellSection } from "../components/jargon/well.tsx";
 
 export function SentencePage({ sentence, url }: { sentence: SentenceDetail; url: URL }) {
   const path = url.pathname + url.search;

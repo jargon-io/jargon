@@ -10,10 +10,10 @@ import {
   type SentenceToken,
   type SentenceWord,
   type SentenceWordUse,
-} from "@/api.ts";
-import { isWhole, listFirst } from "@/bounds.ts";
-import type { Level } from "@/levels.ts";
-import { cn } from "@/lib/utils.ts";
+} from "../../api.ts";
+import { isWhole, listFirst } from "../../bounds.ts";
+import type { Level } from "../../levels.ts";
+import { cn } from "../../lib/utils.ts";
 import { DistributionBlock, nearerEnd } from "./distribution.tsx";
 import { Furigana, furiganaLines, sentenceRuns, type SentenceRun } from "./furigana.tsx";
 import { bandClasses, bandOf, keyedRoles, markClasses, roleClasses, tagRole, underlinedBands, wordRole, type Band, type Role } from "./roles.tsx";

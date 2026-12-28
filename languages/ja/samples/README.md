@@ -17,3 +17,12 @@ The KRADFILE excerpt comes from the pinned jmdict-simplified archive. KRADFILE
 is copyright Michael Raine, James Breen and the Electronic Dictionary Research
 and Development Group and is used under
 [the Group's licence](https://www.edrdg.org/edrdg/licence.html).
+
+The JLPT CSV excerpts come from Jonathan Waller's unofficial vocabulary
+lists ([CC BY](http://www.tanos.co.uk/jlpt/sharing/)), mapped to JMdict by
+Stephen Kraus in [yomitan-jlpt-vocab](https://github.com/stephenmk/yomitan-jlpt-vocab)
+under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The wordfreq excerpt retains selected Japanese spellings in their original
+frequency bins. [wordfreq](https://github.com/rspeer/wordfreq) is by Robyn
+Speer, with data including [OPUS OpenSubtitles 2018](http://www.opensubtitles.org/),
+under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

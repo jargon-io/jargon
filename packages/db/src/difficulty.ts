@@ -65,15 +65,6 @@ export function wordRating(zipf: number | undefined, levels: readonly Level[] = 
   return fromZipf(zipf ?? zipfOfLevels(levels) ?? unknownZipf);
 }
 
-/** Fewest uses in the dataset's sentences that give a word a Zipf of its own: below it, a count says little. */
-export const corpusMinimum = 5;
-
-/** A fallback Zipf from the word's share of the dataset's tokens, above the minimum use count. */
-export function corpusZipf(uses: number, total: number): number | undefined {
-  if (uses < corpusMinimum || total <= 0) return undefined;
-  return Math.log10((uses / total) * 1e9);
-}
-
 /** A grammar point's rating, from its easiest level, or undefined when it has none a scheme maps. */
 export function grammarRating(levels: readonly Level[]): number | undefined {
   const zipf = zipfOfLevels(levels);

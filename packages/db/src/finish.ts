@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import type { TransactionSql } from "postgres";
 import { analyzeDataset, copy, insertSource, type Db } from "./dataset.ts";
-import { characterRating, corpusZipf, grammarRating, isKana, kanaUseRating, sentenceCuts, sentenceRating, wordRating, type Level } from "./difficulty.ts";
+import { characterRating, grammarRating, isKana, kanaUseRating, sentenceCuts, sentenceRating, wordRating, type Level } from "./difficulty.ts";
 import { KanjiRanks, countedSpellings, countedSpellingsSql, kanjiWords, kanjiWordsParams, kanjiWordsSql } from "./kanji-ranks.ts";
 import { tables } from "./schema.ts";
 import { searchText } from "./search.ts";
@@ -298,23 +298,17 @@ async function rate(db: Db): Promise<void> {
     given: "a lexeme's Zipf frequency and levels; a grammar point's levels; the lexemes a sentence's tokens link to, and the kanji of its links to names, ranked among the counted spellings' kanji",
   });
   const levels = (rows: { scheme: string; rank: number }[] | null): Level[] => (rows ?? []).map((l) => ({ scheme: l.scheme, rank: Number(l.rank) }));
-  const lexemes = await db<{ id: number; zipf: number | null; uses: number; total: number; levels: { scheme: string; rank: number }[] | null }[]>`
-    WITH uses AS (
-      SELECT lexeme_id, count(*)::integer AS uses FROM sentence_token WHERE lexeme_id IS NOT NULL GROUP BY lexeme_id
-    ), totals AS (
-      SELECT l.language, sum(u.uses)::bigint AS total FROM uses u JOIN lexeme l ON l.id = u.lexeme_id AND l.kind = 'word' GROUP BY l.language
-    )
+  const lexemes = await db<{ id: number; zipf: number | null; levels: { scheme: string; rank: number }[] | null }[]>`
     SELECT l.id,
       (SELECT max(f.value) FROM lexeme_frequency f WHERE f.lexeme_id = l.id AND f.scheme = 'zipf' AND f.written_form_id IS NOT NULL) AS zipf,
-      coalesce(u.uses, 0) AS uses, coalesce(t.total, 0)::float8 AS total,
       (SELECT json_agg(json_build_object('scheme', v.scheme, 'rank', v.rank)) FROM lexeme_level v WHERE v.lexeme_id = l.id) AS levels
-    FROM lexeme l LEFT JOIN uses u ON u.lexeme_id = l.id LEFT JOIN totals t ON t.language = l.language`;
+    FROM lexeme l`;
   await db.unsafe("CREATE UNLOGGED TABLE lexeme_rating (lexeme_id integer PRIMARY KEY, source_id text COLLATE \"C\" NOT NULL, rating real NOT NULL)");
   await copy(
     db,
     "lexeme_rating",
     ["lexeme_id", "source_id", "rating"],
-    lexemes.map((l) => [l.id, r.id, wordRating(l.zipf ?? corpusZipf(Number(l.uses), Number(l.total)), levels(l.levels))]),
+    lexemes.map((l) => [l.id, r.id, wordRating(l.zipf ?? undefined, levels(l.levels))]),
   );
 
   const points = await db<{ id: number; levels: { scheme: string; rank: number }[] | null }[]>`

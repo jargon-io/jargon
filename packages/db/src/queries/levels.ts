@@ -1,5 +1,5 @@
 // Five display levels for ratings and frequencies. Sentence levels are assigned by the dataset.
-import { cutLevel, wordRating, zipfOfRating } from "../difficulty.ts";
+import { cutLevel, wordRating } from "../difficulty.ts";
 import { uncountedFormTags } from "../kanji-ranks.ts";
 import type { EntryForm, EntryReading } from "./types.ts";
 
@@ -32,9 +32,6 @@ export const ratingLevel = (rating: number): Level => cutLevel(rating, levelCuts
 
 /** A Zipf value's level, by its rating. */
 export const zipfLevel = (zipf: number): Level => ratingLevel(zipfRating(zipf));
-
-/** The Zipf value a rating stands for: `zipfRating` the other way. */
-export const ratingZipf = zipfOfRating;
 
 /**
  * A character's rating, on the words' scale, from its frequency rank among kanji: the 160th most common rates as a

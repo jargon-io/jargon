@@ -95,6 +95,9 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     expect(word?.tokenized).toBeUndefined();
     expect(word?.headwordParts).toBeUndefined();
     expect((await dictionary.word("lexicon", "two"))?.senses?.[0]?.usage).toBeUndefined();
+    const uncounted = await dictionary.word("lexicon", "pair");
+    expect(uncounted).toBeDefined();
+    expect(uncounted?.frequency).toBeUndefined();
     expect(await dictionary.word("lexicon", "missing")).toBeUndefined();
   });
 

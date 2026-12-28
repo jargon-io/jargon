@@ -23,11 +23,10 @@ export function characterSearchRating(rank: number | undefined): number | undefi
  *   `meaningScale`. A character, which the index has no vector of, takes the similarity of the word written with it
  *   alone, when search by meaning found that word.
  * - common, 0 to 1: how common and easy the node is, from its rating on the dataset's Elo scale
- *   (`packages/db/src/difficulty.ts`), which a word takes from its Zipf value, else its level, else its uses in the
- *   sentences; a grammar point from its level; a sentence from its words and grammar. A character takes it from its
+ *   (`packages/db/src/difficulty.ts`). A word takes it from its Zipf value or its level, a grammar point from its level,
+ *   and a sentence from its words and grammar. A character takes it from its
  *   frequency rank among kanji. It's `commonShare.rating` of that, `commonShare.level` for a word's easiest level,
  *   `commonShare.flag` for JMdict's common flag and `commonShare.sentences` for how many sentences list the word.
- *   Words that share a spelling share its Zipf value: the level and the sentences tell 人【ひと】 (N5) from 人【じん】 (N1).
  * - dated: an archaic, obsolete or rare word, one matched by a rare, outdated or search-only spelling, or a character
  *   no counted word is written with.
  */

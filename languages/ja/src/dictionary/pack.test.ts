@@ -3,11 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildPack } from "@jargon/build";
 import { expect, test } from "vitest";
+import { ingestJlpt } from "./jlpt.ts";
 import type { JmdictFile } from "./jmdict.ts";
 import type { JmnedictFile } from "./jmnedict.ts";
 import type { Kanjidic2File } from "./kanjidic2.ts";
 import { buildJapanesePacks, ingestDictionary } from "./pack.ts";
 import { license, release } from "./pins.ts";
+import { decodeWordfreq, ingestWordfreq, shareWordfreq } from "./wordfreq.ts";
 
 async function sample<T>(name: string): Promise<T> {
   return JSON.parse(await readFile(new URL(`../../samples/${name}.json`, import.meta.url), "utf8")) as T;
@@ -58,8 +60,11 @@ test.skipIf(!url)("builds dictionary rows from the three pinned excerpts", async
       const nameRows = await db`
         SELECT l.kind, st.kind AS tag_kind, st.tag, g.language, g.text
         FROM lexeme l JOIN sense s ON s.lexeme_id = l.id JOIN sense_tag st ON st.sense_id = s.id
-        JOIN gloss g ON g.sense_id = s.id WHERE l.source_id = 'jmnedict'`;
-      expect(nameRows).toEqual([{ kind: "name", tag_kind: "name-type", tag: "given", language: "en", text: "Chusen" }]);
+        JOIN gloss g ON g.sense_id = s.id WHERE l.source_id = 'jmnedict' ORDER BY l.source_ref`;
+      expect(nameRows).toEqual([
+        { kind: "name", tag_kind: "name-type", tag: "given", language: "en", text: "Chusen" },
+        { kind: "name", tag_kind: "name-type", tag: "surname", language: "en", text: "Hashi" },
+      ]);
 
       const kanjiVariant = await db`
         SELECT target.text FROM character_variant v JOIN character target ON target.codepoint = v.variant_codepoint
@@ -75,9 +80,64 @@ test.skipIf(!url)("builds dictionary rows from the three pinned excerpts", async
     });
 
     expect(pack.sources.map(({ id }) => id)).toEqual(["form-chars", "jmdict", "jmnedict", "kanjidic2"]);
-    expect(pack.rowCounts.lexeme).toBe(5);
+    expect(pack.rowCounts.lexeme).toBe(8);
     expect(pack.rowCounts).not.toHaveProperty("character_stroke_count");
-    expect(pack.rowCounts).not.toHaveProperty("lexeme_frequency");
+    expect(pack.rowCounts.lexeme_frequency).toBe(4);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test.skipIf(!url)("builds JLPT levels and reference frequencies from pinned excerpts", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "jargon-ja-reference-test-"));
+  const [words, names, kanji] = await Promise.all([
+    sample<JmdictFile>("jmdict"), sample<JmnedictFile>("jmnedict"), sample<Kanjidic2File>("kanjidic2"),
+  ]);
+  const excerpts = new URL("../../samples/", import.meta.url);
+  try {
+    const pack = await buildPack(url!, join(directory, "ja"), { id: "ja", version: release, license, dependencies: [] }, async (db) => {
+      await ingestDictionary(db, { jmdict: () => words, jmnedict: () => names, kanjidic2: () => kanji });
+      const lists = await Promise.all(["N1", "N5"].map(async (level) => ({
+        level, csv: await readFile(new URL(`jlpt-${level.toLowerCase()}.csv`, excerpts), "utf8"),
+      })));
+      expect(await ingestJlpt(db, lists)).toEqual({ rows: 2, noEntry: 1, missing: 1, multiLevel: 1 });
+      expect(await db`
+        SELECT l.source_ref, a.level, a.rank FROM lexeme_level a JOIN lexeme l ON l.id = a.lexeme_id ORDER BY l.source_ref
+      `).toEqual([
+        { source_ref: "1000320", level: "N5", rank: 1 },
+        { source_ref: "1358280", level: "N5", rank: 1 },
+      ]);
+
+      const frequencies = decodeWordfreq(await readFile(new URL("wordfreq.msgpack.gz", excerpts)));
+      await ingestWordfreq(db, frequencies);
+      expect(await shareWordfreq(db)).toEqual({ lexemes: 4, shared: 1, sharing: 2 });
+      expect(await db`
+        SELECT l.source_ref, f.text, a.value FROM lexeme_frequency a
+        JOIN written_form f ON f.id = a.written_form_id JOIN lexeme l ON l.id = a.lexeme_id
+        WHERE a.source_id = 'wordfreq-shares' ORDER BY l.source_ref
+      `).toEqual([
+        { source_ref: "1000320", text: "あそこ", value: 4.54 },
+        { source_ref: "1237410", text: "橋", value: 4.54 },
+        { source_ref: "1358280", text: "食べる", value: 4.92 },
+        { source_ref: "2151440", text: "橋", value: 3.54 },
+      ]);
+      expect(await db`
+        SELECT f.text, a.scheme, a.value FROM written_form_frequency a
+        JOIN written_form f ON f.id = a.written_form_id JOIN lexeme l ON l.id = f.lexeme_id
+        WHERE a.source_id = 'wordfreq' AND l.source_ref IN ('1358280', '1237410') ORDER BY a.value DESC
+      `).toEqual([
+        { text: "食べる", scheme: "zipf", value: 4.92 },
+        { text: "橋", scheme: "zipf", value: 4.58 },
+        { text: "はし", scheme: "spelling", value: 3.51 },
+        { text: "たべる", scheme: "spelling", value: 3.18 },
+      ]);
+      expect(await db`
+        SELECT f.text FROM written_form_frequency a JOIN written_form f ON f.id = a.written_form_id WHERE f.text = '彼処'
+      `).toEqual([]);
+    });
+    expect(pack.sources.map(({ id }) => id)).toEqual([
+      "form-chars", "jlpt-waller", "jmdict", "jmnedict", "kanjidic2", "wordfreq", "wordfreq-shares",
+    ]);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

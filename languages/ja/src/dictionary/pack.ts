@@ -2,6 +2,7 @@ import { lstat, rm } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { buildPack, fetchPinned, readArchiveJson, type Db, type PackManifest } from "@jargon/build";
 import { formCharacters } from "./form-characters.ts";
+import { ingestJlpt, jlpt } from "./jlpt.ts";
 import { ingestJmdict, type JmdictFile } from "./jmdict.ts";
 import { ingestJmnedict, type JmnedictFile } from "./jmnedict.ts";
 import { ingestJoyo, pinnedJoyo } from "./joyo.ts";
@@ -10,6 +11,7 @@ import { ingestKanjivg, kanjivg } from "./kanjivg.ts";
 import { ingestKradfile, kradfile, type KradfileFile } from "./kradfile.ts";
 import { LexiconRows } from "./lexicon.ts";
 import { license, pins, release } from "./pins.ts";
+import { decodeWordfreq, ingestWordfreq, shareWordfreq, wordfreq } from "./wordfreq.ts";
 
 export async function ingestDictionary(db: Db, read: {
   kanjidic2: () => Kanjidic2File;
@@ -42,9 +44,11 @@ export async function buildJapanesePacks(
   const componentsOutput = `${output}-${kradfile.id}`;
   await Promise.all([output, strokesOutput, componentsOutput].map(requireNewDirectory));
   const joyo = pinnedJoyo();
-  const [kanji, words, names, strokes, components] = await Promise.all([
+  const [kanji, words, names, strokes, components, frequencies, levels] = await Promise.all([
     fetchPinned(pins.kanjidic2, options), fetchPinned(pins.jmdict, options), fetchPinned(pins.jmnedict, options),
     fetchPinned(kanjivg, options), fetchPinned(kradfile, options),
+    fetchPinned(wordfreq, options),
+    Promise.all(jlpt.files.map(async (file) => ({ level: file.level, csv: (await fetchPinned(file, options)).toString("utf8") }))),
   ]);
   let known = new Set<number>();
   const ja = await buildPack(url, output, { id: "ja", version: release, license, dependencies: [] }, async (db) => {
@@ -54,6 +58,17 @@ export async function buildJapanesePacks(
       jmnedict: () => readArchiveJson(names, pins.jmnedict.member) as JmnedictFile,
     });
     await ingestJoyo(db, joyo, known);
+    const jlptReport = await ingestJlpt(db, levels);
+    console.log(
+      `${jlpt.id}: ${jlptReport.rows} entries, ${jlptReport.multiLevel} repeats from easier lists, ` +
+      `${jlptReport.noEntry} rows without a JMdict ID, ${jlptReport.missing} IDs absent from the dictionary`,
+    );
+    const spellingReport = await ingestWordfreq(db, decodeWordfreq(frequencies));
+    const sharesReport = await shareWordfreq(db);
+    console.log(
+      `${wordfreq.id}: ${sharesReport.lexemes} entries with frequency, ${spellingReport.multiForm} with multiple counted spellings, ` +
+      `${sharesReport.shared} shared spellings across ${sharesReport.sharing} entries`,
+    );
   });
   const dependencies = [{ id: ja.id, contentHash: ja.contentHash }];
   const written = [output];

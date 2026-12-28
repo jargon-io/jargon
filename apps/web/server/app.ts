@@ -4,11 +4,13 @@ import { etag } from "hono/etag";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { schemaVersion } from "@jargon/db";
 import { pages, type PageDictionary, type View } from "./routes.ts";
+import type { SemanticSearch } from "./semantic-search.ts";
 
 type RenderPage = (view: View) => Promise<string> | string;
 
 interface AppOptions {
   dictionary: () => PageDictionary | undefined;
+  semantic?: () => SemanticSearch | undefined;
   render: RenderPage;
   assetRoot?: string;
 }
@@ -16,7 +18,7 @@ interface AppOptions {
 // Database requests occupy a slot until their reads and rendering finish. Assets and probes bypass the limit.
 const requestLimit = 6;
 
-export function createApp({ dictionary, render, assetRoot }: AppOptions) {
+export function createApp({ dictionary, semantic, render, assetRoot }: AppOptions) {
   const app = new Hono();
   app.use(compress());
   app.get("/livez", (c) => c.text("OK", 200, { "Cache-Control": "no-store" }));
@@ -62,7 +64,7 @@ export function createApp({ dictionary, render, assetRoot }: AppOptions) {
 
         active++;
         try {
-          const view = await page.load(db, c.req.param(), url);
+          const view = await page.load(db, c.req.param(), url, semantic?.());
           if (view) return c.html(await render(view));
           return c.html(await render({ kind: "error", title: page.missing ?? "No such page.", url }), 404);
         } finally {

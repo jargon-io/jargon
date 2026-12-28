@@ -1,12 +1,14 @@
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { serve } from "@hono/node-server";
-import type { Entry, SentenceDetail, SentenceSpeech, Source } from "@jargon/db";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import type { Dictionary, Entry, SearchResult, SentenceDetail, SentenceSpeech, Source } from "@jargon/db";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { characterPath, entryPath, grammarPath, modelsPath, sentencePath, sourcePath, sourcesPath } from "../src/links.ts";
 import { render } from "../src/render.tsx";
 import { createApp } from "./app.ts";
 import type { PageDictionary } from "./routes.ts";
+import { createSemanticSearch } from "./semantic-search.ts";
+import type { EmbedApi } from "./semantic.ts";
 import { openDictionary } from "./startup.ts";
 
 const source: Source = {
@@ -186,6 +188,138 @@ describe("HTTP pages", () => {
     });
     expect(response.status).toBe(404);
     expect(await response.text()).toContain('<meta name="turbo-visit-control" content="reload"/>');
+  });
+});
+
+describe("search by meaning", () => {
+  const model: Source = { ...source, id: "embeddings", name: "Embedding model", kind: "model" };
+  const index = { model: "test/model", dimensions: 4, queryPrefix: "query: ", sourceId: model.id };
+  const score = { score: 1, text: 0, meaning: 1, common: 0, dated: 0 };
+  const related = {
+    kind: "word",
+    word: { ...wordAddress, language: "ja", headword: "食う" },
+    match: { meaning: { similarity: 1 }, score },
+  } satisfies SearchResult;
+  const api: EmbedApi = async (_model, input) => input.map(() => [1, 0, 0, 0]);
+
+  async function setup(embed: EmbedApi | undefined, semanticIndex: Dictionary["semanticIndex"]) {
+    const home = async () => ({
+      words: [], characters: [{ text: "一", language: "ja" }], characterLevel: { scheme: "grade", level: "1" }, sources: [source],
+    });
+    const search = vi.fn<Dictionary["search"]>(async (query, page = 1, size = 16, vector) => {
+      const base = await dictionary.search(query);
+      const hits = query === "食べる" ? [related] : Array.from({ length: size }, (_, i) => ({
+        ...related, word: { ...related.word, ref: String(i) },
+      }));
+      return {
+        ...base,
+        results: vector ? hits : [],
+        page: { page, size, total: vector ? 20 : 0 },
+        sources: vector ? [source, model] : [],
+      };
+    });
+    const db = { ...dictionary, home, search, semanticIndex, sources: (ids?: string[]) => [source, model].filter((s) => !ids || ids.includes(s.id)) };
+    const shell = await readFile(new URL("../index.html", import.meta.url), "utf8");
+    const semantic = createSemanticSearch(db, embed);
+    const app = createApp({ dictionary: () => db, semantic: () => semantic, render: (view) => render(view, shell) });
+    return { app, search };
+  }
+
+  test("passes the query vector and search filters, then labels a result found by meaning", async () => {
+    const embed = vi.fn(api);
+    const { app, search } = await setup(embed, index);
+    const response = await app.request("/search?q=%20食べる%20&kind=word");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toMatch(/食う[\s\S]*By meaning/);
+    expect(embed).toHaveBeenCalledWith(index.model, ["query: 食べる"]);
+    expect(search).toHaveBeenCalledWith("食べる", 1, undefined, Int8Array.of(127, 0, 0, 0), { kind: "word", level: [], reading: undefined });
+  });
+
+  test("draws two topics with ten unfaceted results each, links and credit", async () => {
+    const embed = vi.fn(api);
+    const { app, search } = await setup(embed, index);
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.99);
+    try {
+      const response = await app.request("/");
+      expect(response.status).toBe(200);
+      const html = await response.text();
+      expect(html).toContain('aria-label="rain"');
+      expect(html).toContain('aria-label="cooking in the kitchen"');
+      expect(html).toContain('href="/search?q=rain"');
+      expect(html).toContain('href="/search?q=cooking%20in%20the%20kitchen"');
+      expect(html.match(/href="\/entry\/dictionary\/\d+"/g)).toHaveLength(20);
+      expect(html).toContain(`${modelsPath}#${model.id}`);
+      expect(html).not.toContain('aria-label="Characters"');
+      for (const title of ["rain", "cooking in the kitchen"]) {
+        expect(search).toHaveBeenCalledWith(title, 1, 10, Int8Array.of(127, 0, 0, 0), {}, false);
+      }
+      await app.request("/");
+      expect(search).toHaveBeenCalledTimes(2);
+      random.mockReturnValue(0);
+      const next = await app.request("/");
+      expect(await next.text()).toContain('aria-label="trains and stations"');
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  test.each([
+    { key: false, data: true },
+    { key: true, data: false },
+  ])("falls back without embeddings when key=$key and index=$data", async ({ key, data }) => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const embed = vi.fn(api);
+    try {
+      const { app, search } = await setup(key ? embed : undefined, data ? index : undefined);
+      expect(await (await app.request("/")).text()).toContain('aria-label="Characters"');
+      expect((await app.request("/search?q=食べる")).status).toBe(200);
+      expect(search.mock.calls[0]?.[3]).toBeUndefined();
+      expect(embed).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  test("falls back on API errors and logs at most once per minute", async () => {
+    const { app, search } = await setup(async () => { throw new Error("API unavailable"); }, index);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    try {
+      expect((await app.request("/search?q=食べる")).status).toBe(200);
+      expect(search.mock.calls[0]?.[3]).toBeUndefined();
+      expect(await (await app.request("/")).text()).toContain('aria-label="Characters"');
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledWith("Search embedding failed", "API unavailable");
+      now.mockReturnValue(60_000);
+      expect((await app.request("/search?q=食べる")).status).toBe(200);
+      expect(log).toHaveBeenCalledTimes(2);
+    } finally {
+      log.mockRestore();
+      now.mockRestore();
+    }
+  });
+
+  test("search waits at most 1.5 seconds, then reuses a vector that finishes late", async () => {
+    let finish!: (vector: number[][]) => void;
+    const pending = new Promise<number[][]>((resolve) => { finish = resolve; });
+    const embed = vi.fn(() => pending);
+    const { app, search } = await setup(embed, index);
+    vi.useFakeTimers();
+    try {
+      const response = app.request("/search?q=食べる");
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(search).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await response).status).toBe(200);
+      expect(search.mock.calls[0]?.[3]).toBeUndefined();
+      finish([[1, 0, 0, 0]]);
+      const later = await app.request("/search?q=食べる");
+      expect(await later.text()).toContain("By meaning");
+      expect(embed).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

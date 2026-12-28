@@ -41,7 +41,10 @@ After a crash or power loss, run
   `ja` and `tatoeba`, set `OPENROUTER_API_KEY` on `web`, then
   [reload the dataset](#update). The default Compose setup serves text search.
   The pack adds a 241 MiB download. Allow about 2 GiB of Postgres storage.
-  Building the vector indexes took 5 min 35 s in the release check.
+  Building the vector indexes took 5 min 35 s in the release check, with two
+  parallel workers. The default setup uses none, so expect it to take longer. To
+  use two, set `JARGON_INDEX_WORKERS: "2"` on `load` and raise `db`'s
+  `shm_size` to `2g`.
   Each new query sent to OpenRouter is a paid call.
   [Pack details](packs.md#search-by-meaning)
 - Image version: each build is also tagged

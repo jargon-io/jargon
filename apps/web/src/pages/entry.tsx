@@ -2,12 +2,11 @@ import type { Entry, EntryParts } from "@jargon/db";
 import { Furigana, Interlinear, alignFurigana } from "../components/jargon/furigana.tsx";
 import { standingClass, wordRole } from "../components/jargon/roles.tsx";
 import { NodeLayout, WellSection } from "../components/jargon/well.tsx";
-import { listHref } from "../components/jargon/list.tsx";
 import { RelatedList } from "../components/jargon/related-list.tsx";
 import { CharacterGrid, FrequencyPanel } from "../components/jargon/summary.tsx";
 import { Link } from "../components/ui/link.tsx";
 import { isCut, isWhole } from "../bounds.ts";
-import { characterPath, entryPath } from "../links.ts";
+import { characterPath, entryPath, listHref } from "../links.ts";
 
 function WordOutline({ parts, language }: { parts: EntryParts; language: string }) {
   if (!parts.words.length && !parts.grammar.length) return null;

@@ -1,12 +1,11 @@
 import type { Character } from "@jargon/db";
 import { ExplodedGlyph, PartMap } from "../components/jargon/anatomy.tsx";
 import { FactList } from "../components/jargon/facts.tsx";
-import { listHref } from "../components/jargon/list.tsx";
 import { RelatedList } from "../components/jargon/related-list.tsx";
 import { CharacterGrid, FrequencyPanel } from "../components/jargon/summary.tsx";
 import { NodeLayout, WellSection } from "../components/jargon/well.tsx";
 import { Link } from "../components/ui/link.tsx";
-import { characterPath } from "../links.ts";
+import { characterPath, listHref } from "../links.ts";
 import { listOver } from "../bounds.ts";
 
 const readingNames: Record<string, string> = { on: "On", kun: "Kun", nanori: "Names" };

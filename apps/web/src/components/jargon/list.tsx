@@ -1,6 +1,7 @@
 import { lastPage, type GrammarExplanation, type ListedNode, type NodeListFilter, type NodeListItem, type NodeListFacets, type Page } from "@jargon/db";
 import { createElement, type ReactNode } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu.tsx";
+import { listHref } from "../../links.ts";
 import { selectedLevels, toggleLevel } from "../../levels.ts";
 import { NodeResult, nodeKey } from "./results.tsx";
 
@@ -21,16 +22,6 @@ export function ListFrame({ children }: { children: ReactNode }) {
     "data-controller": "list",
     "data-action": "turbo:frame-load->list#focus",
   }, children);
-}
-
-export function listHref(url: URL, changes: Record<string, string | number | undefined>): string {
-  const params = new URLSearchParams(url.search);
-  for (const [key, value] of Object.entries(changes)) {
-    if (value === undefined) params.delete(key);
-    else params.set(key, String(value));
-  }
-  const query = params.toString();
-  return url.pathname + (query ? `?${query}` : "");
 }
 
 function Facet({

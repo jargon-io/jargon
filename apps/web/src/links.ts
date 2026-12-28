@@ -11,3 +11,13 @@ export const characterPath = (text: string) => characterPattern.replace(":text",
 export const grammarPath = (slug: string) => grammarPattern.replace(":slug", () => encodeURIComponent(slug));
 export const sentencePath = ({ sourceId, ref }: { sourceId: string; ref: string }) =>
   sentencePattern.replace(":source", () => encodeURIComponent(sourceId)).replace(":ref", () => encodeURIComponent(ref));
+
+export function listHref(url: URL, changes: Record<string, string | number | undefined>): string {
+  const params = new URLSearchParams(url.search);
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === undefined) params.delete(key);
+    else params.set(key, String(value));
+  }
+  const query = params.toString();
+  return url.pathname + (query ? `?${query}` : "");
+}

@@ -1,11 +1,10 @@
 import type { SentenceDetail } from "@jargon/db";
 import type { ReactNode } from "react";
 import { Furigana, alignFurigana } from "./furigana.tsx";
-import { listHref } from "./list.tsx";
 import { standingClass, tagRole } from "./roles.tsx";
 import { Link } from "../ui/link.tsx";
 import { isCut, isWhole } from "../../bounds.ts";
-import { entryPath, grammarPath } from "../../links.ts";
+import { entryPath, grammarPath, listHref } from "../../links.ts";
 
 export function SentenceOutline({ sentence, children }: { sentence: SentenceDetail; children: ReactNode }) {
   const { text, tokens, words, grammar, language } = sentence;

@@ -139,9 +139,11 @@ export function prepare(input: Input, items: Sample[]) {
     ]);
     return `Glossary [entry, spellings, readings, [[parts of speech, glosses], ...]]\n${JSON.stringify(words)}\nAnalyzer tokens [span, surface, reading, part of speech, inflection, lemma, lemma reading]\nSentences\n${JSON.stringify(rows)}`;
   };
+  const system = `Grammar [slug, pattern, summary]\n${grammar}\n\n${instructions}`;
   return {
     items: items.map(({ text, tokens }) => ({ text, hints: tokens.length })),
-    prompt, system: `Grammar [slug, pattern, summary]\n${grammar}\n\n${instructions}${grammarInstructions}`,
+    prompt, system: system + grammarInstructions,
     promptVersion, reference, lexiconVersion: `ja@${hash(JSON.stringify(input.lexicon))}`,
+    comparisonPrompt: { system, promptVersion: "annotate-3" },
   };
 }

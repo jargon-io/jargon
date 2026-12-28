@@ -10,7 +10,7 @@ The runner reads a pinned Japanese sample and writes one annotation per sentence
 
 Candidate lookup uses analyzer token spans, their readings and lemmas, and individual kanji. A multi-token span can end in the final token's lemma. The glossary keeps every sense in order and shows its first two glosses.
 
-The prompt asks for every applicable grammar point, including basic particles. For the `annotator` run, `particle-points.json` also adds exact occurrences from validated JMdict entries and sense numbers when the grammar list contains the mapped point. An existing point at the same span counts once. `annotation.by.grammarRule` identifies the mapping by content hash.
+The `annotator` prompt asks for every applicable grammar point, including basic particles. `particle-points.json` also adds exact occurrences from validated JMdict entries and sense numbers when the grammar list contains the mapped point. An existing point at the same span counts once. `annotation.by.grammarRule` identifies the mapping by content hash. The gold and cheap runs use the comparison prompt and record their model answers without the mapping.
 
 ## Estimate and run
 
@@ -42,7 +42,7 @@ pnpm --filter @jargon/ja annotate --input /path/to/input.json --plan /path/to/pl
   --out /path/to/results --report --baseline /path/to/baseline.jsonl
 ```
 
-`gold.jsonl` contains per-field gold and all three model answers. The fields use serialized span or grammar occurrence keys. A null value marks an undecided position. The file omits agreed absences. Omitted grammar positions are undecided if `grammarAbsenceKnown` is false. Each row includes its split. Join the annotation and gold rows to `attribution.jsonl` on `key` for sentence and translation credits. `gold-review.md` lists disagreements, missing answers and up to 50 unanimous records. `gold-spot-check.md` shows up to 50 per-field gold sentences.
+`gold.jsonl` contains per-field gold and all three model answers. The fields use serialized span or grammar occurrence keys. A null value marks an undecided position. The file omits agreed absences. Omitted grammar positions are undecided if `grammarAbsenceKnown` is false. Each row includes its split. Join the annotation and gold rows to `attribution.jsonl` on `key` for sentence and translation credits. `gold-review.md` lists disagreements, missing answers and up to 50 unanimous records. `gold-spot-check.md` shows up to 50 per-field gold sentences. Both review files show the development split until the annotator has returned all gold records.
 
 The runner keeps a sentence when its units tile the text and its linked entries exist. It drops invalid readings, senses, grammar occurrences and stray reasons, and keeps the raw completion in the journal when it drops a field or rejects a sentence. The report counts drops by field and run. A dropped scored field counts as a miss. Gold records with drops go to human review.
 

@@ -71,7 +71,7 @@ async function main() {
   if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > samples.size)) {
     throw new Error("--limit must be a positive integer no greater than the sample size");
   }
-  const prepared = prepare(input, input.samples);
+  const { comparisonPrompt, ...prepared } = prepare(input, input.samples);
   const goldTexts = new Set(goldSamples.map(({ text }) => text));
   const goldItems = prepared.items.filter(({ text }) => goldTexts.has(text));
   const inputVersion = hash(inputBytes);
@@ -81,7 +81,7 @@ async function main() {
     const reasoning = plan[name].reasoning ?? (plan[name].disableReasoning === true ? { effort: "none" as const } : undefined);
     const run = { ...prepared, model, provider, rates, batchSize, attempts, reasoning, cache, maxInputTokens,
       rejectionRate, inputVersion, items: name.startsWith("gold-") ? goldItems : prepared.items,
-      ...(name === "annotator" ? { grammarBySense: particlePoints } : {}) };
+      ...(name === "annotator" ? { grammarBySense: particlePoints } : comparisonPrompt) };
     return [name, limit !== undefined && !probeResults ? asProbe(run) : run];
   }));
   const chosen = values.run;
@@ -189,8 +189,11 @@ async function main() {
     writeRecords(join(out, "calls.jsonl"), runNames.flatMap((name) => callRows(name, plan[name].model, audits.get(name)!)));
     const lexicon = new Map(input.lexicon.map((word) => [word.entry, word]));
     const points = new Map(input.grammar.map((point) => [point.slug, point]));
-    writeReview(join(out, "gold-review.md"), disputes, unanimous.slice(0, 50), reviewers, samples, lexicon, points);
-    writeSpotChecks(join(out, "gold-spot-check.md"), gold, goldKeys, samples, lexicon, points);
+    const reviewKeys = goldKeys.every((key) => audits.get("annotator")!.records.has(key)) ? goldKeys : developmentKeys;
+    const reviewSet = new Set(reviewKeys);
+    writeReview(join(out, "gold-review.md"), disputes.filter((key) => reviewSet.has(key)),
+      unanimous.filter((key) => reviewSet.has(key)).slice(0, 50), reviewers, samples, lexicon, points);
+    writeSpotChecks(join(out, "gold-spot-check.md"), gold, reviewKeys, samples, lexicon, points);
     writeFileSync(join(out, "report.json"), json(report) + "\n");
     console.log(json(report));
     return;

@@ -223,7 +223,7 @@ describe.skipIf(!adminUrl)("dataset load", () => {
         }
       });
 
-      // Observe the setting in the loader's transaction as each relevant table is created.
+      // Observe the setting as each table is created. Event triggers require the same superuser role used to install vector.
       await sql.unsafe(`
         CREATE TABLE public.finish_settings (relation text PRIMARY KEY, nestloop text NOT NULL);
         CREATE FUNCTION public.record_finish_setting() RETURNS event_trigger LANGUAGE plpgsql AS $$
@@ -259,8 +259,16 @@ describe.skipIf(!adminUrl)("dataset load", () => {
         ["search", "ratings", "indexes", "analyze"].map((step) => expect.stringMatching(new RegExp(`^finish: ${step} [\\d.]+ s$`))),
       );
     } finally {
-      await sql.end();
-      await rm(dir, { recursive: true, force: true });
+      try {
+        await sql.unsafe(`
+          DROP EVENT TRIGGER IF EXISTS record_finish_setting;
+          DROP FUNCTION IF EXISTS public.record_finish_setting();
+          DROP TABLE IF EXISTS public.finish_settings;
+        `);
+      } finally {
+        await sql.end();
+        await rm(dir, { recursive: true, force: true });
+      }
     }
   }, 30_000);
 });

@@ -141,6 +141,8 @@ export interface Sentence {
 export interface SentenceSpeech {
   /** Where the file is: the media bucket's URL for generated speech, or the source's URL. */
   url: string;
+  /** Where the media bucket serves the slower versions of this recording. */
+  slowUrls?: Partial<Record<0.5 | 0.75, string>>;
   /** Its MIME type: `audio/mpeg`. */
   mime: string;
   durationMs?: number;

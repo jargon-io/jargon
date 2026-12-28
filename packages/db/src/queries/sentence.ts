@@ -1,5 +1,6 @@
 import { wordRating } from "../difficulty.ts";
 import { inflection, shortCausative } from "../japanese/inflection.ts";
+import { mediaBaseUrl, pinnedSpeechName, slowSpeechName, slowSpeechRates } from "../speech-files.ts";
 import { entryCharacters } from "./character.ts";
 import type { QueryContext, Row } from "./context.ts";
 import { crowding, levelStarts } from "./distribution.ts";
@@ -53,10 +54,17 @@ export function mediaUrl(m: Row): string | undefined {
   const url = str(m.file_url);
   if (!/^https?:\/\//.test(url)) return undefined;
   const base = process.env.JARGON_MEDIA_BASE_URL?.replace(/\/+$/, "");
-  const defaultBase = "https://media.jargon.io/";
+  const defaultBase = `${mediaBaseUrl}/`;
   return base && /^https?:\/\//.test(base) && url.startsWith(defaultBase)
     ? `${base}/${url.slice(defaultBase.length)}`
     : url;
+}
+
+function slowUrls(m: Row, url: string): SentenceSpeech["slowUrls"] {
+  const original = pinnedSpeechName(str(m.file_url));
+  if (!original) return undefined;
+  const base = url.slice(0, -original.length);
+  return Object.fromEntries(slowSpeechRates.map((rate) => [rate, `${base}${slowSpeechName(original, rate)}`]));
 }
 
 // Sentences with their translations and their tokens, in the order asked: a token `marks` picks is marked, every other linked token links to its entry.
@@ -111,10 +119,13 @@ export async function linkedSentences(ctx: QueryContext,
   const speechOf = groupBy(speech, "sentence_id");
   return sentenceIds.map((id) => {
     const row = byId.get(id)!;
-    const urlOf = (m: Row) => mediaUrl(m);
-    const spoken = (speechOf.get(id) ?? []).filter((m) => urlOf(m) !== undefined).map(
-      (m): SentenceSpeech => ({
-        url: urlOf(m)!,
+    const spoken = (speechOf.get(id) ?? []).flatMap((m): SentenceSpeech[] => {
+      const url = mediaUrl(m);
+      if (!url) return [];
+      const variants = slowUrls(m, url);
+      return [{
+        url,
+        ...(variants ? { slowUrls: variants } : {}),
         mime: str(m.mime),
         ...(m.duration_ms == null ? {} : { durationMs: Number(m.duration_ms) }),
         ...(Array.isArray(m.peaks) ? { peaks: m.peaks.map(Number) } : {}),
@@ -129,8 +140,8 @@ export async function linkedSentences(ctx: QueryContext,
         licenseUrl: str(m.license_url),
         // A model spoke it: the page marks it with the icon a model's translation carries.
         ...(m.kind === "model" ? { machine: str(m.model_name ?? m.source_id), ...(m.voice == null ? {} : { voice: str(m.voice) }) } : {}),
-      }),
-    );
+      }];
+    });
     const labelled = labels.get(id);
     const sentence: EntrySentence = {
       ...rowSentence(row),

@@ -8,6 +8,7 @@ export { loadDataset, type LoadOptions } from "./load.ts";
 export { searchText } from "./search.ts";
 export { schemaVersion } from "./versions.ts";
 export { Dictionary, type OpenOptions } from "./queries/dictionary.ts";
+export type { RecordingSentence } from "./queries/recording.ts";
 export { type SemanticIndex } from "./queries/context.ts";
 export { type HomeOptions } from "./queries/home.ts";
 export { type ListRequest } from "./queries/node-list.ts";

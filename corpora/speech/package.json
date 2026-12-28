@@ -6,9 +6,9 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
-    "@jargon/build": "workspace:*"
-  },
-  "devDependencies": {
-    "@jargon/db": "workspace:*"
+    "@jargon/annotate": "workspace:*",
+    "@jargon/build": "workspace:*",
+    "@jargon/db": "workspace:*",
+    "mpg123-decoder": "1.0.3"
   }
 }

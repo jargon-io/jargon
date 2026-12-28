@@ -12,31 +12,32 @@ Candidate lookup uses analyzer token spans, their readings and lemmas, and indiv
 
 The `annotator` prompt asks for every applicable grammar point, including basic particles. `particle-points.json` also adds exact occurrences from validated JMdict entries and sense numbers when the grammar list contains the mapped point. An existing point at the same span counts once. `annotation.by.grammarRule` identifies the mapping by content hash. The gold and cheap runs use the comparison prompt and record their model answers without the mapping.
 
-## Contribute sentence annotations
+## Work from files
 
-Ask for a batch JSON file and its pinned input. On a shared queue, use
-`pnpm --filter @jargon/ja annotate:batch claim --input INPUT --out QUEUE`
-to get the next batch. Use the same queue options as its maintainer.
+### Contribute sentence annotations
 
-Give the file to a coding agent or send its `system` and `user` messages to
-an API or local model. Save the reply as `answer.json` using the batch's
-`answerSchema`. Copy `version`, `task` and `batchId` from the batch. Record the
-full model ID and route.
+1. Get a batch JSON file and its pinned input. On a shared queue, use
+   `pnpm --filter @jargon/ja annotate:batch claim --input INPUT --out QUEUE`
+   with the maintainer's queue options.
+2. Give the batch to a coding agent, or send its `system` and `user` messages
+   to an API or local model. Save the reply as `answer.json` using the batch's
+   `answerSchema`. Copy `version`, `task` and `batchId` from the batch and record
+   the full model ID and route.
+3. Check the answer using the pinned input and the batch file. The check runs
+   locally without a queue, credentials or network.
 
-```sh
-pnpm --filter @jargon/ja annotate:batch check --input input.json \
-  --batch batch.json --answer answer.json
-```
+   ```sh
+   pnpm --filter @jargon/ja annotate:batch check --input input.json \
+     --batch batch.json --answer answer.json
+   ```
 
-The check runs locally with the two files and the pinned input. Send
-`answer.json` to the person who supplied the batch for import. If the check
-reports both accepted and rejected sentences, the accepted ones can still be
-imported.
-See the [file format and queue commands](#work-from-files)
-for schemas, result details and retries.
+4. Send `answer.json` to the person who supplied the batch for import. If the
+   check reports both accepted and rejected sentences, send the partial answer
+   so the accepted sentences can be imported.
+
 To score exported records on the public sample, see [Score your answers](#score-your-answers).
 
-## Work from files
+### File format and queue commands
 
 Run `pnpm --filter @jargon/ja annotate:batch schema` to print three JSON
 schemas. `batch` describes the request file, `answer` describes the return

@@ -24,29 +24,6 @@ Open <http://127.0.0.1:8080>. The first start downloads and loads the data.
 | --- | --- |
 | Japanese | [`languages/ja`](languages/ja/README.md) |
 
-## Contribute sentence annotations
-
-Ask for a batch JSON file and its pinned input. On a shared queue, use
-`pnpm --filter @jargon/ja annotate:batch claim --input INPUT --out QUEUE`
-to get the next batch. Use the same queue options as its maintainer.
-
-Give the file to a coding agent or send its `system` and `user` messages to
-an API or local model. Save the reply as `answer.json` using the batch's
-`answerSchema`. Copy `version`, `task` and `batchId` from the batch. Record the
-full model ID and route.
-
-```sh
-pnpm --filter @jargon/ja annotate:batch check --input input.json \
-  --batch batch.json --answer answer.json
-```
-
-The check runs locally with the two files and the pinned input. Send
-`answer.json` to the person who supplied the batch for import. If the check
-reports both accepted and rejected sentences, the accepted ones can still be
-imported.
-See the [file format and queue commands](languages/ja/ANNOTATION.md#work-from-files)
-for schemas, result details and retries.
-
 ## Development
 
 You need Docker, the Node.js version in [`.nvmrc`](.nvmrc) and the pnpm version
@@ -82,6 +59,7 @@ See the [installation guide](https://github.com/rhysd/actionlint/blob/main/docs/
 | [`corpora`](corpora/) | One directory per sentence corpus, such as [Tatoeba](corpora/tatoeba/README.md) |
 
 [Data packs](docs/packs.md) explains how data is built, released and loaded.
+See [Contribute sentence annotations](languages/ja/ANNOTATION.md#contribute-sentence-annotations) for the Japanese annotation workflow.
 [AGENTS.md](AGENTS.md) has the conventions for people and coding agents.
 
 ## License

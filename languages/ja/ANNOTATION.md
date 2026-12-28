@@ -12,6 +12,29 @@ Candidate lookup uses analyzer token spans, their readings and lemmas, and indiv
 
 The `annotator` prompt asks for every applicable grammar point, including basic particles. `particle-points.json` also adds exact occurrences from validated JMdict entries and sense numbers when the grammar list contains the mapped point. An existing point at the same span counts once. `annotation.by.grammarRule` identifies the mapping by content hash. The gold and cheap runs use the comparison prompt and record their model answers without the mapping.
 
+## Contribute sentence annotations
+
+Ask for a batch JSON file and its pinned input. On a shared queue, use
+`pnpm --filter @jargon/ja annotate:batch claim --input INPUT --out QUEUE`
+to get the next batch. Use the same queue options as its maintainer.
+
+Give the file to a coding agent or send its `system` and `user` messages to
+an API or local model. Save the reply as `answer.json` using the batch's
+`answerSchema`. Copy `version`, `task` and `batchId` from the batch. Record the
+full model ID and route.
+
+```sh
+pnpm --filter @jargon/ja annotate:batch check --input input.json \
+  --batch batch.json --answer answer.json
+```
+
+The check runs locally with the two files and the pinned input. Send
+`answer.json` to the person who supplied the batch for import. If the check
+reports both accepted and rejected sentences, the accepted ones can still be
+imported.
+See the [file format and queue commands](#work-from-files)
+for schemas, result details and retries.
+
 ## Work from files
 
 Run `pnpm --filter @jargon/ja annotate:batch schema` to print three JSON

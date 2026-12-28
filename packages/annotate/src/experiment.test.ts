@@ -98,4 +98,29 @@ it("estimates a long prompt and requires rates that cover its pricing tier", asy
   await expect(verifyRoute(long, undefined, send)).rejects.toThrow("prompt price exceeds the pinned rate");
   await expect(verifyRoute({ ...long, rates: { ...long.rates, prompt: 0.000002 } }, undefined, send))
     .resolves.toMatchObject({ context: 256_000 });
+  await expect(verifyRoute({ ...run, maxInputTokens: 99_999 }, undefined, send))
+    .resolves.toMatchObject({ context: 256_000 });
+  expect(() => estimate({ ...long, maxInputTokens: 99_999 })).toThrow("One sentence exceeds");
+});
+
+it("prices a cold cache and marks only the system message for caching", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "annotate-"));
+  const cached: Run = { ...run, items: [...run.items, { text: "b", hints: 1 }], system: "Shared context. ".repeat(1024),
+    cache: { read: 0.0000001, write: 0.00000025, writeSurcharge: true } };
+  const withoutCache = estimate({ ...cached, cache: undefined });
+  const withCache = estimate(cached);
+  expect(withCache.estimatedUsd).toBeGreaterThan(withoutCache.estimatedUsd);
+  expect(withCache.warmCacheEstimatedUsd).toBeLessThan(withoutCache.estimatedUsd);
+  expect(withCache.firstPassCeilingUsd).toBeGreaterThan(withoutCache.firstPassCeilingUsd);
+  const send = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 400 }));
+  try {
+    await expect(annotate(cached, { budget: withCache.firstPassCeilingUsd, journal: join(tmp, "work.jsonl"),
+      output: join(tmp, "records.jsonl"), apiKey: "test-key" }, send)).rejects.toThrow("HTTP 400");
+    expect(JSON.parse(String(send.mock.calls[0]?.[1]?.body)).messages).toEqual([
+      { role: "system", content: [{ type: "text", text: cached.system, cache_control: { type: "ephemeral" } }] },
+      { role: "user", content: "a" },
+    ]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

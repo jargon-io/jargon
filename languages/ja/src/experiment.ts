@@ -7,7 +7,7 @@ import { prepare, type Input, type Lexeme, type Point, type Sample } from "./ann
 
 const runNames = ["gold-1", "gold-2", "gold-3", "annotator", "cheap-1", "cheap-2"] as const;
 type RunName = typeof runNames[number];
-type Model = Pick<Run, "model" | "provider" | "rates" | "batchSize" | "attempts" | "disableReasoning">;
+type Model = Pick<Run, "model" | "provider" | "rates" | "batchSize" | "attempts" | "disableReasoning" | "cache" | "maxInputTokens">;
 type Plan = Record<RunName, Model>;
 
 const { values } = parseArgs({ options: {
@@ -63,8 +63,8 @@ async function main() {
   const goldItems = prepared.items.filter(({ text }) => goldTexts.has(text));
   const inputVersion = hash(inputBytes);
   const runs = new Map<RunName, Run>(runNames.map((name) => {
-    const { model, provider, rates, batchSize, attempts, disableReasoning } = plan[name];
-    return [name, { ...prepared, model, provider, rates, batchSize, attempts, disableReasoning, inputVersion,
+    const { model, provider, rates, batchSize, attempts, disableReasoning, cache, maxInputTokens } = plan[name];
+    return [name, { ...prepared, model, provider, rates, batchSize, attempts, disableReasoning, cache, maxInputTokens, inputVersion,
       items: name.startsWith("gold-") ? goldItems : prepared.items }];
   }));
   const chosen = values.run;

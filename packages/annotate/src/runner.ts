@@ -9,6 +9,7 @@ import { batchAnswers, hash, responseFormat, validate, type Reference } from "./
 
 export type Item = { text: string; hints: number };
 export type Rates = { prompt: number; completion: number; request: number };
+type CacheRates = { read: number; write?: number; writeSurcharge?: boolean };
 export type Run = {
   model: string;
   provider: string;
@@ -23,6 +24,8 @@ export type Run = {
   batchSize: number;
   attempts: number;
   disableReasoning?: boolean;
+  cache?: CacheRates; // A write rate enables an explicit system-message breakpoint.
+  maxInputTokens?: number;
 };
 
 const tokenizer = new Tiktoken(o200k);
@@ -48,6 +51,18 @@ function perMillion(rate: number): string {
   return Number((rate * 1e6).toPrecision(12)).toString();
 }
 
+function systemMessage(run: Run) {
+  const content = run.cache?.write === undefined ? run.system : [
+    { type: "text", text: run.system, cache_control: { type: "ephemeral" } },
+  ];
+  return { role: "system", content };
+}
+
+function coldPromptRate(run: Run): number {
+  const write = run.cache?.write ?? 0;
+  return run.cache?.writeSurcharge ? run.rates.prompt + write : Math.max(run.rates.prompt, write);
+}
+
 function request(run: Run, items: Item[]) {
   const user = run.prompt(items);
   const size = Buffer.byteLength(run.system) + Buffer.byteLength(user) + responseBytes;
@@ -60,7 +75,7 @@ function request(run: Run, items: Item[]) {
   const completionPrice = perMillion(run.rates.completion);
   const body = {
     model: run.model,
-    messages: [{ role: "system", content: run.system }, { role: "user", content: user }],
+    messages: [systemMessage(run), { role: "user", content: user }],
     response_format: responseFormat,
     max_tokens: outputLimit,
     ...(run.disableReasoning ? { reasoning: { effort: "none" } } : {}),
@@ -76,13 +91,13 @@ function request(run: Run, items: Item[]) {
       },
     },
   };
-  const priceCeiling = { prompt: Math.max(run.rates.prompt, Number(promptPrice) / 1e6),
+  const priceCeiling = { prompt: Math.max(coldPromptRate(run), Number(promptPrice) / 1e6),
     completion: Math.max(run.rates.completion, Number(completionPrice) / 1e6), request: run.rates.request };
   return { body, inputLimit, outputEstimate, maximum: costInNanos(priceCeiling, inputLimit, outputLimit) };
 }
 
-function fits(call: ReturnType<typeof request>, limits: RequestLimits): boolean {
-  return call.inputLimit <= maximumInputTokens && call.body.max_tokens <= limits.output
+function fits(run: Run, call: ReturnType<typeof request>, limits: RequestLimits): boolean {
+  return call.inputLimit <= (run.maxInputTokens ?? maximumInputTokens) && call.body.max_tokens <= limits.output
     && call.inputLimit + call.body.max_tokens <= limits.context;
 }
 
@@ -91,7 +106,7 @@ function* batches(run: Run, items: Item[], size: number, limits = defaultLimits)
     let end = Math.min(start + size, items.length);
     let batch = items.slice(start, end);
     let call = request(run, batch);
-    while (!fits(call, limits)) {
+    while (!fits(run, call, limits)) {
       if (end - start === 1) throw new Error("One sentence exceeds the request token bounds");
       end = start + Math.ceil((end - start) / 2);
       batch = items.slice(start, end);
@@ -102,7 +117,8 @@ function* batches(run: Run, items: Item[], size: number, limits = defaultLimits)
   }
 }
 
-type EndpointPrice = Partial<Record<keyof Rates, string>> & { min_prompt_tokens?: number };
+type PriceKey = keyof Rates | "input_cache_read" | "input_cache_write";
+type EndpointPrice = Partial<Record<PriceKey, string>> & { min_prompt_tokens?: number };
 
 export async function verifyRoute(run: Run, signal?: AbortSignal, send = fetch): Promise<RequestLimits> {
   verifyRun(run);
@@ -114,7 +130,7 @@ export async function verifyRoute(run: Run, signal?: AbortSignal, send = fetch):
   if (!response.ok) throw new Error(`OpenRouter endpoint lookup returned HTTP ${response.status}`);
   const { data } = await response.json() as { data?: { endpoints?: {
     tag: string; supported_parameters: string[]; context_length: number; max_completion_tokens: number | null;
-    pricing: EndpointPrice & { overrides?: EndpointPrice[] };
+    pricing: EndpointPrice & { overrides?: EndpointPrice[] }; supports_implicit_caching?: boolean;
   }[] } };
   const endpoint = data?.endpoints?.find(({ tag }) => tag === run.provider);
   const parameters = ["response_format", "structured_outputs", "max_tokens"];
@@ -125,13 +141,19 @@ export async function verifyRoute(run: Run, signal?: AbortSignal, send = fetch):
   const limits = { context: Math.min(defaultLimits.context, endpoint.context_length),
     output: Math.min(defaultLimits.output, endpoint.max_completion_tokens ?? endpoint.context_length) };
   for (const batch of batches(run, run.items, run.batchSize)) {
-    if (!fits(request(run, batch), limits)) throw new Error("Estimated batches exceed provider limits. Reduce the batch size and estimate again");
+    if (!fits(run, request(run, batch), limits)) throw new Error("Estimated batches exceed provider limits. Reduce the batch size and estimate again");
   }
   const prices = [endpoint.pricing, ...(endpoint.pricing.overrides ?? []).filter(({ min_prompt_tokens }) =>
-    (min_prompt_tokens ?? 0) <= maximumInputTokens)];
-  for (const kind of ["prompt", "completion", "request"] as const) {
+    (min_prompt_tokens ?? 0) <= (run.maxInputTokens ?? maximumInputTokens))];
+  const caps: Partial<Record<PriceKey, number>> = { ...run.rates };
+  if (run.cache) {
+    caps.input_cache_read = run.cache.read;
+    if (run.cache.write !== undefined) caps.input_cache_write = run.cache.write;
+    else if (!endpoint.supports_implicit_caching) throw new Error("Selected provider does not advertise implicit caching");
+  }
+  for (const [kind, rate] of Object.entries(caps) as [PriceKey, number][]) {
     const base = endpoint.pricing[kind] ?? (kind === "request" ? "0" : undefined);
-    if (prices.some((tier) => !(Number(tier[kind] ?? base) <= run.rates[kind]))) {
+    if (prices.some((tier) => !(Number(tier[kind] ?? base) <= rate))) {
       throw new Error(`Selected provider's ${kind} price exceeds the pinned rate or is unavailable`);
     }
   }
@@ -146,6 +168,14 @@ function verifyRun(run: Run): void {
   }
   if ([run.rates.prompt, run.rates.completion, run.rates.request].some((value) => !Number.isFinite(value) || value < 0)
       || !(run.rates.prompt > 0) || !(run.rates.completion > 0)) throw new Error("Missing or invalid model rates");
+  if (run.cache) {
+    const { read, write, writeSurcharge } = run.cache;
+    if (!Number.isFinite(read) || read < 0 || read > run.rates.prompt
+        || (write !== undefined && (!Number.isFinite(write) || write < 0))
+        || (writeSurcharge && write === undefined)) throw new Error("Invalid cache rates");
+  }
+  if (run.maxInputTokens !== undefined && (!Number.isSafeInteger(run.maxInputTokens)
+      || run.maxInputTokens < 1 || run.maxInputTokens > maximumInputTokens)) throw new Error("Invalid input token limit");
 }
 
 export function estimate(run: Run) {
@@ -154,19 +184,27 @@ export function estimate(run: Run) {
   let inputTokens = 0;
   let outputTokens = 0;
   let estimated = 0;
+  let warm = 0;
   let reserved = 0;
+  const prefixTokens = run.cache ? tokenizer.encode(run.system, [], []).length : 0;
   for (const batch of batches(run, run.items, run.batchSize)) {
     const call = request(run, batch);
     const input = tokenizer.encode(JSON.stringify([call.body.messages, responseFormat]), [], []).length;
     calls++;
     inputTokens += input;
     outputTokens += call.outputEstimate;
-    estimated += costInNanos(run.rates, input, call.outputEstimate);
+    const prefix = Math.min(prefixTokens, input);
+    const uncached = costInNanos(run.rates, input - prefix, call.outputEstimate);
+    const cold = costInNanos(run.rates, input, call.outputEstimate)
+      + Math.ceil(prefix * (coldPromptRate(run) - run.rates.prompt) * nanosPerDollar);
+    estimated += cold;
+    warm += run.cache && calls > 1 ? uncached + Math.ceil(prefix * run.cache.read * nanosPerDollar) : cold;
     reserved += call.maximum;
   }
   return {
     model: run.model, provider: run.provider, rates: run.rates, sentences: run.items.length, calls,
     inputTokens, inputTokenizer: "o200k_base proxy", outputTokens, estimatedUsd: estimated / nanosPerDollar,
+    ...(run.cache ? { cacheRates: run.cache, cachePrefixTokens: prefixTokens, warmCacheEstimatedUsd: warm / nanosPerDollar } : {}),
     firstPassCeilingUsd: reserved / nanosPerDollar,
   };
 }
@@ -245,7 +283,8 @@ export function writeRecords(path: string, rows: Iterable<unknown>): void {
 function fingerprint(run: Run) {
   return hash(JSON.stringify([run.model, run.provider, run.rates, run.system, run.promptVersion,
     run.inputVersion, run.lexiconVersion, hash(run.prompt(run.items.slice(0, 1))), responseFormat, run.disableReasoning ?? false,
-    run.items.map(({ text }) => hash(text))]));
+    run.items.map(({ text }) => hash(text)),
+    ...(run.cache || run.maxInputTokens !== undefined ? [run.cache, run.maxInputTokens] : [])]));
 }
 
 export function auditRun(run: Run, path: string) {

@@ -19,7 +19,7 @@ function crossesWebBoundary(specifier, filename) {
   if (specifier.startsWith("@jargon/")) {
     return specifier !== "@jargon/db";
   }
-  if (specifier.startsWith("file:")) {
+  if (/^file:/i.test(specifier)) {
     return true;
   }
   if (!specifier.startsWith(".") && !isAbsolute(specifier)) {

@@ -18,6 +18,7 @@ test.each([
   'import "../../../languages/ja/src/index.ts";',
   'import "../../../corpora/example/index.ts";',
   'import "file:///workspace/packages/build/src/index.ts";',
+  'import "FILE:///workspace/packages/build/src/index.ts";',
   'export * from "@jargon/build";',
   'void import(`@jargon/build`);',
   'export type Builder = typeof import("@jargon/build");',
@@ -28,9 +29,9 @@ test.each([
     filePath: "apps/web/src/example.ts",
   });
 
-  expect(result.messages).toContainEqual(
-    expect.objectContaining({ ruleId, severity: 2 }),
-  );
+  expect(result.messages.filter((message) => message.ruleId === ruleId)).toEqual([
+    expect.objectContaining({ severity: 2 }),
+  ]);
 });
 
 test.each([
@@ -49,9 +50,13 @@ test.each([
 test("declares @jargon/db as the only local web dependency", () => {
   const manifest = JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf8"));
   const dependencyGroups = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
+  const localProtocol = /^(?:workspace:|file:|link:|npm:@jargon\/)/i;
+  const localPath = /^(?:\.{1,2}|~)?[/\\]|^[a-z]:[/\\]/i;
   const localDependencies = dependencyGroups
     .flatMap((group) => Object.entries(manifest[group] ?? {}))
-    .filter(([, version]) => /^(workspace|file|link):/.test(version));
+    .filter(([name, version]) =>
+      name.startsWith("@jargon/") || localProtocol.test(version) || localPath.test(version),
+    );
 
   expect(localDependencies).toEqual([["@jargon/db", "workspace:*"]]);
 });

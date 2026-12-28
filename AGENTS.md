@@ -42,10 +42,11 @@ connection URL. The test user needs permission to create a temporary database
 and install `vector` there. CI starts Postgres with pgvector.
 
 Set `DATABASE_URL` and run `pnpm fixture` to build and load the pinned sample
-in `fixtures/`. To load a built pack, run
-`pnpm --filter @jargon/db dataset:load <directory>`. The loader reads the
-schema version from `manifest.json`. Pass the version as a second argument
-when loading a directory of bare COPY files.
+in `fixtures/`. To load one dataset from built packs, run
+`pnpm --filter @jargon/db dataset:load <directory> [<directory> ...]`.
+With `JARGON_PACKS` set, pass the parent directory of the named packs.
+The loader reads the schema version from `manifest.json`. Pass the version
+as a second argument when loading a single directory of bare COPY files.
 `pnpm --filter @jargon/db dataset:load --schema-version` prints the current
 schema version. Each `<table>.copy.zst` file contains Postgres binary COPY
 with writable columns in schema order. Omitted tables start empty.

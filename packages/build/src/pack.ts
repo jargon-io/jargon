@@ -10,7 +10,7 @@ import {
 
 export type { PackManifest, PackMetadata } from "@jargon/db/build";
 
-/** Builds a pack in a temporary schema and validates the ingested rows before exporting them. */
+/** Builds a pack in a temporary schema. Foreign keys into dependencies are checked at load. */
 export async function buildPack(
   url: string, directory: string, metadata: PackMetadata, ingest: (db: Db) => Promise<void>,
 ): Promise<PackManifest> {
@@ -20,6 +20,14 @@ export async function buildPack(
     return await sql.begin(async (db) => {
       const schema = `jargon_pack_${randomUUID().replaceAll("-", "")}`;
       await createDatasetSchema(db, schema);
+      if (metadata.dependencies.length) {
+        const foreignKeys = await db<{ table: string; name: string }[]>`
+          SELECT t.relname AS "table", c.conname AS name FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
+          WHERE c.connamespace = current_schema()::regnamespace AND c.contype = 'f'`;
+        for (const { table, name } of foreignKeys) {
+          await db`ALTER TABLE ${db(table)} DROP CONSTRAINT ${db(name)}`;
+        }
+      }
       const restore = await deferConstraints(db);
       await ingest(db);
       await restore();

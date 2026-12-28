@@ -94,6 +94,27 @@ at `sha256/<digest>`. For an offline build, set `JARGON_SOURCE_DIR` to a directo
 with all three original archives under the filenames in the pins. The same
 hash checks apply to mirror and local files.
 
+### Load multiple packs
+
+Pass the pack directories to `dataset:load`, or set `JARGON_PACKS` to a
+comma-separated list of names and pass their parent directory. Each name
+selects a subdirectory. With no parent argument, the command uses the
+directory where it was invoked.
+
+```sh
+JARGON_PACKS=ja,my-corpus pnpm --filter @jargon/db dataset:load ./packs
+```
+
+Each manifest lists its dependencies as `{"id": "ja", "contentHash": "<sha256>"}`
+objects. Include every required pack. Each source has one owning pack.
+Integer row IDs belong to each pack. A reference uses a matching row in its
+own pack or in one declared dependency. A missing or ambiguous reference
+fails the load. Natural keys, such as source IDs and character codepoints,
+are shared across packs. The loader walks pack IDs in sorted order and visits
+dependencies first, so the order of the command's arguments gives the same
+dataset. Loading a single pack keeps its row IDs. The loader computes search
+text, ratings and node lists after merging the packs.
+
 ### Fixture dataset
 
 Set `DATABASE_URL` to a local Postgres database with pgvector 0.7 or newer.

@@ -41,7 +41,7 @@ export function ThemePanel({
         ))}
       </NodeStack>
       {total > results.length && (
-        <Link href={search} className="w-fit text-sm">
+        <Link href={search} rel="nofollow" className="w-fit text-sm">
           {total.toLocaleString("en")} results →
         </Link>
       )}

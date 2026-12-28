@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { isCut, isWhole, listFirst } from "../../bounds.ts";
+import { queryLinkRel } from "../../links.ts";
 import { listLink } from "./list-frame.tsx";
 import { Badge } from "../ui/badge.tsx";
 import { Link } from "../ui/link.tsx";
@@ -121,7 +122,7 @@ export function ReadingGroup({
             <li key={r.text}>
               {r.href ? (
                 <Badge variant={r.current ? "default" : "outline"} asChild className={chip}>
-                  <a href={r.href} {...(frame && listLink)} aria-current={r.current ? "true" : undefined}>
+                  <a {...(frame ? listLink(r.href) : { href: r.href })} aria-current={r.current ? "true" : undefined}>
                     {content}
                   </a>
                 </Badge>
@@ -188,15 +189,17 @@ export function BoundLink({
   className?: string;
 }) {
   if (isCut(shown, total)) {
+    const target = href(true);
     return (
-      <Link data-bound-link={list} href={href(true)} className={cn("w-fit text-xs", className)}>
+      <Link data-bound-link={list} href={target} rel={queryLinkRel(target)} className={cn("w-fit text-xs", className)}>
         All {total!.toLocaleString("en")}
       </Link>
     );
   }
   if (isWhole(shown, total)) {
+    const target = href(false);
     return (
-      <Link data-bound-link={list} href={href(false)} className={cn("w-fit text-xs", className)}>
+      <Link data-bound-link={list} href={target} rel={queryLinkRel(target)} className={cn("w-fit text-xs", className)}>
         First {first}
       </Link>
     );

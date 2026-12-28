@@ -1,8 +1,10 @@
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
+import { relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import type { Dictionary, Entry, SearchResult, SentenceDetail, SentenceSpeech, Source } from "@jargon/db";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { characterPath, entryPath, grammarPath, modelsPath, sentencePath, sourcePath, sourcesPath } from "../src/links.ts";
 import { render } from "../src/render.tsx";
 import { createApp } from "./app.ts";
@@ -191,6 +193,130 @@ describe("HTTP pages", () => {
   });
 });
 
+describe("crawler rules and request logs", () => {
+  beforeEach(() => {
+    vi.stubEnv("JARGON_REQUEST_LOG", undefined);
+    vi.spyOn(console, "info").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  test("serves crawler rules before the dictionary is ready", async () => {
+    const render = vi.fn(() => "");
+    const app = createApp({ dictionary: () => undefined, render });
+    const response = await app.request("/robots.txt");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toMatch(/^text\/plain\b/);
+    expect(await response.text()).toBe("User-agent: *\nDisallow: /search\nDisallow: /*?\n");
+    expect(render).not.toHaveBeenCalled();
+    expect(console.info).not.toHaveBeenCalled();
+  });
+
+  test("logs one JSON line with the path and user agent but without private request data", async () => {
+    const app = createApp({ dictionary: () => dictionary, render: () => "" });
+    const response = await app.request("/search?q=private-search", {
+      headers: { "User-Agent": 'ExampleBot/1.0 "crawler"', Cookie: "session=private-cookie", "CF-Connecting-IP": "192.0.2.1" },
+    });
+    expect(response.status).toBe(200);
+    const calls = vi.mocked(console.info).mock.calls;
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toHaveLength(1);
+    const line = String(calls[0]?.[0]);
+    expect(line).not.toMatch(/private-search|private-cookie|192\.0\.2\.1|[\r\n]/);
+    expect(JSON.parse(line)).toEqual({
+      event: "page_request",
+      time: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
+      method: "GET",
+      path: "/search",
+      status: 200,
+      durationMs: expect.any(Number),
+      userAgent: 'ExampleBot/1.0 "crawler"',
+    });
+  });
+
+  test("logs HEAD and the status of a missing page", async () => {
+    const app = createApp({ dictionary: () => dictionary, render: () => "" });
+    expect((await app.request("/missing", { method: "HEAD" })).status).toBe(404);
+    expect(console.info).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(vi.mocked(console.info).mock.calls[0]?.[0]))).toMatchObject({
+      method: "HEAD", path: "/missing", status: 404, userAgent: null,
+    });
+  });
+
+  test("logs a request turned away while all six page slots are occupied", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const home = vi.fn<PageDictionary["home"]>(async (...args) => {
+      await pending;
+      return dictionary.home(...args);
+    });
+    const app = createApp({ dictionary: () => ({ ...dictionary, home }), render: () => "" });
+    const requests = Array.from({ length: 6 }, () => app.request("/"));
+    try {
+      await vi.waitFor(() => expect(home).toHaveBeenCalledTimes(6));
+      expect((await app.request("/search?q=over-limit")).status).toBe(503);
+      expect(console.info).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(String(vi.mocked(console.info).mock.calls[0]?.[0]))).toMatchObject({ path: "/search", status: 503 });
+    } finally {
+      release();
+      await Promise.all(requests);
+    }
+  });
+
+  test("skips health checks and static assets, including missing assets", async () => {
+    const assetRoot = relative(process.cwd(), fileURLToPath(new URL("../public", import.meta.url)));
+    const app = createApp({ dictionary: () => dictionary, render: () => "", assetRoot });
+    for (const path of ["/livez", "/readyz", "/healthz", "/favicon.png", "/icon-192.png"]) {
+      const response = await app.request(path);
+      expect(response.status).toBe(200);
+      await response.arrayBuffer();
+    }
+    expect((await app.request("/assets/missing.css")).status).toBe(404);
+    expect(console.info).not.toHaveBeenCalled();
+  });
+
+  test("can turn off page request logging", async () => {
+    vi.stubEnv("JARGON_REQUEST_LOG", "0");
+    const app = createApp({ dictionary: () => dictionary, render: () => "" });
+    expect((await app.request("/")).status).toBe(200);
+    expect(console.info).not.toHaveBeenCalled();
+  });
+
+  test("only query links in a word's list are marked nofollow", async () => {
+    const word: Entry = {
+      ...entry,
+      list: {
+        items: [{ kind: "sentence", sentence, score: 1, relation: "sentence" }],
+        filter: {},
+        page: { page: 1, size: 1, total: 2 },
+        facets: {
+          kind: { all: 2, values: [{ value: "sentence", count: 2 }] },
+          level: { all: 2, values: [{ value: 1, count: 1 }, { value: 2, count: 1 }] },
+          reading: facet,
+        },
+      },
+    };
+    const shell = await readFile(new URL("../index.html", import.meta.url), "utf8");
+    const app = createApp({ dictionary: () => ({ ...dictionary, word: async () => word }), render: (view) => render(view, shell) });
+    const path = entryPath(entry);
+    const html = await (await app.request(path)).text();
+    const anchors = html.match(/<a\s[^>]*>/g) ?? [];
+    for (const query of ["kind=sentence", "level=1", "page=2"]) {
+      const links = anchors.filter((anchor) => anchor.includes(`href="${path}?${query}"`));
+      expect(links.length).toBeGreaterThan(0);
+      for (const link of links) expect(link).toMatch(/ rel="(?:next )?nofollow"/);
+    }
+    for (const href of [path, sentencePath(sentence)]) {
+      const links = anchors.filter((anchor) => anchor.includes(`href="${href}"`));
+      expect(links.length).toBeGreaterThan(0);
+      for (const link of links) expect(link).not.toContain("nofollow");
+    }
+  });
+});
+
 describe("search by meaning", () => {
   const model: Source = { ...source, id: "embeddings", name: "Embedding model", kind: "model" };
   const index = { model: "test/model", dimensions: 4, queryPrefix: "query: ", sourceId: model.id };
@@ -245,8 +371,8 @@ describe("search by meaning", () => {
       const html = await response.text();
       expect(html).toContain('aria-label="rain"');
       expect(html).toContain('aria-label="cooking in the kitchen"');
-      expect(html).toContain('href="/search?q=rain"');
-      expect(html).toContain('href="/search?q=cooking%20in%20the%20kitchen"');
+      expect(html).toContain('href="/search?q=rain" rel="nofollow"');
+      expect(html).toContain('href="/search?q=cooking%20in%20the%20kitchen" rel="nofollow"');
       expect(html.match(/href="\/entry\/dictionary\/\d+"/g)).toHaveLength(20);
       expect(html).toContain(`${modelsPath}#${model.id}`);
       expect(html).not.toContain('aria-label="Characters"');

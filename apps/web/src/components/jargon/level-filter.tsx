@@ -51,7 +51,7 @@ export function LevelFilter({
             if (!value && !on) return null;
             return (
               <DropdownMenuItem key={level} asChild className="col-span-full grid grid-cols-subgrid text-base">
-                <a href={href(toggleLevel(selected, level))} {...listLink} data-level-option={level}>
+                <a {...listLink(href(toggleLevel(selected, level)))} data-level-option={level}>
                   <span aria-hidden="true" className={cn("flex size-4 shrink-0 items-center justify-center rounded-sm border text-xs", on && "border-chip-border bg-chip text-chip-foreground")}>
                     {on ? "✓" : ""}
                   </span>
@@ -71,7 +71,7 @@ export function LevelFilter({
           <div className="col-span-full my-1 border-t" />
           {active ? (
             <DropdownMenuItem asChild className="col-span-full text-base text-muted-foreground">
-              <a href={href([])} {...listLink}>Clear</a>
+              <a {...listLink(href([]))}>Clear</a>
             </DropdownMenuItem>
           ) : (
             <DropdownMenuItem asChild data-disabled="" className="col-span-full text-base text-muted-foreground">

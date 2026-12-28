@@ -53,3 +53,9 @@ After a crash or power loss, run
   returns `200` after the dictionary warms up and `503` when it cannot serve a
   dataset. If dictionary startup fails, the server logs the error and retries
   every 5 seconds.
+- Page requests: `web` writes one JSON line to standard output per request,
+  including requests turned away with `503`. Each `page_request` line records
+  the start time, method, path, status, duration in milliseconds and user agent.
+  It omits query strings, IP addresses and cookies. Health checks, `robots.txt`
+  and static assets are skipped. Set `JARGON_REQUEST_LOG: "0"` in the `web`
+  service's environment to turn off page request logging.

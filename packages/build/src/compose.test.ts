@@ -12,6 +12,8 @@ import { buildPack, type PackManifest, type PackMetadata } from "./pack.ts";
 
 const adminUrl = process.env.JARGON_TEST_DATABASE_URL;
 const license = "CC0-1.0";
+const cli = fileURLToPath(new URL("../../db/src/load-cli.ts", import.meta.url));
+const run = promisify(execFile);
 
 describe.skipIf(!adminUrl)("compose a dataset from packs", () => {
   const database = `compose_${randomUUID().replaceAll("-", "")}`;
@@ -81,8 +83,7 @@ describe.skipIf(!adminUrl)("compose a dataset from packs", () => {
     expect(messages.filter((line) => line.startsWith("finish: ")).map((line) => line.split(" ")[1]))
       .toEqual(["search", "ratings", "indexes", "analyze"]);
 
-    const cli = fileURLToPath(new URL("../../db/src/load-cli.ts", import.meta.url));
-    const selected = await promisify(execFile)(process.execPath, [cli, root], {
+    const selected = await run(process.execPath, [cli, root], {
       env: { ...process.env, DATABASE_URL: url, JARGON_PACKS: "one, language,two", JARGON_VECTOR_INDEXES: "no", JARGON_KEEP: "5" },
     });
     expect(selected.stdout.trim()).toBe(all.id);
@@ -124,6 +125,9 @@ describe.skipIf(!adminUrl)("compose a dataset from packs", () => {
     await build("duplicate", [], (db) => source(db, "dictionary"));
     await expect(invalid("language", "duplicate")).rejects.toThrow(/Duplicate source dictionary/);
     await expect(invalid("one", "one", "language")).rejects.toThrow(/Duplicate pack ID one/);
+    await expect(run(process.execPath, [cli, root, "old"], {
+      env: { ...process.env, DATABASE_URL: url, JARGON_PACKS: undefined },
+    })).rejects.toThrow(/Dataset schema old differs/);
   }, 30_000);
 
   test("resolves a dependency's shifted ID and rejects an ambiguous ID", async () => {
@@ -142,5 +146,22 @@ describe.skipIf(!adminUrl)("compose a dataset from packs", () => {
     }
     await annotations("ambiguous", [requirePack(first), requirePack(second)]);
     await expect(load("ambiguous", "two", "one", "language")).rejects.toThrow(/Missing or ambiguous pack reference sentence_hidden.sentence_id/);
+  }, 30_000);
+
+  test("a pack's local row takes precedence over the same raw ID in a dependency", async () => {
+    await build("local", [requirePack(first)], async (db) => {
+      await source(db, "local");
+      await db`INSERT INTO sentence (id, source_id, source_ref, language, text, license)
+        VALUES (1, 'local', '1', 'ja', '。', ${license})`;
+      await db`INSERT INTO sentence_hidden (sentence_id, source_id, kind) VALUES (1, 'local', 'other')`;
+    });
+    const { schema } = await load("local", "one", "language");
+    const db = connect(url, { schema });
+    try {
+      expect(await db`SELECT s.id, s.source_id FROM sentence_hidden h JOIN sentence s ON s.id = h.sentence_id`)
+        .toEqual([{ id: 3, source_id: "local" }]);
+    } finally {
+      await db.end();
+    }
   }, 30_000);
 });

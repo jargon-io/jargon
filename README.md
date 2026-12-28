@@ -107,11 +107,14 @@ JARGON_PACKS=ja,my-corpus pnpm --filter @jargon/db dataset:load ./packs
 
 Each manifest lists its dependencies as `{"id": "ja", "contentHash": "<sha256>"}`
 objects. Include every required pack. Each source has one owning pack.
-Integer row IDs belong to each pack. A reference uses a matching row in its
-own pack or in one declared dependency. A missing or ambiguous reference
-fails the load. Natural keys, such as source IDs and character codepoints,
-are shared across packs. The loader walks pack IDs in sorted order and visits
-dependencies first, so the order of the command's arguments gives the same
+Integer row IDs belong to each pack. They resolve to a matching local row
+first, then to a unique match among the pack's direct dependencies. A pack
+can reference dependency rows whose IDs it does not use locally. The loader
+rejects missing references and references that match multiple dependencies.
+This also applies to numeric row IDs in provenance keys. Natural keys, such
+as source IDs and character codepoints, are shared across packs. A pack can
+reference a source declared by a dependency. The loader walks pack IDs in
+sorted order and visits dependencies first, so argument order gives the same
 dataset. Loading a single pack keeps its row IDs. The loader computes search
 text, ratings and node lists after merging the packs.
 

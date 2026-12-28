@@ -101,7 +101,7 @@ function derivationKey(key: string, table: string, byTable: Map<string, IdColumn
     for (const column of columns) {
       if (column.keyIndex === null) continue;
       const item = `incoming.${key}->${column.keyIndex}`;
-      const id = `(CASE WHEN jsonb_typeof(${item}) = 'number' THEN (${item})::integer END)`;
+      const id = `(CASE WHEN jsonb_typeof(${item}) = 'number' THEN ((${item}) #>> '{}')::integer END)`;
       const value = reference(column, id, local, dependencies, true);
       updated = `jsonb_set(${updated}, '{${column.keyIndex}}', coalesce(to_jsonb(${value}), ${item}, 'null'::jsonb), false)`;
     }
@@ -124,7 +124,7 @@ export async function mergePacks(db: Db, packs: PackInput[], ids: IdColumn[], lo
   const loaded: PackTables = new Map();
   await db.unsafe(`CREATE FUNCTION pg_temp.unresolved_pack_id(col text, id integer) RETURNS integer
     LANGUAGE plpgsql AS $$ BEGIN
-      RAISE EXCEPTION 'Missing or ambiguous pack reference % (ID %)', col, id;
+      RAISE EXCEPTION 'Missing or ambiguous pack reference % (ID %). Check the local rows and direct dependencies.', col, id;
     END $$`);
 
   for (const pack of packs) {
@@ -158,5 +158,6 @@ export async function mergePacks(db: Db, packs: PackInput[], ids: IdColumn[], lo
     await db.unsafe(`DROP TABLE ${[...staged.keys()].map(stagedTable).join(", ")}`);
     packRanges.set(id, local);
   }
+  await db.unsafe("DROP FUNCTION pg_temp.unresolved_pack_id(text, integer)");
   return loaded;
 }

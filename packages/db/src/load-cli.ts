@@ -1,7 +1,18 @@
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { loadDataset } from "./load.ts";
+import { packManifestFile } from "./pack.ts";
 import { schemaVersion } from "./versions.ts";
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return false;
+  }
+}
 
 const args = process.argv.slice(2);
 if (args.length === 1 && args[0] === "--schema-version") {
@@ -21,14 +32,9 @@ if (args.length === 1 && args[0] === "--schema-version") {
   } else {
     if (!args.length) throw new Error("usage: dataset:load <pack directories...> or <COPY directory> <schema version>");
     directories = args.map((path) => resolve(cwd, path));
-    if (args.length === 2 && /^[0-9a-f]{12}$/.test(args[1]!)) {
-      const second = await stat(directories[1]!).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") throw error;
-      });
-      if (!second) {
-        version = args[1];
-        directories.pop();
-      }
+    if (args.length === 2 && !await exists(directories[1]!) && !await exists(resolve(directories[0]!, packManifestFile))) {
+      version = args[1];
+      directories.pop();
     }
   }
   const url = process.env.DATABASE_URL;

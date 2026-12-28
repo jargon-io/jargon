@@ -94,7 +94,8 @@ async function processBatch(options: BatchOptions) {
       const { key, sentence, voice } = item;
       if (finished.has(sentenceKey(sentence))) continue;
       const attempt = journal.attempts.get(key);
-      let media = cached.get(key) ?? (attempt && await journal.audio(key));
+      let media = cached.get(key);
+      if (!media?.peaks && attempt) media = await journal.audio(key) ?? media;
       if (!media && attempt) {
         uncertain.add(key);
         continue;
@@ -116,8 +117,8 @@ async function processBatch(options: BatchOptions) {
           const charged = response.cost ?? price.maximum;
           if (!Number.isFinite(charged) || charged < 0) throw new Error("Provider returned an invalid speech charge");
           cost += charged;
-          media = await journal.saveAudio(key, response.audio);
           journal.save(key, { maximum: price.maximum, cost: charged });
+          media = await journal.saveAudio(key, response.audio);
           if (charged > price.maximum) {
             recordings.push({ ...sentence, key, voice: voice.id, ...media });
             throw new Error(`Provider charged ${charged} ${provider.unit}, above its maximum of ${price.maximum}`);

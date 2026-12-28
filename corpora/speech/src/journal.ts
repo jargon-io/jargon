@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mp3DurationMs, mp3Peaks } from "./mp3.ts";
+import { InvalidMp3Error, mp3DurationMs, mp3Peaks } from "./mp3.ts";
 import { audioName, sha256, type AudioFile } from "./recordings.ts";
 
 export interface Attempt {
@@ -76,18 +76,22 @@ export class Journal {
   async audio(key: string): Promise<AudioFile | undefined> {
     const path = join(this.directory, "audio", audioName(key));
     if (!existsSync(path)) return undefined;
-    return audioInfo(readFileSync(path));
+    try {
+      return await audioInfo(readFileSync(path));
+    } catch (error) {
+      if (!(error instanceof InvalidMp3Error)) throw error;
+      return undefined;
+    }
   }
 
-  async saveAudio(key: string, audio: Uint8Array): Promise<AudioFile> {
-    const info = await audioInfo(audio);
+  saveAudio(key: string, audio: Uint8Array): Promise<AudioFile> {
     writeAtomic(join(this.directory, "audio", audioName(key)), audio);
-    return info;
+    return audioInfo(audio);
   }
 }
 
 async function audioInfo(audio: Uint8Array): Promise<AudioFile> {
   const durationMs = mp3DurationMs(audio);
-  if (!durationMs) throw new Error("Provider returned audio with no complete MP3 frames");
+  if (!durationMs) throw new InvalidMp3Error("Provider returned audio with no complete MP3 frames");
   return { sha256: sha256(audio), durationMs, bytes: audio.length, peaks: await mp3Peaks(audio) };
 }

@@ -34,10 +34,11 @@ skips sentences already covered by the pin even when that pack is absent. Set
    the directory and dataset ID to resume. The limit applies to the entire
    directory, including previous invocations. Increase it explicitly if you
    want to continue past the original limit. The command saves each request
-   before sending and each MP3 when received. A request with no saved MP3
-   keeps its maximum charge in the budget and is reported as unresolved on
-   resume. If the provider can recover the same response, save it under the
-   reported key as `audio/<key>.mp3` in the run directory. After an
+   before sending and saves the response and its charge before measuring the
+   waveform. A request with no usable MP3 is reported as unresolved on
+   resume. It counts against the budget at the known charge, or the maximum
+   when the charge is unknown. If the provider can recover the same response,
+   save it under the reported key as `audio/<key>.mp3` in the run directory. After an
    unclean exit, remove an orphaned `recording.lock` directory only after
    checking that the original process is gone.
 

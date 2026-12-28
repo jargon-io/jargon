@@ -3,14 +3,16 @@ import { MPEGDecoder } from "mpg123-decoder";
 /** One peak for each bar in the player's waveform. */
 export const peakCount = 32;
 
+export class InvalidMp3Error extends Error {}
+
 /** Measure each slice's loudest sample across all channels, as a whole percent of full scale. */
 export async function mp3Peaks(bytes: Uint8Array): Promise<number[]> {
   const decoder = new MPEGDecoder();
   await decoder.ready;
   try {
     const { channelData, samplesDecoded, errors } = decoder.decode(bytes);
-    if (errors.length > 0) throw new Error(`MP3 decode: ${errors[0]!.message}`);
-    if (samplesDecoded === 0) throw new Error("MP3 decode: no samples");
+    if (errors.length > 0) throw new InvalidMp3Error(`MP3 decode: ${errors[0]!.message}`);
+    if (samplesDecoded === 0) throw new InvalidMp3Error("MP3 decode: no samples");
     const peaks: number[] = [];
     for (let i = 0; i < peakCount; i++) {
       const start = Math.floor((i * samplesDecoded) / peakCount);

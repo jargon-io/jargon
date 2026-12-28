@@ -1,9 +1,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { annotate, auditRun, estimate, hash, scoreExperiment, validate, verifyRoute, writeRecords,
-  type Fields, type Run, type ScoredFields } from "@jargon/annotate";
-import { prepare, type Input, type Lexeme, type Point, type Sample } from "./annotation.ts";
+import { annotate, auditRun, compareSpans, estimate, fieldNames, goldSummary, hash, passesBaseline, scoreAgainstGold,
+  scoreExperiment, validate, verifyRoute, writeRecords,
+  type Fields, type Run, type ScoredFields, type Span } from "@jargon/annotate";
+import { prepare, withGrammarInstructions, type Input, type Lexeme, type Point, type Sample } from "./annotation.ts";
+import { addParticlePoints, normalizeReadings, validateParticlePoints, type ParticlePoints } from "./scoring.ts";
 
 const runNames = ["gold-1", "gold-2", "gold-3", "annotator", "cheap-1", "cheap-2"] as const;
 type RunName = typeof runNames[number];
@@ -15,6 +17,8 @@ const { values } = parseArgs({ options: {
   limit: { type: "string" }, "probe-results": { type: "string" },
   estimate: { type: "boolean" }, budget: { type: "string" }, status: { type: "boolean" },
   report: { type: "boolean" }, baseline: { type: "string" }, out: { type: "string" },
+  "grammar-followup": { type: "boolean" }, "followup-results": { type: "string" },
+  "particle-points": { type: "string" },
 } });
 
 function json(value: unknown): string {
@@ -47,6 +51,14 @@ async function main() {
     throw new Error("--probe-results requires --estimate and --limit");
   }
   if (values.report && values.limit !== undefined) throw new Error("--report requires the full sample");
+  const followupResults = values["followup-results"];
+  const particlePoints = values["particle-points"];
+  if (!values.report && (followupResults !== undefined || particlePoints !== undefined)) {
+    throw new Error("--followup-results and --particle-points require --report");
+  }
+  if (values["grammar-followup"] && (values.run !== "annotator" || values.limit !== undefined)) {
+    throw new Error("--grammar-followup requires --run annotator and the full gold sample");
+  }
   const inputBytes = readFileSync(values.input);
   const input = JSON.parse(inputBytes.toString()) as Input;
   const plan = JSON.parse(readFileSync(values.plan, "utf8")) as Plan;
@@ -83,6 +95,10 @@ async function main() {
   const chosen = values.run;
   if (chosen !== undefined && !isRunName(chosen)) throw new Error(`Unknown run ${chosen}`);
   const selected: readonly RunName[] = chosen ? [chosen] : runNames;
+  const makeFollowup = (): Run => ({
+    ...runs.get("annotator")!, ...withGrammarInstructions(prepared), items: goldItems,
+  });
+  if (values["grammar-followup"]) runs.set("annotator", makeFollowup());
 
   if (values.estimate) {
     const inputCounts = new Map<string, number>();
@@ -110,10 +126,10 @@ async function main() {
   const out = values.out;
   if (!out) throw new Error("Pass --out for journals and records");
   const audit = (name: RunName) => auditRun(runs.get(name)!, join(out, `${name}.journal.jsonl`));
-  const describe = (name: RunName, includeReservations = true) => {
+  const describe = (name: RunName, run = runs.get(name)!, result = audit(name), includeReservations = true) => {
     const { records, calls, spentUsd, unsettledCalls, reservedUsd, started, overruns,
-      firstPassAttempted, firstPassAccepted, droppedFields, releasedCalls } = audit(name);
-    return { run: name, model: plan[name].model, requested: runs.get(name)!.items.length, records: records.size,
+      firstPassAttempted, firstPassAccepted, droppedFields, releasedCalls } = result;
+    return { run: name, model: run.model, requested: run.items.length, records: records.size,
       started, calls: calls.length, spentUsd, outputTokens: calls.reduce((sum, call) => sum + call.outputTokens, 0),
       unsettledCalls, overruns, releasedCalls, firstPassAttempted,
       firstPassAccepted, droppedFields, ...(includeReservations ? { reservedUsd } : {}) };
@@ -124,35 +140,82 @@ async function main() {
     return;
   }
   if (values.report) {
-    const get = (name: RunName) => new Map<string, ScoredFields>(
-      Array.from(audit(name).records, ([key, row]) => [key, { ...row.annotation, ...(row.dropped ? { dropped: row.dropped } : {}) }]),
+    const audits = new Map(runNames.map((name) => [name, audit(name)]));
+    const records = ({ records }: ReturnType<typeof auditRun>) => new Map<string, ScoredFields>(
+      Array.from(records, ([key, row]) => [key, { ...row.annotation, ...(row.dropped ? { dropped: row.dropped } : {}) }]),
     );
+    const normalized = (fields: ReadonlyMap<string, ScoredFields>) => new Map(
+      Array.from(fields, ([key, record]) => [key, normalizeReadings(texts.get(key)!, record)]),
+    );
+    const get = (name: RunName) => records(audits.get(name)!);
     const reviewers = [get("gold-1"), get("gold-2"), get("gold-3")] as const;
-    const { gold, disputes, ...scores } = scoreExperiment({
-      sampleKeys: [...texts.keys()], goldKeys: goldSamples.map(({ text }) => hash(text)), reviewers: [...reviewers],
-      baseline: loadBaseline(values.baseline!, texts), annotator: get("annotator"), cheap: [get("cheap-1"), get("cheap-2")],
+    const initial = {
+      baseline: normalized(loadBaseline(values.baseline!, texts)),
+      annotator: normalized(get("annotator")),
+      cheap1: normalized(get("cheap-1")),
+      cheap2: normalized(get("cheap-2")),
+    };
+    const goldKeys = goldSamples.map(({ text }) => hash(text)).sort();
+    const { gold, unanimous, disputes, ...scores } = scoreExperiment({
+      sampleKeys: [...texts.keys()], goldKeys,
+      reviewers: [normalized(reviewers[0]), normalized(reviewers[1]), normalized(reviewers[2])],
+      unanimousReviewers: [...reviewers],
+      baseline: initial.baseline, annotator: initial.annotator, cheap: [initial.cheap1, initial.cheap2],
     });
+    const variants: Record<string, ReadonlyMap<string, ScoredFields>> = { ...initial };
+    if (particlePoints) {
+      const points = JSON.parse(readFileSync(particlePoints, "utf8")) as ParticlePoints;
+      validateParticlePoints(points, prepared.reference);
+      variants.particleLinks = new Map(Array.from(initial.annotator, ([key, fields]) => [key, addParticlePoints(fields, points)]));
+    }
+    const next = followupResults ? makeFollowup() : undefined;
+    const followup = next && auditRun(next, join(followupResults!, "annotator.journal.jsonl"));
+    if (followup && next) {
+      if (!followup.records.size) throw new Error("The follow-up journal has no records");
+      variants.grammarPrompt = normalized(records(followup));
+    }
+    const split = Math.ceil(goldKeys.length / 2);
+    const scoreSplit = (keys: string[]) => {
+      const goldFields = goldSummary(gold, keys);
+      const results = Object.fromEntries(Object.entries(variants).map(([name, answers]) =>
+        [name, scoreAgainstGold(gold, keys, answers)]));
+      const baseline = results.baseline!;
+      return {
+        sentences: keys.length, goldFields, results, pass: passesBaseline(results.annotator!, baseline, goldFields, keys.length),
+        ...(results.grammarPrompt ? { followupPass: passesBaseline(results.grammarPrompt, baseline, goldFields, keys.length) } : {}),
+      };
+    };
     const evidence = runNames.map((name) => {
-      const status = describe(name, false);
+      const status = describe(name, runs.get(name)!, audits.get(name)!, false);
       return { ...status, projection247498Usd: status.records === status.requested && status.unsettledCalls === 0 && status.overruns === 0
         ? status.spentUsd * 247_498 / status.requested : null };
     });
     const report = { dataset: input.dataset, inputHash: inputVersion, counts: input.counts, sources: input.sources,
-      goldScope: "unanimous subset", goldCandidates: goldSamples.length, gold: gold.size,
-      disputes: disputes.length, ...scores, runs: evidence, spentUsd: evidence.reduce((sum, run) => sum + run.spentUsd, 0) };
+      goldScope: "Two of three models per field position. Chosen after observing the initial results.",
+      goldCandidates: goldSamples.length, gold: gold.size, unanimousRecords: unanimous.length,
+      disputes: disputes.length, ...scores, allGold: scoreSplit(goldKeys), development: scoreSplit(goldKeys.slice(0, split)),
+      heldOut: scoreSplit(goldKeys.slice(split)), runs: evidence,
+      ...(followup && next ? { followup: { ...describe("annotator", next, followup), prompt: next.promptVersion } } : {}),
+      spentUsd: evidence.reduce((sum, run) => sum + run.spentUsd, followup?.spentUsd ?? 0) };
     writeRecords(join(out, "attribution.jsonl"), input.samples.map(({ text, corpus, sourceRef, license, author, translations }) =>
       ({ key: hash(text), corpus, sourceRef, license, author, translations })));
-    writeRecords(join(out, "gold.jsonl"), Array.from(gold.keys(), (key) => ({
-      key, text: texts.get(key), answers: reviewers.map((reviewer) => reviewer.get(key)),
+    writeRecords(join(out, "gold.jsonl"), Array.from(gold, ([key, fields]) => ({
+      key, text: texts.get(key), split: goldKeys.indexOf(key) < split ? "development" : "held-out",
+      fields: Object.fromEntries(fieldNames.map((field) => [field, [...fields[field]].filter(([, value]) => value !== undefined)])),
+      answers: reviewers.map((reviewer) => reviewer.get(key)),
     })));
-    writeRecords(join(out, "calls.jsonl"), runNames.flatMap((name) => {
-      const { calls, unsettledCalls } = audit(name);
-      const run = { run: name, model: plan[name].model };
-      return [...calls.map((call) => ({ ...run, settled: true, ...call })),
-        ...Array.from({ length: unsettledCalls }, () => ({ ...run, settled: false }))];
-    }));
-    writeReview(join(out, "gold-review.md"), disputes, [...gold.keys()].sort().slice(0, 50), reviewers, samples,
-      new Map(input.lexicon.map((word) => [word.entry, word])), new Map(input.grammar.map((point) => [point.slug, point])));
+    const callRows = (run: string, model: string, { calls, unsettledCalls }: ReturnType<typeof auditRun>) => [
+      ...calls.map((call) => ({ run, model, settled: true, ...call })),
+      ...Array.from({ length: unsettledCalls }, () => ({ run, model, settled: false })),
+    ];
+    writeRecords(join(out, "calls.jsonl"), [
+      ...runNames.flatMap((name) => callRows(name, plan[name].model, audits.get(name)!)),
+      ...(followup && next ? callRows("annotator-grammar", next.model, followup) : []),
+    ]);
+    const lexicon = new Map(input.lexicon.map((word) => [word.entry, word]));
+    const points = new Map(input.grammar.map((point) => [point.slug, point]));
+    writeReview(join(out, "gold-review.md"), disputes, unanimous.slice(0, 50), reviewers, samples, lexicon, points);
+    writeSpotChecks(join(out, "gold-spot-check.md"), gold, goldKeys, samples, lexicon, points);
     writeFileSync(join(out, "report.json"), json(report) + "\n");
     console.log(json(report));
     return;
@@ -218,6 +281,42 @@ function writeReview(
         lines.push("", models.map((i) => `\`gold-${i}\``).join(", "), "", "```text", fields, "```");
       }
     }
+  }
+  writeFileSync(path, lines.join("\n") + "\n");
+}
+
+function writeSpotChecks(
+  path: string, gold: ReturnType<typeof scoreExperiment>["gold"], keys: string[],
+  samples: Map<string, Sample>, lexicon: Map<string, Lexeme>, grammar: Map<string, Point>,
+) {
+  const lines = ["# Per-field gold spot check", "",
+    "Each shown value has two votes. Offsets count Unicode code points from zero. End offsets are exclusive."];
+  for (const key of keys.filter((key) => gold.get(key)?.segmentation.size).slice(0, 50)) {
+    const sample = samples.get(key)!;
+    const fields = gold.get(key)!;
+    const chars = [...sample.text];
+    const at = ([start, end]: Span) => `[${start},${end}] ${JSON.stringify(chars.slice(start, end).join(""))}`;
+    const spans = [...fields.segmentation].flatMap(([span, value]) => value ? [JSON.parse(span) as Span] : [])
+      .sort(compareSpans);
+    lines.push("", `## ${key.slice(0, 12)}`, "", "```text", sample.text,
+      `Source ${sample.corpus}/${sample.sourceRef}, ${sample.license}`);
+    for (const span of spans) {
+      const position = JSON.stringify(span);
+      const entry = fields.entry.get(position);
+      const sense = fields.sense.get(position);
+      const reading = fields.reading.get(position);
+      const word = entry ? lexicon.get(entry) : undefined;
+      const number = sense ? (JSON.parse(sense) as [string, number | null])[1] : null;
+      const gloss = number ? word?.senses[number - 1]?.glosses[0] : undefined;
+      lines.push([at(span), word?.forms[0] ?? word?.readings[0], entry, gloss,
+        reading ? (JSON.parse(reading) as [string, string])[1] : undefined].filter(Boolean).join(" "));
+    }
+    for (const value of fields.grammar.values()) {
+      if (!value) continue;
+      const [point, spans] = JSON.parse(value) as [string, Span[]];
+      lines.push(`Grammar  ${grammar.get(point)?.pattern ?? point} ${spans.map(at).join(" + ")}`);
+    }
+    lines.push("```");
   }
   writeFileSync(path, lines.join("\n") + "\n");
 }

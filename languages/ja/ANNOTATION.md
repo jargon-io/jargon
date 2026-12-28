@@ -40,10 +40,18 @@ pnpm --filter @jargon/ja annotate --input /path/to/input.json --plan /path/to/pl
   --out /path/to/results --report --baseline /path/to/baseline.jsonl
 ```
 
-`gold.jsonl` contains unanimous records with all three model answers. `gold-review.md` lists disagreements, missing answers and up to 50 agreed records for review. Join the annotation and gold rows to `attribution.jsonl` on `key` for sentence and translation credits.
+`gold.jsonl` contains per-field gold and all three model answers. The fields use serialized span or grammar occurrence keys. Each row includes its split. Join the annotation and gold rows to `attribution.jsonl` on `key` for sentence and translation credits. `gold-review.md` lists disagreements, missing answers and up to 50 unanimous records for review.
 
 The runner keeps a sentence when its units tile the text and its linked entries exist. It drops invalid readings, senses, grammar occurrences and stray reasons, and keeps the raw completion in the journal when it drops a field or rejects a sentence. The report counts drops by field and run. A dropped scored field counts as a miss. Gold records with drops go to human review.
 
-`report.json` gives field counts against the unanimous gold subset, coverage by run, model agreement, accuracy on agreed cheap predictions and measured costs. Segmentation uses all spans. Entry and sense use spans with a link in either answer. Reading uses spans with a reading in either answer and requires the entry to match too. Grammar uses the union of exact point and span combinations. A missing prediction contributes zero matches. The projection uses the measured spend per valid sentence for each complete run.
+`report.json` gives field scores, coverage, model agreement, accuracy on agreed cheap predictions and measured costs. Per-field scoring was chosen after the initial results were seen. A gold value needs two matching votes, including votes for absence. A missing reviewer or a dropped field contributes no vote for that value. The scorer counts and excludes undecided positions. It retains the original unanimous record count as a measure of agreement. `pass` is null if any field has fewer than 100 positive gold items or either run lacks coverage.
+
+Segmentation uses all spans. Entry and sense use spans with a link. Reading uses spans with a reading and requires the entry to match too. Before scoring, it removes readings on spans written entirely in kana from every answer. The conditional reading score counts positions with a gold reading and a matching entry, including omitted readings as misses. Grammar uses exact point and span combinations. Each score uses the union of eligible gold and predicted positions. A missing prediction contributes zero matches. The projection uses the measured spend per valid sentence for each complete run.
+
+Sort the gold sentence keys by SHA-256. Use the first half to develop the prompt. The last half is the held-out split. The report gives scores for the whole gold sample and both splits.
+
+Pass `--particle-points /path/to/jargon/languages/ja/particle-points.json` to add points from selected particle entry and sense pairs to the existing annotator answers before scoring. This is an offline comparison. The mapping uses the experiment's lexicon and grammar list.
+
+Add `--grammar-followup --run annotator` to estimate, run or inspect the grammar prompt on just the original gold sample. Keep its journals in a separate `--out` directory. To compare it with the first run, add `--followup-results /path/to/followup` to the report command above and keep `--out` pointed at the original journals.
 
 `calls.jsonl` contains the call charges and token counts. Use pinned annotation files as build inputs. The annotation command runs separately from the build.

@@ -101,6 +101,12 @@ For each lexical unit choose the contextual entry from that sentence's candidate
 
 List each grammar occurrence using the exact slug from the point list and the minimal spans that express the pattern. Leave out any pattern that has no slug in the point list. Give multiple spans in one occurrence for a discontinuous pattern. List repeat occurrences separately. A unit can carry a dictionary link and participate in a grammar occurrence. Return only the structured annotations.`;
 
+const grammarInstructions = `
+
+Check the whole point list against each sentence. Return every occurrence of a listed point, including ordinary は, を, に, の, が, で and と, and common forms such as て-form, ている and before-noun. Use each point's summary to distinguish uses of the same spelling. Check linked particles and verb endings a second time before returning the grammar array. A dictionary link never substitutes for a grammar occurrence. If two listed patterns both apply, include both even if their spans overlap.
+
+Example: ミナは駅でパンを買っている。 The linked particles は, で and を also get grammar occurrences: {"point":"は","spans":[[2,3]]}, {"point":"で","spans":[[4,5]]}, {"point":"を","spans":[[7,8]]}. The progressive ending adds {"point":"ている","spans":[[10,13]]}.`;
+
 export function prepare(input: Input, items: Sample[]) {
   const index = indexLexicon(input.lexicon);
   const reference: Reference = {
@@ -138,4 +144,8 @@ export function prepare(input: Input, items: Sample[]) {
     prompt, system: `Grammar [slug, pattern, summary]\n${grammar}\n\n${instructions}`,
     promptVersion, reference, lexiconVersion: `ja@${hash(JSON.stringify(input.lexicon))}`,
   };
+}
+
+export function withGrammarInstructions(run: Pick<ReturnType<typeof prepare>, "system">) {
+  return { system: run.system + grammarInstructions, promptVersion: "annotate-4" };
 }

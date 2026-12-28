@@ -59,7 +59,37 @@ it("scores missing and incorrect predictions and reports when two cheap passes a
   expect(outcome.goldCoverage.annotator).toBe(1);
   expect(outcome.pass).toBeNull();
   expect(outcome.cheapAgreement).toMatchObject({ requested: 2, present: 1, agreedRecords: 1, correctRecordsOnGold: 0 });
+  expect(outcome.cheapAgreement.agreedFieldAccuracy.grammar).toEqual({ correct: 0, total: 0 });
   expect(outcome.cheapAgreement.agreedRecordAccuracy.grammar).toEqual({ correct: 0, total: 1 });
+});
+
+it("scores majority fields even when each reviewer chose a different sense", () => {
+  const key = hash("a");
+  const answer = (sense: number): Map<string, Fields> => new Map([[key, { ...fields, units: [{ ...linked, span: [0, 1], sense }] }]]);
+  const one = answer(1);
+  const two = answer(2);
+  const three = answer(3);
+  const outcome = scoreExperiment({ sampleKeys: [key], goldKeys: [key], reviewers: [one, two, three],
+    baseline: one, annotator: two, cheap: [two, three] });
+  expect(outcome.unanimous).toEqual([]);
+  expect(outcome.goldFields.sense).toEqual({ items: 0, undecided: 1 });
+  expect(outcome.accuracy.annotator.sense).toEqual({ correct: 0, total: 0 });
+  expect(outcome.accuracy.annotator.entry).toEqual({ correct: 1, total: 1 });
+  expect(outcome.readingWhenEntryMatches.annotator).toEqual({ correct: 1, total: 1, missing: 0 });
+  expect(outcome.pass).toBeNull();
+});
+
+it("scores majority absence as an extra and counts a missing reading for a matching link", () => {
+  const key = hash("a");
+  const gold = new Map([[key, fields]]);
+  const noGrammar = new Map([[key, { ...fields, grammar: [] }]]);
+  const noReading = new Map([[key, { ...fields, units: [{ span: [0, 1] as [number, number], entry: linked.entry, sense: 1 }] }]]);
+  const outcome = scoreExperiment({ sampleKeys: [key], goldKeys: [key], reviewers: [noGrammar, gold, noGrammar],
+    baseline: noGrammar, annotator: noReading, cheap: [gold, gold] });
+  expect(outcome.goldFields.grammar).toEqual({ items: 0, undecided: 0 });
+  expect(outcome.accuracy.annotator.grammar).toEqual({ correct: 0, total: 1 });
+  expect(outcome.cheapAgreement.agreedFieldAccuracy.grammar).toEqual({ correct: 0, total: 1 });
+  expect(outcome.readingWhenEntryMatches.annotator).toEqual({ correct: 0, total: 1, missing: 1 });
 });
 
 it("records an overrun and prevents new calls without losing the recorded charge", async () => {

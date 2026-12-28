@@ -15,7 +15,8 @@ Early development. The workspace is ready for contributors.
 ## Run the container
 
 Use a `linux/amd64` image from `ghcr.io/jargon-io/jargon` tagged
-`main-<short-sha>-<unix-timestamp>`. To build from a checkout, run
+`main-<short-sha>-<commit-unix-timestamp>`. Authenticate to GHCR before pulling
+a private image. To build from a checkout, run
 `docker build --build-arg JARGON_COMMIT="$(git rev-parse HEAD)" -t jargon .`
 and use `jargon` as the image name.
 
@@ -44,8 +45,9 @@ For bare COPY files, pass the schema version as a second argument to
 to print the version the image reads. Keep the dataset files for reloading
 after an unclean Postgres restart.
 
-`GET /healthz` reports `commit` and `schemaVersion` as JSON. It returns `200`
-after the dictionary warms up and `503` when it cannot serve a dataset.
+Use `/livez` for liveness and `/readyz` or `/healthz` for readiness. `/healthz`
+reports `commit` and `schemaVersion` as JSON. It returns `200` after the
+dictionary warms up and `503` when it cannot serve a dataset.
 If dictionary startup fails, the server logs the error and retries every
 5 seconds.
 

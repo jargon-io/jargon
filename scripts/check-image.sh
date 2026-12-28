@@ -59,7 +59,8 @@ schema=$(docker run --rm "$image" dataset:load --schema-version)
 start_web
 check_health 503
 
-DATABASE_URL="postgres://postgres:jargon@$(docker port "$postgres" 5432/tcp)/jargon" \
+docker exec "$postgres" createdb -U postgres jargon_fixture
+DATABASE_URL="postgres://postgres:jargon@$(docker port "$postgres" 5432/tcp)/jargon_fixture" \
   node --input-type=module -e '
     import { buildFixture } from "./packages/build/src/fixture.ts";
     await buildFixture(process.env.DATABASE_URL, "fixtures", process.argv[1]);
@@ -72,7 +73,7 @@ docker rm -f "$web" >/dev/null
 start_web
 wait_for_http /readyz 200
 check_health 200
-while IFS= read -r path; do
+while IFS= read -r path || [[ -n $path ]]; do
   status=$(curl --silent --show-error --max-time 10 -o "$work/response" -w '%{http_code}' "$origin$path")
   echo "$status $path"
   [[ $status == 200 ]]

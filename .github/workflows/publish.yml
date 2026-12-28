@@ -33,7 +33,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          tag="main-${GITHUB_SHA:0:7}-$(date +%s)"
+          timestamp=$(git show -s --format=%ct "$GITHUB_SHA")
+          tag="main-${GITHUB_SHA:0:7}-$timestamp"
           printf '%s\n' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker tag "$IMAGE:check" "$IMAGE:$tag"
           docker push "$IMAGE:$tag"

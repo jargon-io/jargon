@@ -37,9 +37,10 @@ After a crash or power loss, run
 - Your own Postgres: set `DATABASE_URL` on `load` and `web`, then remove the
   `db` service and `load`'s `depends_on`. Your Postgres needs pgvector
   0.7 or newer and a user who can create schemas and install the extension.
-- Search by meaning: set `JARGON_PACKS: ja,kanjivg,kradfile,tatoeba,embeddings`
-  on `load` and `OPENROUTER_API_KEY` on `web`, then [reload the dataset](#update).
-  The default Compose setup serves text search.
+- Search by meaning: add `embeddings` to `JARGON_PACKS` on `load`, keeping
+  `ja` and `tatoeba`. With the default packs, the value is
+  `ja,kanjivg,kradfile,tatoeba,embeddings`. Set `OPENROUTER_API_KEY` on `web`,
+  then [reload the dataset](#update). The default Compose setup serves text search.
   The pack adds a 241 MiB download. On a VM with 4 vCPUs (AMD Ryzen 7 4800U)
   and 8 GiB RAM, one fresh load of the four default packs took 5 min 42 s
   and left a 1.63 GiB database. With `embeddings`, the load took 39 min 44 s

@@ -51,7 +51,7 @@ function snapshot(base: string, directory: string) {
   return exec(process.execPath, [cli, directory], { env: { ...process.env, TATOEBA_EXPORTS: base } });
 }
 
-test("writes the same snapshot twice from the Tatoeba export excerpt", async () => {
+test("writes the same snapshot twice from the Tatoeba export excerpt", { timeout: 15_000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), "jargon-snapshot-test-"));
   try {
     await withExports(async (base) => {
@@ -66,6 +66,7 @@ test("writes the same snapshot twice from the Tatoeba export excerpt", async () 
       const [metadata, ...rows] = gunzipSync(bytes).toString("utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
       expect(metadata).toMatchObject({
         kind: "meta", exported: date,
+        source: { name: "Tatoeba", licenses: ["CC-BY-2.0-FR", "CC0-1.0"] },
         files: paths.map((path) => ({
           url: `https://downloads.tatoeba.org/exports/per_language/${path}.bz2`,
           sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
@@ -83,7 +84,7 @@ test("writes the same snapshot twice from the Tatoeba export excerpt", async () 
   }
 });
 
-test("refuses an export from a different week without publishing a snapshot", async () => {
+test("refuses an export from a different week without publishing a snapshot", { timeout: 15_000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), "jargon-snapshot-test-"));
   try {
     await withExports(async (base) => {

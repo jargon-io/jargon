@@ -52,7 +52,17 @@ async function downloadExports(directory: string, base: string) {
       if (!response.bodyUsed) await response.body?.cancel();
     }
   }
-  return { kind: "meta", exported: exported!, files: inputs };
+  return {
+    kind: "meta",
+    exported: exported!,
+    source: {
+      name: "Tatoeba",
+      url: "https://tatoeba.org",
+      attribution: "Sentences and translations from Tatoeba contributors.",
+      licenses: [license, cc0],
+    },
+    files: inputs,
+  };
 }
 
 async function readRows(directory: string, path: string, visit: (fields: string[]) => void) {
@@ -64,7 +74,10 @@ async function readRows(directory: string, path: string, visit: (fields: string[
   await Promise.all([
     completed,
     pipeline(child.stdout, async (input) => {
-      for await (const line of lfLines(input)) visit(line.replace(/\r$/, "").split("\t"));
+      for await (const line of lfLines(input)) {
+        const row = line.replace(/\r$/, "");
+        if (row) visit(row.split("\t"));
+      }
     }),
   ]);
 }

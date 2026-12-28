@@ -34,6 +34,7 @@ reports both accepted and rejected sentences, the accepted ones can still be
 imported.
 See the [file format and queue commands](#work-from-files)
 for schemas, result details and retries.
+To score exported records on the public sample, see [Score your answers](#score-your-answers).
 
 ## Work from files
 
@@ -142,10 +143,28 @@ Sort the gold sentence keys by SHA-256. Use the first half to develop the prompt
 
 `calls.jsonl` contains the call charges and token counts. Use pinned annotation files as build inputs. The annotation command runs separately from the build.
 
-To score JSONL records from either route against a frozen per-field
-`gold.jsonl`, run the file scorer. Add `--baseline` to read the baseline's
-flat JSONL records. The scorer reports all gold and the stored held-out split.
+### Score your answers
+
+Download and extract `annotation-sample-2026-12-28.tar.gz` from the
+[public annotation sample release](https://github.com/jargon-io/jargon/releases/tag/annotation-sample-2026-12-28).
+Export accepted batch answers with the `records` command under
+[Work from files](#work-from-files), or use the runner's JSONL records. From
+the workspace root, pass absolute paths to the extracted folder and your records.
 
 ```sh
-pnpm --filter @jargon/ja annotate:score --gold /path/to/gold.jsonl --records /path/to/records.jsonl
+pnpm --silent --filter @jargon/ja annotate:score \
+  --gold-runs /path/to/annotation-sample-2026-12-28 \
+  --records /path/to/records.jsonl
+```
+
+The scorer builds per-field gold from `gold-1.jsonl`, `gold-2.jsonl` and
+`gold-3.jsonl`. The release's `gold.jsonl` contains the single unanimous
+record. The command reports coverage and scores for all 90 gold sentences
+and the held-out 45. Annotations outside the gold set are skipped.
+
+For a separately frozen per-field `gold.jsonl`, pass `--gold` with the file
+path instead. Add `--baseline` to read flat baseline JSONL records.
+
+```sh
+pnpm --silent --filter @jargon/ja annotate:score --gold /path/to/gold.jsonl --records /path/to/records.jsonl
 ```

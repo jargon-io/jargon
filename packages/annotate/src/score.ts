@@ -125,6 +125,18 @@ function majority(reviewers: Positions[]) {
   return { fields, grammarAbsenceKnown: reviewers.filter((answer) => !incompleteGrammar(answer)).length >= 2 };
 }
 
+export function buildGold(keys: readonly string[], reviewers: readonly Annotations[]): Gold {
+  const gold: Gold = new Map();
+  for (const key of keys) {
+    const answers = reviewers.flatMap((reviewer) => {
+      const answer = reviewer.get(key);
+      return answer ? [positions(answer)] : [];
+    });
+    if (answers.length >= 2) gold.set(key, majority(answers));
+  }
+  return gold;
+}
+
 function goldValue(expected: GoldRecord, field: Field, at: string) {
   const positions = expected.fields[field];
   if (field === "grammar" && !at.startsWith("invalid:") && !expected.grammarAbsenceKnown && !positions.has(at)) return null;
@@ -255,15 +267,10 @@ export function scoreExperiment(input: {
   cheap: Trials;
   unanimousReviewers?: readonly [Annotations, Annotations, Annotations];
 }) {
-  const gold: Gold = new Map();
+  const gold = buildGold(input.goldKeys, input.reviewers);
   const unanimous: string[] = [];
   const disputes: string[] = [];
   for (const key of input.goldKeys) {
-    const answers = input.reviewers.flatMap((reviewer) => {
-      const answer = reviewer.get(key);
-      return answer ? [positions(answer)] : [];
-    });
-    if (answers.length >= 2) gold.set(key, majority(answers));
     const [a, b, c] = (input.unanimousReviewers ?? input.reviewers).map((reviewer) => reviewer.get(key));
     if (a && b && c && sameRecord(a, b) && sameRecord(a, c)) unanimous.push(key);
     else disputes.push(key);

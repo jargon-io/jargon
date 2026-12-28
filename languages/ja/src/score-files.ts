@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { goldSummary, hash, readGold, scoreAgainstGold, validate,
+import { buildGold, goldSummary, hash, readGold, scoreAgainstGold, validate,
   type Annotation, type ScoredFields } from "@jargon/annotate";
 import { normalizeReadings } from "./scoring.ts";
 
 const { values } = parseArgs({ options: {
-  gold: { type: "string" }, records: { type: "string" }, baseline: { type: "boolean" },
+  gold: { type: "string" }, "gold-runs": { type: "string" }, records: { type: "string" }, baseline: { type: "boolean" },
 } });
 
 function* rows<T>(file: string): Generator<T> {
@@ -19,25 +20,42 @@ function* rows<T>(file: string): Generator<T> {
   }
 }
 
-function main() {
-  if (!values.gold || !values.records) throw new Error("Pass --gold and --records");
-  const { gold, all, heldOut } = readGold(rows(values.gold));
+function readAnnotations(file: string, baseline = false, keys?: ReadonlySet<string>) {
   const answers = new Map<string, ScoredFields>();
   const seen = new Set<string>();
   type Candidate = { key: string; annotation: Annotation; dropped?: ScoredFields["dropped"] };
   type Baseline = ScoredFields & { key: string; text: string };
-  for (const row of rows<Candidate | Baseline>(values.records)) {
+  for (const row of rows<Candidate | Baseline>(file)) {
     if (!row || typeof row.key !== "string") throw new Error("Expected a keyed annotation record");
     const { key } = row;
     if (seen.has(key)) throw new Error(`Duplicate annotation ${key}`);
     seen.add(key);
-    if (!gold.has(key)) continue;
-    const fields = values.baseline ? row as Baseline : (row as Candidate).annotation;
+    if (keys && !keys.has(key)) continue;
+    const fields = baseline ? row as Baseline : (row as Candidate).annotation;
     if (!fields || typeof fields.text !== "string" || hash(fields.text) !== key) {
       throw new Error(`Annotation key does not match its text: ${key}`);
     }
     answers.set(key, normalizeReadings(fields.text, { ...validate(fields, fields.text), dropped: row.dropped }));
   }
+  return answers;
+}
+
+function readGoldRuns(directory: string) {
+  const reviewers = [1, 2, 3].map((number) => readAnnotations(join(directory, `gold-${number}.jsonl`)));
+  const all = [...new Set(reviewers.flatMap((reviewer) => [...reviewer.keys()]))].sort();
+  if (!all.length || reviewers.some((reviewer) => reviewer.size !== all.length)) {
+    throw new Error("Expected the same nonempty set of sentence keys in all three gold runs");
+  }
+  return { gold: buildGold(all, reviewers), all, heldOut: all.slice(Math.ceil(all.length / 2)) };
+}
+
+function main() {
+  const goldRuns = values["gold-runs"];
+  if (!values.records || Boolean(values.gold) === Boolean(goldRuns)) {
+    throw new Error("Pass --records and exactly one of --gold or --gold-runs");
+  }
+  const { gold, all, heldOut } = goldRuns ? readGoldRuns(goldRuns) : readGold(rows(values.gold!));
+  const answers = readAnnotations(values.records, values.baseline, new Set(all));
   const score = (keys: string[]) => ({ sentences: keys.length, goldFields: goldSummary(gold, keys),
     ...scoreAgainstGold(gold, keys, answers) });
   console.log(JSON.stringify({ allGold: score(all), heldOut: score(heldOut) }, null, 2));

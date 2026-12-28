@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import { createGunzip } from "node:zlib";
 import { buildPack, CopyRows, fetchPinned, insertSource, type Db, type PackManifest } from "@jargon/build";
@@ -67,9 +69,10 @@ export async function ingestTatoeba(
 ): Promise<void> {
   if (explicit) {
     const url = "https://github.com/jargon-io/jargon/blob/main/corpora/tatoeba/moderation/review.json";
+    const digest = createHash("sha256").update(readFileSync(new URL("../moderation/review.json", import.meta.url))).digest("hex");
     await insertSource(db, [
       classification, "Tatoeba explicit sentence review", "Jargon", release, url, url,
-      pin.sha256, cc0, "https://creativecommons.org/publicdomain/zero/1.0/",
+      digest, cc0, "https://creativecommons.org/publicdomain/zero/1.0/",
       "Sentence classifications by Jargon for this Tatoeba snapshot.",
     ], { language: null, corpus: sourceId }, {
       kind: "model",

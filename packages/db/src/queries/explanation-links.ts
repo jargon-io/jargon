@@ -37,8 +37,7 @@ export async function mentionedIn(ctx: QueryContext, address: string, except?: n
 
 /**
  * The nodes explanations in Jargon's markup name, each as its kind's row takes it, and the tokens each
- * sentence they set marks, by `<sentence> <mark>`, with the sources of them all. A node the dataset lacks is left
- * out, and the body that names it draws nothing; the build checks every body against its dataset first.
+ * sentence they set marks, by `<sentence> <mark>`, with the sources of them all. The result omits nodes the dataset lacks.
  */
 export async function explanationNodes(ctx: QueryContext, bodies: string[]): Promise<{ nodes: ExplanationNodes; sources: string[] }> {
   const paragraphs = bodies.map((b) => parseMarkup(b).paragraphs);

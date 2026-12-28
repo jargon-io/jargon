@@ -2,11 +2,10 @@
 // elsewhere: a word with its furigana, a grammar point in the grammar colour, a character with its readings, and a
 // sentence annotated in the colours of its words and grammar, with its translation after it. A paragraph of sentences
 // alone stacks them, one a line, and each that marks a node or tags an outline shows the outline's rows for that range
-// under its line. The server resolves the nodes a body names (`ExplanationNodes`); a body with a fault,
-// or a node the server didn't resolve, draws nothing. It's all HTML, with no script.
+// under its line when the marked tokens are available. Links to missing nodes draw their labels as text.
 import type { ReactNode } from "react";
 import { explanationMarkup } from "@jargon/db";
-import { characterPath, entryPath, grammarPath, sentencePath, type ExplanationNodes, type ListedNode } from "../../api.ts";
+import { characterPath, entryPath, grammarPath, sentencePath, type EntrySentence, type ExplanationNodes, type ListedNode } from "../../api.ts";
 import { Link } from "../ui/link.tsx";
 import { Furigana } from "./furigana.tsx";
 import { roleClasses } from "./roles.tsx";
@@ -18,7 +17,6 @@ const { addressOf, bindTarget, checkMarkup, linksOf, sentencesAlone, setsSentenc
 type Address = explanationMarkup.Address;
 type Inline = explanationMarkup.Inline;
 type MarkupLink = explanationMarkup.Link;
-type MarkupResolver = explanationMarkup.MarkupResolver;
 type Paragraph = explanationMarkup.Paragraph;
 type Slot = explanationMarkup.Slot;
 
@@ -40,21 +38,6 @@ function pathOf(t: Address, nodes: ExplanationNodes): string {
   return `/${t.kind}/${t.ref}`;
 }
 
-/**
- * The resolved nodes as the markup's resolver: a node exists when the server sent it, a mark holds when it sent the
- * mark's tokens, and a word holds a character its headword is written with.
- */
-export function nodesResolver(nodes: ExplanationNodes): MarkupResolver {
-  return {
-    resolves: (address) => Object.hasOwn(nodes.nodes, address),
-    holds(node, inner) {
-      const word = nodes.nodes[node];
-      if (word?.kind === "word" && inner.startsWith("char:")) return word.word.headword.includes(inner.slice("char:".length));
-      return Object.hasOwn(nodes.marks, `${node} ${inner}`);
-    },
-  };
-}
-
 interface Context {
   nodes: ExplanationNodes;
   slots: readonly Slot[];
@@ -70,21 +53,26 @@ interface Context {
  * `mark=` or `outline=` marks and follows a selection in the sentence. On the marked node's own page (`here`), a
  * mark's outline leaves that node's row out.
  */
-function InlineSentence({ link, ctx, stacked }: { link: MarkupLink; ctx: Context; stacked: boolean }) {
-  const t = bindTarget(link.target, ctx.slots, ctx.bindings)!;
-  const node = ctx.nodes.nodes[addressOf(t)];
-  if (node?.kind !== "sentence") return null;
-  const tagged = [link.mark, ...(link.outline ?? [])].flatMap((m) => {
-    const bound = m && bindTarget(m, ctx.slots, ctx.bindings);
-    return bound ? (ctx.nodes.marks[`${addressOf(t)} ${addressOf(bound)}`] ?? []) : [];
+function InlineSentence({ link, target, sentence: s, ctx, stacked }: {
+  link: MarkupLink;
+  target: Address;
+  sentence: EntrySentence;
+  ctx: Context;
+  stacked: boolean;
+}) {
+  const address = addressOf(target);
+  const targets = [...(link.mark ? [link.mark] : []), ...(link.outline ?? [])];
+  const ranges = targets.map((mark) => {
+    const bound = bindTarget(mark, ctx.slots, ctx.bindings);
+    return bound ? (ctx.nodes.marks[`${address} ${addressOf(bound)}`] ?? []) : [];
   });
-  const marked = new Set(tagged);
-  const s = node.sentence;
+  const complete = ranges.every((range) => range.length > 0);
+  const marked = new Set(complete ? ranges.flat() : []);
   const tokens = s.tokens.map((tk, p) => (marked.has(p) ? { ...tk, marked: true } : { ...tk, marked: false }));
   const translation = listedTranslation(s);
   // A sentence set as a block is the sentence page's sentence and outline, close-set: the tokens its tags mark are the
   // part its outline starts at, and a selection in it narrows the outline as it does on the sentence's page.
-  const outline = stacked ? ctx.nodes.outlines?.[addressOf(t)] : undefined;
+  const outline = stacked && complete ? ctx.nodes.outlines?.[address] : undefined;
   if (outline) {
     // On the marked node's own page, a mark's outline leaves that node out: its row would repeat under every sentence.
     const own = !link.outline && ctx.here !== undefined;
@@ -98,12 +86,12 @@ function InlineSentence({ link, ctx, stacked }: { link: MarkupLink; ctx: Context
         words={outline.words}
         grammar={outline.grammar}
         lang={s.language}
-        {...(tagged.length > 0 && { visiblePositions: [...marked].sort((x, y) => x - y) })}
+        {...(marked.size > 0 && { visiblePositions: [...marked].sort((x, y) => x - y) })}
         {...(ctx.here !== undefined && (own ? { without: ctx.here } : { here: ctx.here }))}
       >
         {translation && (
           <span lang={translation.language} className="block text-sm text-muted-foreground">
-            <a href={pathOf(t, ctx.nodes)} className="hover:text-foreground">
+            <a href={pathOf(target, ctx.nodes)} className="hover:text-foreground">
               {translation.text}
             </a>
             <MachineMark translation={translation} />
@@ -114,7 +102,7 @@ function InlineSentence({ link, ctx, stacked }: { link: MarkupLink; ctx: Context
   }
   return (
     <>
-      <a href={pathOf(t, ctx.nodes)} className={listedSentenceLink}>
+      <a href={pathOf(target, ctx.nodes)} className={listedSentenceLink}>
         <AnnotatedSentence text={s.text} tokens={tokens} words={s.words ?? []} grammar={s.grammar ?? []} lang={s.language} size="md" />
       </a>
       {translation && (
@@ -135,6 +123,32 @@ function NodeLabel({ node, t }: { node: ListedNode | undefined; t: Address }): R
   return t.ref;
 }
 
+function InlineLink({ link, ctx, stacked = false }: { link: MarkupLink; ctx: Context; stacked?: boolean }) {
+  const t = bindTarget(link.target, ctx.slots, ctx.bindings)!;
+  const node = ctx.nodes.nodes[addressOf(t)];
+  if (node?.kind === "sentence" && setsSentence(link, ctx.slots, ctx.bindings)) {
+    return <InlineSentence link={link} target={t} sentence={node.sentence} ctx={ctx} stacked={stacked} />;
+  }
+  const shown = link.label.length === 0 ? undefined : link.label.map((l) => (l.type === "text" ? l.text : l.type === "ruby" ? l.base : "")).join("");
+  const lang = japanese.test(shown ?? (node?.kind === "word" ? node.word.headword : node?.kind === "grammar" ? node.grammar.pattern : t.ref)) ? "ja" : undefined;
+  const label = link.label.length === 0 ? <NodeLabel node={node} t={t} /> : <Inlines inlines={link.label} ctx={ctx} />;
+  if (!node) return <span lang={lang}>{label}</span>;
+  return (
+    <span>
+      <Link href={pathOf(t, ctx.nodes)} lang={lang} className={t.kind === "grammar" ? roleClasses.grammar : undefined}>
+        {label}
+      </Link>
+      {/* A character named alone brings its readings, on first, as its row lists them. */}
+      {link.label.length === 0 && node.kind === "character" && (
+        <span lang="ja" className="text-muted-foreground">
+          {" "}
+          ({node.character.readings.join("、")})
+        </span>
+      )}
+    </span>
+  );
+}
+
 function Inlines({ inlines, ctx }: { inlines: Inline[]; ctx: Context }): ReactNode {
   return inlines.map((i, n) => {
     if (i.type === "text") return i.text;
@@ -145,25 +159,7 @@ function Inlines({ inlines, ctx }: { inlines: Inline[]; ctx: Context }): ReactNo
           <Inlines inlines={i.children} ctx={ctx} />
         </strong>
       );
-    if (setsSentence(i, ctx.slots, ctx.bindings)) return <InlineSentence key={n} link={i} ctx={ctx} stacked={false} />;
-    const t = bindTarget(i.target, ctx.slots, ctx.bindings)!;
-    const node = ctx.nodes.nodes[addressOf(t)];
-    const shown = i.label.length === 0 ? undefined : i.label.map((l) => (l.type === "text" ? l.text : l.type === "ruby" ? l.base : "")).join("");
-    const lang = japanese.test(shown ?? (node?.kind === "word" ? node.word.headword : node?.kind === "grammar" ? node.grammar.pattern : t.ref)) ? "ja" : undefined;
-    return (
-      <span key={n}>
-        <Link href={pathOf(t, ctx.nodes)} lang={lang} className={t.kind === "grammar" ? roleClasses.grammar : undefined}>
-          {i.label.length === 0 ? <NodeLabel node={node} t={t} /> : <Inlines inlines={i.label} ctx={ctx} />}
-        </Link>
-        {/* A character named alone brings its readings, on first, as its row lists them. */}
-        {i.label.length === 0 && node?.kind === "character" && (
-          <span lang="ja" className="text-muted-foreground">
-            {" "}
-            ({node.character.readings.join("、")})
-          </span>
-        )}
-      </span>
-    );
+    return <InlineLink key={n} link={i} ctx={ctx} />;
   });
 }
 
@@ -175,7 +171,7 @@ function ParagraphView({ paragraph, ctx }: { paragraph: Paragraph; ctx: Context 
       <div className="flex flex-col gap-2">
         {sentences.map((link, n) => (
           <div key={n}>
-            <InlineSentence link={link} ctx={ctx} stacked />
+            <InlineLink link={link} ctx={ctx} stacked />
           </div>
         ))}
       </div>
@@ -187,15 +183,10 @@ function ParagraphView({ paragraph, ctx }: { paragraph: Paragraph; ctx: Context 
   );
 }
 
-/** The body checked against the nodes the server sent: its paragraphs, or its faults. */
-export function checkBody(body: string, nodes: ExplanationNodes, slots: readonly Slot[] = [], bindings: Record<string, string> = {}, asked?: string) {
-  return checkMarkup({ body, slots: [...slots], ...(asked ? { asked } : {}) }, nodesResolver(nodes), { bindings });
-}
-
 /**
  * An explanation's body: its paragraphs with every node inline. `slots` and `bindings` fill a reader's explanation's
  * slots with another node, as on a page it fits. `here` is the path of the page that shows it, as a grammar point's
- * own: a mark of that page's node outlines the words inside it and not the node, and an `outline=`'s row for it links nothing. A body with a fault draws nothing.
+ * own: a mark of that page's node outlines the words inside it and omits the node's row.
  */
 export function ExplanationBody({
   body,
@@ -212,7 +203,8 @@ export function ExplanationBody({
   lang?: string;
   here?: string;
 }) {
-  const { paragraphs, faults } = checkBody(body, nodes, slots, bindings);
+  // The build checks references against the dataset. Rendering checks the markup and handles missing data per link.
+  const { paragraphs, faults } = checkMarkup({ body, slots: [...slots] }, { resolves: () => true, holds: () => true }, { bindings });
   if (faults.length > 0) return null;
   const ctx = { nodes, slots, bindings, ...(here ? { here } : {}) };
   return (

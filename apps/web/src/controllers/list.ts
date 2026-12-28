@@ -1,4 +1,5 @@
 import { Controller } from "@hotwired/stimulus";
+import { levelQuery, levels, toggleLevel } from "../level-selection.ts";
 
 const phoneFilters = 'details[data-list-filters="phone"]';
 const levelMenu = "details[data-level-filter]";
@@ -9,6 +10,7 @@ export default class extends Controller<HTMLElement> {
   declare readonly resultsTarget: HTMLElement;
 
   private levelLink?: HTMLAnchorElement;
+  private pendingLevels?: URL;
 
   remember(event: MouseEvent) {
     const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[data-turbo-frame]") : null;
@@ -16,8 +18,23 @@ export default class extends Controller<HTMLElement> {
     this.levelLink = link.closest(levelMenu) ? link : undefined;
   }
 
+  request(event: CustomEvent<{ url: URL }>) {
+    if (event.target !== this.element) return;
+    const { url } = event.detail;
+    const level = levels.find((level) => String(level) === this.levelLink?.dataset.levelOption);
+    // A second toggle may start before the list shows the first one.
+    if (level !== undefined && this.pendingLevels?.pathname === url.pathname) {
+      const selection = toggleLevel(levelQuery(this.pendingLevels.searchParams), level);
+      if (selection.length) url.searchParams.set("level", selection.join(","));
+      else url.searchParams.delete("level");
+    }
+    this.pendingLevels = this.levelLink ? new URL(url.href) : undefined;
+  }
+
   clear(event?: Event) {
-    if (!event || event.target === this.element) this.levelLink = undefined;
+    if (event && event.target !== this.element) return;
+    this.levelLink = undefined;
+    this.pendingLevels = undefined;
   }
 
   restore(event: CustomEvent<{ newFrame: HTMLElement; render: () => void }>) {
@@ -32,7 +49,8 @@ export default class extends Controller<HTMLElement> {
         [...frame.querySelectorAll<HTMLAnchorElement>("a[data-bound-link]")].filter((link) => !list.contains(link));
       const links = boundLinks(this.element, results);
       const incoming = new Map(boundLinks(next, nextResults).map((link) => [link.dataset.boundLink, link]));
-      if (links.length === incoming.size && links.every((link) => incoming.has(link.dataset.boundLink))) {
+      const keys = new Set(links.map((link) => link.dataset.boundLink));
+      if (links.length === keys.size && keys.size === incoming.size && [...keys].every((key) => incoming.has(key))) {
         event.detail.render = () => {
           results.replaceWith(nextResults);
           footer.replaceWith(nextFooter);

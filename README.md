@@ -58,6 +58,8 @@ See the [installation guide](https://github.com/rhysd/actionlint/blob/main/docs/
 | [`languages`](languages/) | One directory per language |
 | [`corpora`](corpora/) | One directory per sentence corpus, such as [Tatoeba](corpora/tatoeba/README.md) |
 
+To contribute sentence recordings, follow the [speech batch guide](docs/speech-batch.md).
+
 [Data packs](docs/packs.md) explains how data is built, released and loaded.
 See [Contribute sentence annotations](languages/ja/ANNOTATION.md#contribute-sentence-annotations) for the Japanese annotation workflow.
 [AGENTS.md](AGENTS.md) has the conventions for people and coding agents.

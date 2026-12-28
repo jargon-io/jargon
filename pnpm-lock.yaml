@@ -102,10 +102,12 @@ importers:
 
   corpora/speech:
     dependencies:
+      '@jargon/annotate':
+        specifier: workspace:*
+        version: link:../../packages/annotate
       '@jargon/build':
         specifier: workspace:*
         version: link:../../packages/build
-    devDependencies:
       '@jargon/db':
         specifier: workspace:*
         version: link:../../packages/db

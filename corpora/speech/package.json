@@ -6,9 +6,8 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
-    "@jargon/build": "workspace:*"
-  },
-  "devDependencies": {
+    "@jargon/annotate": "workspace:*",
+    "@jargon/build": "workspace:*",
     "@jargon/db": "workspace:*"
   }
 }

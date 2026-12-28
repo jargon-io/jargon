@@ -17,6 +17,8 @@
     "pack:ja": "node languages/ja/src/dictionary/cli.ts",
     "pack:tatoeba": "node corpora/tatoeba/src/cli.ts",
     "pack:speech": "node corpora/speech/src/cli.ts",
+    "speech:record": "node corpora/speech/src/record-cli.ts",
+    "speech:upload": "node corpora/speech/src/upload-cli.ts",
     "snapshot:tatoeba": "node corpora/tatoeba/src/snapshot.ts"
   },
   "devDependencies": {

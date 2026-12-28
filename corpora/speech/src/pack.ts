@@ -1,12 +1,12 @@
 import { join } from "node:path";
-import { gunzipSync } from "node:zlib";
 import {
   buildPack, CopyRows, copyColumns, fetchPinned, insertSource, packCopySuffix, readCopy, readPackManifest,
   type Db,
 } from "@jargon/build";
+import { mediaBaseUrl } from "@jargon/db";
 import { pin, release } from "./pin.ts";
+import { audioName, readRecordings, sha256, speechCorpus, type RecordingMeta, type Voice } from "./recordings.ts";
 
-const tatoebaId = "tatoeba";
 const cc0 = "CC0-1.0";
 const cc0Url = "https://creativecommons.org/publicdomain/zero/1.0/";
 const mediaColumns = [
@@ -15,35 +15,6 @@ const mediaColumns = [
 ] as const;
 const linkColumns = ["sentence_id", "media_id", "source_id", "role"] as const;
 const derivationColumns = ["source_id", "table_name", "row_key", "input_table", "input_key", "role"] as const;
-
-interface Voice {
-  id: string;
-  name: string;
-  model: string;
-  modelName: string;
-  settings: Record<string, unknown>;
-}
-
-interface RecordingsMeta {
-  kind: "meta";
-  provider: string;
-  voices: Voice[];
-  outputFormat: string;
-  speakerVersion: string;
-  ranAt: string;
-}
-
-interface Recording {
-  key: string;
-  voice: string;
-  source: string;
-  ref: string;
-  language: string;
-  text: string;
-  sha256: string;
-  durationMs: number;
-  peaks?: number[];
-}
 
 interface Sentence {
   id: number;
@@ -62,18 +33,18 @@ function recordingLicense(sentenceLicense: string): [string, string] {
     `https://creativecommons.org/licenses/${terms!.toLowerCase()}/${version}/${jurisdiction ? `${jurisdiction.toLowerCase()}/` : ""}`];
 }
 
-async function addVoice(db: Db, voice: Voice, meta: RecordingsMeta) {
-  const id = `speech-elevenlabs-${voice.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
-  const url = `https://elevenlabs.io/app/voice-library?voiceId=${encodeURIComponent(voice.id)}`;
+async function addVoice(db: Db, id: string, voice: Voice, meta: RecordingMeta) {
+  const url = voice.url ?? (meta.provider === "ElevenLabs"
+    ? `https://elevenlabs.io/app/voice-library?voiceId=${encodeURIComponent(voice.id)}` : "");
   await insertSource(db, [
     id, `Spoken sentences, ${voice.name}`, meta.provider, release, url, pin.url, pin.sha256, cc0, cc0Url,
-    "Sentences recorded for Jargon with an ElevenLabs voice. A recording of a share-alike sentence keeps the sentence's license.",
+    `Sentences recorded for Jargon with a ${meta.provider} voice. A recording of a share-alike sentence keeps the sentence's license.`,
   ], {
     kind: "model",
     model: voice.model,
     modelName: `${meta.provider} ${voice.modelName}`,
     provider: meta.provider,
-    method: "ElevenLabs text to speech",
+    method: `${meta.provider} text to speech`,
     methodVersion: meta.speakerVersion,
     ranAt: meta.ranAt,
     given: "sentence.text and sentence.language",
@@ -84,20 +55,21 @@ async function addVoice(db: Db, voice: Voice, meta: RecordingsMeta) {
   return { id, url };
 }
 
+function voiceIdentity(voice: Voice, meta: RecordingMeta) {
+  return JSON.stringify([meta.provider, meta.outputFormat, meta.speakerVersion,
+    voice.id, voice.name, voice.model, voice.modelName, voice.settings, voice.url]);
+}
+
 export async function writeSpeechPack(url: string, output: string, tatoeba: string, input: Buffer) {
   const dependency = await readPackManifest(tatoeba);
   const sentenceFile = `sentence${packCopySuffix}`;
   const digest = dependency.files[sentenceFile];
-  if (dependency.id !== tatoebaId || !digest || !/^[0-9a-f]{64}$/.test(digest)) {
+  if (dependency.id !== speechCorpus || !digest || !/^[0-9a-f]{64}$/.test(digest)) {
     throw new Error("Expected a Tatoeba pack with a sentence table");
   }
-  const [header, ...lines] = gunzipSync(input).toString("utf8").trimEnd().split("\n");
-  const meta = JSON.parse(header!) as RecordingsMeta;
-  if (meta.kind !== "meta" || meta.provider !== "ElevenLabs" || meta.outputFormat !== "mp3_44100_64") {
-    throw new Error("Expected ElevenLabs MP3 recording metadata");
-  }
-  const recordings = lines.map((line) => JSON.parse(line) as Recording);
-  const candidates = recordings.filter(({ source }) => source === tatoebaId);
+  const sections = readRecordings(input);
+  const recordings = sections.flatMap((section) => section.recordings);
+  const candidates = recordings.filter(({ source }) => source === speechCorpus);
   const counts = { linked: 0, outsideCorpus: recordings.length - candidates.length, missing: 0, mismatch: 0 };
   const metadata = {
     id: "speech", version: release, license: cc0, dependencies: [{ id: dependency.id, contentHash: dependency.contentHash }],
@@ -113,33 +85,61 @@ export async function writeSpeechPack(url: string, output: string, tatoeba: stri
     }
     const sentences = await db<Sentence[]>`
       SELECT id, source_ref, language, text, license FROM speech_sentences
-      WHERE source_id = ${tatoebaId} AND source_ref = ANY(${candidates.map(({ ref }) => ref)}::text[])`;
+      WHERE source_id = ${speechCorpus} AND source_ref = ANY(${candidates.map(({ ref }) => ref)}::text[])`;
     const byRef = new Map(sentences.map((sentence) => [sentence.source_ref, sentence]));
     const voices = new Map<string, { id: string; url: string }>();
-    for (const voice of meta.voices) voices.set(voice.id, await addVoice(db, voice, meta));
-
+    const sourceIds = new Set<string>();
     const licenses = new Set([cc0]);
     const rows = new CopyRows();
-    for (const recording of candidates) {
-      const sentence = byRef.get(recording.ref);
-      if (!sentence) {
-        counts.missing++;
-        continue;
+    const media = new Map<string, { digest: string; licenses: Map<string, number> }>();
+    const links = new Set<string>();
+    let nextMedia = 0;
+    for (const { meta, recordings } of sections) {
+      const identities = new Map(meta.voices.map((voice) => [voice.id, voiceIdentity(voice, meta)]));
+      for (const voice of meta.voices) {
+        const identity = identities.get(voice.id)!;
+        if (voices.has(identity)) continue;
+        const name = `${meta.provider}-${voice.name}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+        const base = `speech-${name}`;
+        const id = meta.provider === "ElevenLabs" && !sourceIds.has(base) ? base : `${base}-${sha256(identity).slice(0, 12)}`;
+        sourceIds.add(id);
+        voices.set(identity, await addVoice(db, id, voice, meta));
       }
-      if (sentence.text !== recording.text || sentence.language !== recording.language) {
-        counts.mismatch++;
-        continue;
+      for (const recording of recordings) {
+        if (recording.source !== speechCorpus) continue;
+        const sentence = byRef.get(recording.ref);
+        if (!sentence) {
+          counts.missing++;
+          continue;
+        }
+        if (sentence.text !== recording.text || sentence.language !== recording.language) {
+          counts.mismatch++;
+          continue;
+        }
+        const voice = voices.get(identities.get(recording.voice)!)!;
+        const [license, licenseUrl] = recordingLicense(sentence.license);
+        licenses.add(license);
+        const key = `${voice.id}/${recording.key}`;
+        let object = media.get(key);
+        if (object && object.digest !== recording.sha256) throw new Error(`Conflicting bytes for ${recording.key}`);
+        let id = object?.licenses.get(license);
+        if (id === undefined) {
+          id = ++nextMedia;
+          const ref = object ? `${recording.key}/${license}` : recording.key;
+          rows.add("media", mediaColumns, id, voice.id, ref, "audio", voice.url,
+            `${mediaBaseUrl}/${audioName(recording.key)}`, recording.sha256, "audio/mpeg", recording.durationMs,
+            recording.peaks ? `{${recording.peaks.join(",")}}` : null, license, licenseUrl);
+          object ??= { digest: recording.sha256, licenses: new Map() };
+          object.licenses.set(license, id);
+          media.set(key, object);
+        }
+        const link = `${sentence.id}/${id}`;
+        if (links.has(link)) continue;
+        links.add(link);
+        counts.linked++;
+        rows.add("sentence_media", linkColumns, sentence.id, id, voice.id, "speech");
+        rows.add("derivation", derivationColumns, voice.id, "media", JSON.stringify([id]), "sentence", JSON.stringify([sentence.id]), "given");
       }
-      const voice = voices.get(recording.voice);
-      if (!voice) throw new Error(`Recording ${recording.ref} names an unknown voice ${recording.voice}`);
-      const [license, licenseUrl] = recordingLicense(sentence.license);
-      licenses.add(license);
-      const id = ++counts.linked;
-      rows.add("media", mediaColumns, id, voice.id, recording.key, "audio", voice.url,
-        `https://media.jargon.io/${recording.key}.mp3`, recording.sha256, "audio/mpeg", recording.durationMs,
-        recording.peaks ? `{${recording.peaks.join(",")}}` : null, license, licenseUrl);
-      rows.add("sentence_media", linkColumns, sentence.id, id, voice.id, "speech");
-      rows.add("derivation", derivationColumns, voice.id, "media", JSON.stringify([id]), "sentence", JSON.stringify([sentence.id]), "given");
     }
     await rows.flush(db);
     metadata.license = [...licenses].sort().join(" AND ");

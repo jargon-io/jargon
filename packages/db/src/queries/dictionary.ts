@@ -8,6 +8,7 @@ import { frequencyStats } from "./frequency-stats.ts";
 import { readGrammar, readGrammarPoint } from "./grammar.ts";
 import { readHomePage, type HomeOptions } from "./home.ts";
 import { readName } from "./name.ts";
+import { recordingSentences } from "./recording.ts";
 import type { ListRequest } from "./node-list.ts";
 import { searchDataset } from "./search.ts";
 import { searchRelated } from "./semantic-search.ts";
@@ -110,6 +111,10 @@ export class Dictionary {
 
   sentence(sourceId: string, ref: string, request?: ListRequest, withList?: boolean) {
     return readSentence(this.context, sourceId, ref, request, withList);
+  }
+
+  recordingSentences(sourceId: string, language: string) {
+    return recordingSentences(this.context.sql, sourceId, language);
   }
 
   grammar(language: string) {

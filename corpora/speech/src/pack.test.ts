@@ -46,7 +46,9 @@ test.skipIf(!adminUrl)("loads speech from a matching pack for the sentence page 
       await db`INSERT INTO sentence (id, source_id, source_ref, language, text, license) VALUES
         (12, 'tatoeba', ${first.ref}, 'ja', ${first.text}, ${shareAlike}),
         (17, 'tatoeba', ${second.ref}, 'ja', ${second.text}, ${cc0}),
-        (18, 'tatoeba', '18', 'en', 'Fixture translation', ${cc0})`;
+        (18, 'tatoeba', '18', 'en', 'Fixture translation', ${cc0}),
+        (19, 'tatoeba', '19', 'ja', ${first.text}, ${shareAlike}),
+        (20, 'tatoeba', '20', 'ja', 'あ！', ${cc0})`;
       await db`INSERT INTO translation (source_id, sentence_id, translation_id) VALUES ('tatoeba', 12, 18)`;
     });
     const input = gzipSync([
@@ -54,11 +56,12 @@ test.skipIf(!adminUrl)("loads speech from a matching pack for the sentence page 
       JSON.stringify({ ...first, source: "other" }),
       JSON.stringify({ ...first, ref: "0" }),
       JSON.stringify({ ...first, text: first.text + "?" }),
+      JSON.stringify({ ...first, ref: "19" }),
     ].join("\n"));
     const { manifest, counts } = await writeSpeechPack(url, speech, tatoeba, input);
-    expect(counts).toEqual({ linked: 2, outsideCorpus: 1, missing: 1, mismatch: 1 });
+    expect(counts).toEqual({ linked: 3, outsideCorpus: 1, missing: 1, mismatch: 1 });
     expect(manifest.dependencies).toEqual([{ id: "tatoeba", contentHash: dependency.contentHash }]);
-    expect(manifest.rowCounts).toEqual({ source: 2, producer: 2, derivation: 2, media: 2, sentence_media: 2 });
+    expect(manifest.rowCounts).toEqual({ source: 2, producer: 2, derivation: 3, media: 2, sentence_media: 3 });
     expect(manifest.license).toBe(`${shareAlike} AND ${cc0}`);
     expect(manifest.sources.map(({ id, producer }) => [id, producer?.model, producer?.parameters?.voice_settings])).toEqual(
       ["kazuha", "ryu"].map((name) => [`speech-elevenlabs-${name}`, "eleven_v4",
@@ -72,6 +75,7 @@ test.skipIf(!adminUrl)("loads speech from a matching pack for the sentence page 
       peaks: first.peaks, voice: "Ryu", license: shareAlike, licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/",
     };
     expect((await dictionary.sentence("tatoeba", first.ref))?.speech).toMatchObject([expected]);
+    expect(await dictionary.recordingSentences("tatoeba", "ja")).toMatchObject([{ ref: "20" }]);
     const list = await dictionary.search(first.text, 1, 16, undefined, { kind: "sentence" });
     expect(list.results).toEqual(expect.arrayContaining([
       expect.objectContaining({ kind: "sentence", sentence: expect.objectContaining({ speech: [expect.objectContaining(expected)] }) }),
@@ -80,6 +84,8 @@ test.skipIf(!adminUrl)("loads speech from a matching pack for the sentence page 
     vi.stubEnv("JARGON_MEDIA_BASE_URL", "https://example.org/audio/");
     expect((await dictionary.sentence("tatoeba", second.ref))?.speech).toMatchObject([{
       url: `https://example.org/audio/${second.key}.mp3`, voice: "Kazuha", license: cc0,
+      slowUrls: { 0.5: `https://example.org/audio/${second.key}.mp3.rubberband-r3-v1-0.5x.mp3`,
+        0.75: `https://example.org/audio/${second.key}.mp3.rubberband-r3-v1-0.75x.mp3` },
     }]);
   } finally {
     vi.unstubAllEnvs();

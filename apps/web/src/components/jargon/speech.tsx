@@ -4,7 +4,7 @@
 // sentence's page draws a player in its well: play, its waveform or how far it has played and its length,
 // then who speaks it and three speeds. A model's recording carries the mark a model's translation does.
 import type { SentenceSpeech } from "../../api.ts";
-import { mediaBaseUrl, slowSpeechName, slowSpeechRates } from "../../lib/speech.ts";
+import { mediaBaseUrl, pinnedSpeechName, slowSpeechName, slowSpeechRates } from "@jargon/db";
 import { buttonVariants } from "../ui/button.tsx";
 import { cn } from "../../lib/utils.ts";
 import { ModelMark } from "./rows.tsx";
@@ -98,8 +98,7 @@ const speeds = [...slowSpeechRates, 1] as const;
 export function SpeechPlayer({ speech }: { speech: SentenceSpeech }) {
   // These are the pinned originals that Media publishes with both slow variants: a generated recording, named by its
   // `speechKey`, and a person's, named by its bytes' SHA-256.
-  const original = speech.url.startsWith(`${mediaBaseUrl}/`) ? speech.url.slice(mediaBaseUrl.length + 1) : "";
-  const pinned = /^([a-f0-9]{32}|[a-f0-9]{64})\.(mp3|ogg)$/.test(original);
+  const original = pinnedSpeechName(speech.url);
   return (
     <div data-controller="audio" className="group flex flex-col gap-3">
       <div className="flex items-center gap-2">
@@ -133,7 +132,8 @@ export function SpeechPlayer({ speech }: { speech: SentenceSpeech }) {
               key={rate}
               type="button"
               data-speed={rate}
-              data-speed-src={pinned && rate !== 1 ? `${mediaBaseUrl}/${slowSpeechName(original, rate)}` : undefined}
+              data-speed-src={rate === 1 ? undefined : speech.slowUrls?.[rate]
+                ?? (original && `${mediaBaseUrl}/${slowSpeechName(original, rate)}`)}
               aria-pressed={rate === 1}
               className="px-2 py-1 text-muted-foreground first:rounded-l-md last:rounded-r-md hover:bg-accent aria-pressed:bg-accent aria-pressed:text-foreground"
             >

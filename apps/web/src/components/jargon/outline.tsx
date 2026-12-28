@@ -140,13 +140,16 @@ const samePositions = (a: Span, b: Span) => a.positions.length === b.positions.l
  * The spans an outline has a row for, from spans in sentence order. A word that a grammar point covers token for token
  * nests under the point's row when it's a content word, a noun, verb, adjective or adverb, as 楽しい under 楽しく's
  * continuative. A particle or auxiliary there is the point's own form, and has no row: the point's says what those
- * tokens do, and the word's would say it again, as は under は, ます under ～ましょう or なさい under ～なさい. For a
- * whole sentence, show whole numbers, keep leading-point decimals together, and give other uncovered tokens a row,
- * except punctuation and whitespace.
+ * tokens do, and the word's would say it again, as は under は, ます under ～ましょう or なさい under ～なさい.
  */
-export function rowSpans(spans: Span[], tokens: SentenceToken[] = [], lang = "ja", keepWordRows = false): Span[] {
+function foldSentenceSpans(spans: Span[]): Span[] {
   const points = spans.filter((sp) => sp.node.kind === "grammar");
-  const rows = spans.filter((sp) => keepWordRows || !folded(sp) || !points.some((g) => samePositions(g, sp)));
+  return spans.filter((sp) => !folded(sp) || !points.some((g) => samePositions(g, sp)));
+}
+
+/** Add rows for whole numbers, leading-point decimals and uncovered tokens other than punctuation or whitespace. */
+function sentenceRows(spans: Span[], tokens: SentenceToken[], lang: string): Span[] {
+  const rows = foldSentenceSpans(spans);
   const covered = new Set(rows.flatMap((sp) => sp.positions));
   const unmatched: Span[] = [];
   if (lang === "ja") {
@@ -670,7 +673,7 @@ export function SpanOutline({
   visiblePositions: only,
   here,
   without,
-  spans = rowSpans(sentenceSpans(words, grammar, tokens, lang)),
+  spans = foldSentenceSpans(sentenceSpans(words, grammar, tokens, lang)),
 }: {
   tokens: SentenceToken[];
   words: SentenceWord[];
@@ -727,7 +730,6 @@ export function SentenceOutline({
   beyond,
   compact = false,
   includeUnmatched = false,
-  keepWordRows = false,
   here,
   without,
   heading = "h1",
@@ -752,8 +754,6 @@ export function SentenceOutline({
   compact?: boolean;
   /** Show every non-punctuation token, including ones without a word or grammar point. */
   includeUnmatched?: boolean;
-  /** A word's parts keep their own links even when a grammar point covers the same tokens. */
-  keepWordRows?: boolean;
   /** The page's own node, as its path: its row is no link. */
   here?: string;
   /** A node's path the outline leaves out. */
@@ -769,7 +769,7 @@ export function SentenceOutline({
   const scope = `study${useId().replace(/[^\w-]/g, "")}`;
   const key = sentenceKey(tokens, words, grammar, lang);
   const spans = sentenceSpans(words, grammar, tokens, lang);
-  const rows = rowSpans(spans, includeUnmatched ? tokens : [], lang, keepWordRows);
+  const rows = includeUnmatched ? sentenceRows(spans, tokens, lang) : spans;
   const narrowedPick = `[data-study="${scope}"]:is([data-selected],:has([data-key][aria-pressed="true"])) [data-outline][data-narrowed]`;
   const style = [
     sentenceLinkStyle(scope, words.length, grammar.length, mark),

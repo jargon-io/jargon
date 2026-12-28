@@ -4,7 +4,7 @@ import { readForms } from "./bounds.ts";
 import { entryCharacters } from "./character.ts";
 import type { QueryContext, Row } from "./context.ts";
 import { mentionedIn } from "./explanation-links.ts";
-import { builtFrom, projectHeadwordParts, readFormParts } from "./form-parts.ts";
+import { builtFrom, readFormParts } from "./form-parts.ts";
 import { frequencyStats } from "./frequency-stats.ts";
 import { linkedGrammar } from "./grammar.ts";
 import { byLevel, formLevel, ratingLevel, shareCuts } from "./levels.ts";
@@ -347,7 +347,6 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
     ...labelSources(ctx, [...[...labelsOf.values()].map((l) => l.labels), ...dictionaries.entries.flatMap((e) => e.senses.map((sense) => sense.labels))]),
   ];
   const headword = headwords.get(id)!;
-  const headwordParts = language === "ja" ? projectHeadwordParts(headword.text, parts.forms, readings) : undefined;
   const [zipf] = frequencies.filter((f) => f.scheme === "zipf")
     .sort((a, b) => b.value - a.value || Number(a.form === undefined) - Number(b.form === undefined));
   const rating = lexeme.rating == null ? undefined : Number(lexeme.rating);
@@ -456,7 +455,6 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
     characters,
     grammar: grammar.points,
     ...(parts.forms.length === 0 ? {} : { tokenized: parts.forms }),
-    ...(headwordParts === undefined ? {} : { headwordParts }),
     ...(dictionaries.entries.length > 0 ? { dictionaryEntries: dictionaries.entries } : {}),
     sources: [source, ...selectSources(ctx, [...new Set([...others, ...listSources])].filter((s) => s !== lexemeSource))],
   };

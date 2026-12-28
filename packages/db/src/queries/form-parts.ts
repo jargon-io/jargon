@@ -1,9 +1,8 @@
-import { isDeepStrictEqual } from "node:util";
 import type { QueryContext, Row } from "./context.ts";
 import { grammarSummaries, listedPoint, pointUses } from "./grammar.ts";
 import { wordOutline } from "./sentence.ts";
-import { groupBy, kanaOnly, str } from "./shared.ts";
-import type { EntryParts, EntryReading, SentenceGrammar, SentenceToken } from "./types.ts";
+import { groupBy, str } from "./shared.ts";
+import type { EntryParts, SentenceGrammar, SentenceToken } from "./types.ts";
 
 /** The split written forms of a word, with the senses and grammar used in each one. */
 export async function readFormParts(ctx: QueryContext, id: number, language: string): Promise<{ forms: EntryParts[]; sources: string[] }> {
@@ -77,41 +76,4 @@ export async function builtFrom(ctx: QueryContext, id: number): Promise<Row[]> {
      ORDER BY r.rating NULLS LAST, b.lexeme_id`,
     id,
   );
-}
-
-/** Project a kana headword only when every spelling attested for that reading has the same outline. */
-export function projectHeadwordParts(
-  headword: string, forms: EntryParts[], readings: Pick<EntryReading, "text" | "system" | "forms">[],
-): EntryParts | undefined {
-  if (!kanaOnly.test(headword) || forms.some((form) => form.text === headword)) return undefined;
-  const spellings = new Set(readings.filter((r) => r.system === "kana" && r.text === headword).flatMap((r) => r.forms));
-  spellings.delete(headword);
-  const candidates = forms.filter((form) => spellings.has(form.text));
-  const first = candidates[0];
-  if (!first || candidates.length !== spellings.size || (!first.words.length && !first.grammar.length)) return undefined;
-
-  const segments = first.tokens.map((token) => token.reading ?? token.text);
-  if (segments.some((segment) => !segment.length) || segments.join("") !== headword) return undefined;
-  if (!candidates.every((form) =>
-    isDeepStrictEqual(form.words, first.words) && isDeepStrictEqual(form.grammar, first.grammar)
-    && form.tokens.length === segments.length && form.tokens.every((token, i) =>
-      (token.reading ?? token.text) === segments[i] && isDeepStrictEqual(token.entry, first.tokens[i]!.entry)
-    ))) return undefined;
-
-  const tokens = first.tokens.map(({ entry, pos }, i): SentenceToken => {
-    const inflection = (form: EntryParts) => {
-      const value = form.tokens[i]!.inflection;
-      if (value?.before === undefined) return value;
-      const next = segments[i + 1];
-      return next !== undefined && value.before === form.tokens[i + 1]?.text ? { ...value, before: next } : undefined;
-    };
-    const value = inflection(first);
-    return {
-      text: segments[i]!,
-      ...(entry && { entry }),
-      ...(pos !== undefined && candidates.every((form) => form.tokens[i]!.pos === pos) && { pos }),
-      ...(value && candidates.every((form) => isDeepStrictEqual(inflection(form), value)) && { inflection: value }),
-    };
-  });
-  return { ...first, text: headword, tokens };
 }

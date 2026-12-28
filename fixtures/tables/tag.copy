@@ -1,0 +1,71 @@
+jmdict	abbr	abbreviation
+jmdict	adj-i	adjective (keiyoushi)
+jmdict	adj-na	adjectival nouns or quasi-adjectives (keiyodoshi)
+jmdict	adj-no	nouns which may take the genitive case particle 'no'
+jmdict	adj-pn	pre-noun adjectival (rentaishi)
+jmdict	adv	adverb (fukushi)
+jmdict	adv-to	adverb taking the 'to' particle
+jmdict	arch	archaic
+jmdict	astron	astronomy
+jmdict	aux	auxiliary
+jmdict	aux-adj	auxiliary adjective
+jmdict	aux-v	auxiliary verb
+jmdict	baseb	baseball
+jmdict	col	colloquial
+jmdict	comp	computing
+jmdict	conj	conjunction
+jmdict	cop	copula
+jmdict	ctr	counter
+jmdict	dated	dated term
+jmdict	derog	derogatory
+jmdict	euph	euphemistic
+jmdict	fam	familiar language
+jmdict	food	food, cooking
+jmdict	gramm	grammar
+jmdict	hist	historical term
+jmdict	hon	honorific or respectful (sonkeigo) language
+jmdict	hum	humble (kenjougo) language
+jmdict	int	interjection (kandoushi)
+jmdict	kyu	Kyuushuu-ben
+jmdict	male	male term or language
+jmdict	music	music
+jmdict	n	noun (common) (futsuumeishi)
+jmdict	n-suf	noun, used as a suffix
+jmdict	net-sl	Internet slang
+jmdict	num	numeric
+jmdict	on-mim	onomatopoeic or mimetic word
+jmdict	pn	pronoun
+jmdict	pol	polite (teineigo) language
+jmdict	pref	prefix
+jmdict	prt	particle
+jmdict	sl	slang
+jmdict	suf	suffix
+jmdict	uk	word usually written using kana alone
+jmdict	v1	Ichidan verb
+jmdict	v1-s	Ichidan verb - kureru special class
+jmdict	v5aru	Godan verb - -aru special class
+jmdict	v5b	Godan verb with 'bu' ending
+jmdict	v5g	Godan verb with 'gu' ending
+jmdict	v5k	Godan verb with 'ku' ending
+jmdict	v5k-s	Godan verb - Iku/Yuku special class
+jmdict	v5m	Godan verb with 'mu' ending
+jmdict	v5r	Godan verb with 'ru' ending
+jmdict	v5r-i	Godan verb with 'ru' ending (irregular verb)
+jmdict	v5s	Godan verb with 'su' ending
+jmdict	v5u	Godan verb with 'u' ending
+jmdict	vi	intransitive verb
+jmdict	vk	Kuru verb - special class
+jmdict	vs	noun or participle which takes the aux. verb suru
+jmdict	vs-i	suru verb - included
+jmdict	vt	transitive verb
+jmnedict	company	company name
+jmnedict	fem	female given name or forename
+jmnedict	given	given name or forename, gender not specified
+jmnedict	organization	organization name
+jmnedict	serv	service
+jmnedict	station	railway station
+jmnedict	surname	family or surname
+jmnedict	work	work of art, literature, music, etc. name
+kanjidic2	kun	kun reading (kun'yomi), in hiragana; okurigana after a '.', affixes marked with '-'
+kanjidic2	nanori	reading used only in names (nanori)
+kanjidic2	on	on reading (on'yomi), from the Chinese reading, in katakana

@@ -41,12 +41,14 @@ Run the database tests with `JARGON_TEST_DATABASE_URL` set to a Postgres
 connection URL. The test user needs permission to create a temporary database
 and install `vector` there. CI starts Postgres with pgvector.
 
-`pnpm --filter @jargon/db dataset:load --schema-version` prints the schema
-version. Set `DATABASE_URL` and run
-`pnpm --filter @jargon/db dataset:load <directory> <schema-version>` to load
-one dataset. Pass the schema version used to write the files. The directory
-holds only `<table>.copy.zst` files in Postgres binary COPY format with writable
-columns in schema order. Omitted tables start empty.
+Set `DATABASE_URL` and run `pnpm fixture` to build and load the pinned sample
+in `fixtures/`. To load a built pack, run
+`pnpm --filter @jargon/db dataset:load <directory>`. The loader reads the
+schema version from `manifest.json`. Pass the version as a second argument
+when loading a directory of bare COPY files.
+`pnpm --filter @jargon/db dataset:load --schema-version` prints the current
+schema version. Each `<table>.copy.zst` file contains Postgres binary COPY
+with writable columns in schema order. Omitted tables start empty.
 
 The loader keeps the newest two datasets of its schema version by default.
 `JARGON_KEEP` sets that count. A repeated load preserves the dataset it returns

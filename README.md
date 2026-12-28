@@ -8,24 +8,15 @@ sentences that use it, the grammar in those sentences, and the
 characters it is written with. The first language pair is Japanese
 for English speakers.
 
-Jargon is in early development.
-
-## Quick start
-
-You need Docker, the Node.js version in [`.nvmrc`](.nvmrc) and the pnpm
-version in [`package.json`](package.json).
+## Run it
 
 ```sh
-docker run -d --name jargon-dev -p 127.0.0.1:5432:5432 \
-  -e POSTGRES_PASSWORD=jargon -e POSTGRES_DB=jargon pgvector/pgvector:pg17
-export DATABASE_URL=postgres://postgres:jargon@127.0.0.1:5432/jargon
-pnpm install
-pnpm dev
+curl -O https://raw.githubusercontent.com/jargon-io/jargon/main/compose.yaml
+docker compose up -d
 ```
 
-Open <http://127.0.0.1:8080>. `pnpm dev` loads a [small sample](fixtures/README.md).
-To serve the full dictionary, [run the container](docs/self-hosting.md) with
-the released packs.
+Open <http://127.0.0.1:8080>. The first start downloads and loads the data.
+[Host Jargon](docs/self-hosting.md) covers updates and configuration.
 
 ## Languages
 
@@ -35,14 +26,24 @@ the released packs.
 
 ## Development
 
+You need Docker, the Node.js version in [`.nvmrc`](.nvmrc) and the pnpm version
+in [`package.json`](package.json). `corepack enable` sets up pnpm. If Corepack
+is missing, run `npm install -g corepack` first.
+
+```sh
+docker compose up -d --wait db
+pnpm install
+pnpm dev
+```
+
+`pnpm dev` serves a [small sample](fixtures/README.md) at <http://127.0.0.1:8080>.
+Set `PORT` to use another port, or `DATABASE_URL` to use another Postgres.
+
 ```sh
 pnpm typecheck
 pnpm lint
 pnpm test
 ```
-
-If you use Corepack to manage pnpm, install it with `npm install -g corepack`
-and run `corepack enable`.
 
 Run `actionlint` when you change a GitHub Actions workflow. CI pins its version
 and checksum in [`.github/workflows/ci.yml`](.github/workflows/ci.yml).

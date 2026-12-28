@@ -7,7 +7,7 @@ a column in a sampled table.
 
 ## Build and load
 
-Set `DATABASE_URL` to a local Postgres database with pgvector 0.7 or newer.
+Run these commands from the repository root. Set `DATABASE_URL` to a local Postgres database with pgvector 0.7 or newer.
 The user needs permission to create schemas and install the extension.
 
 `pnpm dev` builds and loads the fixture pack, then serves the word, search

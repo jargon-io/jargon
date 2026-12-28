@@ -5,7 +5,7 @@ The Japanese dictionary packs: words, names, characters, frequency and JLPT leve
 
 ## Build and load
 
-Set `DATABASE_URL` to a local Postgres database with pgvector 0.7 or newer.
+Run these commands from the repository root. Set `DATABASE_URL` to a local Postgres database with pgvector 0.7 or newer.
 The user needs permission to create schemas and install the extension. Build
 into a new directory, then load the pack and start the web app.
 

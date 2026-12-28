@@ -4,8 +4,10 @@ Japanese sentences and their English translations from [Tatoeba](https://tatoeba
 
 ## Build and load
 
-Build the Japanese sentences and their direct English translations with the same
-`DATABASE_URL` as the dictionary pack. The build downloads the [pinned snapshot](src/pin.ts)
+First [build the Japanese dictionary packs](../../languages/ja/README.md).
+Then run these commands from the repository root with the same `DATABASE_URL`.
+They build the Japanese sentences and their direct English translations.
+The build downloads the [pinned snapshot](src/pin.ts)
 from GitHub Releases and verifies its SHA-256. Set `JARGON_SOURCE_DIR` to a directory
 containing the original gzip under its pinned filename, or set
 `JARGON_SOURCE_MIRROR` to an HTTP mirror that serves it at `sha256/<digest>`.

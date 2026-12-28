@@ -38,4 +38,6 @@ jobs:
           printf '%s\n' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker tag "$IMAGE:check" "$IMAGE:$tag"
           docker push "$IMAGE:$tag"
+          docker tag "$IMAGE:check" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
           printf "Published \`%s\`\n" "$IMAGE:$tag" >> "$GITHUB_STEP_SUMMARY"

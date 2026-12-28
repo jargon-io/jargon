@@ -10,12 +10,12 @@ Jargon's data ships as packs. Each pack is a directory of tables with a
 | `kradfile` | Kanji parts | [Japanese](../languages/ja/README.md) |
 | `tatoeba` | Japanese sentences with English translations | [Tatoeba](../corpora/tatoeba/README.md) |
 
-[Run the container](self-hosting.md) covers loading the released packs.
+[Host Jargon](self-hosting.md) covers loading the released packs.
 [The fixture](../fixtures/README.md) is a small sample for development.
 
 ## Load built packs
 
-Pass the pack directories to `dataset:load`, or set `JARGON_PACKS` to a
+Run these commands from the repository root. Pass the pack directories to `dataset:load`, or set `JARGON_PACKS` to a
 comma-separated list of names and pass their parent directory. Each name
 selects a subdirectory. With no parent argument, the command uses the
 directory where it was invoked.

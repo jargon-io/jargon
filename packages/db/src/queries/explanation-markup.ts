@@ -1,4 +1,9 @@
-// Parse links and sentence marks in stored grammar explanations.
+// Jargon's explanation markup: a body is a few short paragraphs of prose with every node inline. A link
+// with no label sets its node as Jargon draws it, `[](sentence:tatoeba/189671 mark=grammar:grammar-tags/ga)`, and a
+// link with a label is a plain link. Kanji in prose sit in a ruby, `{漢字|かんじ}`. This module parses a body and checks
+// it against a resolver: the dataset in the build, a grammar point's resolved nodes on the server, fixtures in a story.
+// It holds no dependency, so the web app's client imports it too.
+
 export type NodeKind = "word" | "char" | "grammar" | "sentence" | "topic" | "explanation";
 export type Target = { kind: NodeKind; ref: string } | { slot: string };
 export type Address = { kind: NodeKind; ref: string };
@@ -27,6 +32,21 @@ export interface Slot {
 }
 
 /** What a body is checked as: the body, and for a reader's question the node it was asked on and its slots. */
+export interface MarkupRecord {
+  body: string;
+  /** The node a reader asked on. A body with one puts it in a slot; a grammar point's own explanation has none. */
+  asked?: string;
+  slots?: Slot[];
+}
+
+/** What a check asks of the data: whether a node exists, and whether a node holds another. */
+export interface MarkupResolver {
+  /** Whether the node at an address exists: `word:jmdict/1171900`, `sentence:tatoeba/189671`, `char:雨`. */
+  resolves(address: string): boolean;
+  /** Whether a sentence uses a word, matches a grammar point or holds a character, or a word is written with one. */
+  holds(node: string, inner: string): boolean;
+}
+
 export interface Fault {
   /** The paragraph it's in, from 0, or -1 for the record. */
   block: number;
@@ -35,6 +55,8 @@ export interface Fault {
 
 const kinds = new Set<NodeKind>(["word", "char", "grammar", "sentence", "topic", "explanation"]);
 const sourced = /^[a-z0-9-]+\/[^\s/()]+$/;
+const han = /\p{Script=Han}/u;
+const kana = /^[\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u;
 /** Prose words, not counting the sentences set inline or their outlines; sentences set inline; paragraphs; nodes an outline tags; sentences outlined. */
 export const markupLimits = { words: 90, sentences: 4, paragraphs: 4, outlineNodes: 4, outlined: 2 };
 
@@ -163,10 +185,28 @@ export function bindTarget(t: Target, slots: readonly Slot[] = [], bindings: Rec
   return typeof filled === "string" || "slot" in filled ? undefined : filled;
 }
 
+/** Whether a node can fill a slot: its kind, and the node the slot says it must hold. */
+export function fitsSlot(slot: Slot, node: string, resolver: MarkupResolver): boolean {
+  const t = parseTarget(node);
+  if (typeof t === "string" || "slot" in t || t.kind !== slot.kind || !resolver.resolves(node)) return false;
+  return !slot.contains || resolver.holds(node, slot.contains);
+}
+
 /** Every link in some inlines, emphasis included. */
 export function linksOf(inlines: Inline[]): Link[] {
   return inlines.flatMap((i) => (i.type === "link" ? [i] : i.type === "strong" ? linksOf(i.children) : []));
 }
+
+/** The text a reader sees, joined: what a URL check reads across emphasis and links. */
+const flat = (inlines: Inline[]): string =>
+  inlines.map((i) => (i.type === "text" ? i.text : i.type === "ruby" ? i.base : i.type === "link" ? flat(i.label) : flat(i.children))).join("");
+
+/** Prose words: a node set inline counts as none. */
+const words = (inlines: Inline[]): string[] =>
+  inlines.flatMap((i) => (i.type === "text" ? i.text.split(/\s+/).filter(Boolean) : i.type === "ruby" ? [i.base] : i.type === "link" ? words(i.label) : words(i.children)));
+
+/** The prose words of a body. */
+export const proseWords = (paragraphs: Paragraph[]) => paragraphs.flatMap(words).length;
 
 /** Whether a link sets a sentence inline: a sentence target with no label of its own. */
 export const setsSentence = (link: Link, slots: readonly Slot[] = [], bindings: Record<string, string> = {}) =>
@@ -219,4 +259,118 @@ export function setSentences(
       return [{ sentence: addressOf(t), ...(mark ? { mark: addressOf(mark) } : {}), ...(l.outline ? { outline } : {}), block }];
     });
   });
+}
+
+/**
+ * Every fault of a body with its slots filled: a node that doesn't resolve, a slot the record doesn't declare or a node
+ * that doesn't fit it, a mark the sentence doesn't hold, a kanji with no reading, a body that doesn't lead with its
+ * examples, a body past its limits. `offered` holds the nodes a prompt offered: a body names no other.
+ */
+export function checkMarkup(
+  record: MarkupRecord,
+  resolver: MarkupResolver,
+  options: { bindings?: Record<string, string>; offered?: ReadonlySet<string> } = {},
+): { paragraphs: Paragraph[]; faults: Fault[] } {
+  const { bindings = {}, offered } = options;
+  const slots = record.slots ?? [];
+  const { paragraphs, faults } = parseMarkup(record.body);
+  const fault = (block: number, message: string) => faults.push({ block, message });
+  const bind = (t: Target) => bindTarget(t, slots, bindings);
+  const all = paragraphs.flatMap(linksOf);
+  if (record.asked !== undefined) {
+    const asked = record.asked;
+    // The asked node takes a slot, so the body can serve another node: the slot's default is the asked node, or a
+    // character of the asked word.
+    const drawn = (d: string) => d === asked || (d.startsWith("char:") && asked.startsWith("word:") && resolver.holds(asked, d));
+    const used = new Set(all.flatMap((l) => [l.target, l.mark, ...(l.outline ?? [])]).flatMap((t) => (t && "slot" in t ? [t.slot] : [])));
+    if (!slots.some((slot) => drawn(slot.default) && used.has(slot.name))) fault(-1, `no slot in the body takes the asked node ${asked}`);
+    // A slot's default and `contains` are the model's too: they name only offered nodes, or the asked node.
+    for (const slot of slots)
+      for (const key of [slot.default, slot.contains ?? ""]) if (offered && key && !drawn(key) && !offered.has(key)) fault(-1, `${key} wasn't offered to link`);
+    if (!resolver.resolves(asked)) fault(-1, `the asked node ${asked} doesn't resolve`);
+  }
+  for (const slot of slots) {
+    const filler = bindings[slot.name] ?? slot.default;
+    if (!fitsSlot(slot, filler, resolver)) fault(-1, `${filler} doesn't fit $${slot.name}`);
+  }
+
+  const concrete = (b: number, t: Target, want?: NodeKind[]) => {
+    const bound = bind(t);
+    if (!bound) {
+      fault(b, `$${"slot" in t ? t.slot : ""} is not a slot of this explanation`);
+      return undefined;
+    }
+    const key = addressOf(bound);
+    if (offered && !("slot" in t) && !offered.has(key)) fault(b, `${key} wasn't offered to link`);
+    if (want && !want.includes(bound.kind)) fault(b, `${key} is not a ${want.join(" or ")}`);
+    else if (!resolver.resolves(key)) fault(b, `${key} doesn't resolve`);
+    else return bound;
+    return undefined;
+  };
+
+  const inlineFaults = (b: number, inlines: Inline[], label?: Address) => {
+    for (const i of inlines) {
+      // Kanji sit in a ruby. The one exception is a link to a character labelled with the character itself.
+      if (i.type === "text" && han.test(i.text) && !(label?.kind === "char" && i.text === label.ref)) {
+        fault(b, label?.kind === "word" ? `"${i.text}" in a word's label: give its reading in a ruby, or leave the label empty` : `"${i.text}" has a kanji with no reading`);
+      }
+      if (i.type === "text" && label?.kind === "char" && i.text !== label.ref) fault(b, `"${i.text}" isn't the character ${label.ref}`);
+      if (i.type === "ruby") {
+        if (!/^\p{Script=Han}+$/u.test(i.base)) fault(b, `"${i.base}" is not kanji alone`);
+        if (!kana.test(i.reading)) fault(b, `"${i.reading}" is not a reading in kana`);
+      }
+      if (i.type === "strong") inlineFaults(b, i.children, label);
+      if (i.type === "link") {
+        const bound = concrete(b, i.target);
+        if (bound) inlineFaults(b, i.label, bound);
+        if (i.mark) {
+          const mark = concrete(b, i.mark, ["word", "char", "grammar"]);
+          if (bound && bound.kind !== "sentence") fault(b, `a mark on ${addressOf(bound)}: only a sentence takes one`);
+          else if (i.label.length > 0) fault(b, `a mark on a labelled link to ${bound ? addressOf(bound) : "a sentence"}: only a sentence set inline shows one`);
+          else if (bound && mark && !resolver.holds(addressOf(bound), addressOf(mark))) fault(b, `${addressOf(bound)} doesn't hold ${addressOf(mark)}`);
+        }
+        if (i.outline) {
+          // An outline names its tokens by the words and grammar points that cover them, which the sentence must hold.
+          if (bound && bound.kind !== "sentence") fault(b, `an outline on ${addressOf(bound)}: only a sentence takes one`);
+          else if (i.label.length > 0) fault(b, `an outline on a labelled link to ${bound ? addressOf(bound) : "a sentence"}: only a sentence set inline shows one`);
+          if (i.outline.length > markupLimits.outlineNodes) fault(b, `an outline of ${i.outline.length} nodes, past ${markupLimits.outlineNodes}`);
+          for (const o of i.outline) {
+            const node = concrete(b, o, ["word", "grammar"]);
+            if (bound && bound.kind === "sentence" && node && !resolver.holds(addressOf(bound), addressOf(node))) fault(b, `${addressOf(bound)} doesn't hold ${addressOf(node)}`);
+          }
+        }
+      }
+    }
+  };
+
+  paragraphs.forEach((p, b) => {
+    inlineFaults(b, p);
+    // An outline draws rows beneath its sentence, so the sentence stands in a paragraph of sentences alone.
+    if (!sentencesAlone(p, slots, bindings) && linksOf(p).some((l) => l.outline)) fault(b, "a sentence with an outline stands in a paragraph of sentences alone");
+    if (/https?:|www\./i.test(flat(p))) fault(b, `"${flat(p)}" holds a URL`);
+  });
+
+  // The body leads with what it explains: its first paragraph shows an example (a sentence set inline, or a word shown
+  // by its headword or a ruby), and a body that names a grammar point names one in its first two paragraphs.
+  const shows = (l: Link) => {
+    const t = bind(l.target);
+    if (t?.kind === "sentence") return setsSentence(l, slots, bindings);
+    if (t?.kind !== "word") return true;
+    return l.label.length === 0 || l.label.some((i) => i.type === "ruby");
+  };
+  const kindsIn = (p: Paragraph | undefined) => new Set((p ? linksOf(p) : []).filter(shows).map((l) => bind(l.target)?.kind));
+  const lead = kindsIn(paragraphs[0]);
+  if (paragraphs.length > 0 && !lead.has("sentence") && !lead.has("word")) fault(0, "the first paragraph shows no example: a sentence set inline or a word");
+  const named = (kind: NodeKind) => all.some((l) => bind(l.target)?.kind === kind);
+  if (named("grammar") && !lead.has("grammar") && !kindsIn(paragraphs[1]).has("grammar")) fault(-1, "the grammar point comes after the second paragraph");
+
+  const count = proseWords(paragraphs);
+  const set = all.filter((l) => setsSentence(l, slots, bindings)).length;
+  if (count === 0 && all.length === 0) fault(-1, "the body is empty");
+  if (count > markupLimits.words) fault(-1, `the prose runs ${count} words, past ${markupLimits.words}`);
+  if (set > markupLimits.sentences) fault(-1, `${set} sentences set inline, past ${markupLimits.sentences}`);
+  if (paragraphs.length > markupLimits.paragraphs) fault(-1, `${paragraphs.length} paragraphs, past ${markupLimits.paragraphs}`);
+  const outlined = all.filter((l) => l.outline).length;
+  if (outlined > markupLimits.outlined) fault(-1, `${outlined} sentences outlined, past ${markupLimits.outlined}`);
+  return { paragraphs, faults };
 }

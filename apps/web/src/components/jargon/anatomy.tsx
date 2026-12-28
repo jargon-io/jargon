@@ -1,6 +1,6 @@
 // A character drawn from its strokes, with the parts it's built from where they sit in it. The strokes are KanjiVG's:
 // paths on a 109 by 109 grid, grouped by the part they belong to.
-import type { StrokeGroup } from "@jargon/db";
+import type { StrokeGroup } from "../../api.ts";
 import { cn } from "../../lib/utils.ts";
 import { joinParts, partsOf, strokesOf } from "./parts.ts";
 
@@ -47,14 +47,13 @@ export function ExplodedGlyph({
 }) {
   const pad = spread + 4;
   const parts = partsOf(group);
-  const name = group.element ?? "Character strokes";
   // A stroke two parts share, such as the top of 主's 亠 and 王, is drawn once where they move the same way, and with
   // each where they move apart.
   const drawn = new Map<string, Set<string>>();
   return (
     <svg
       role="img"
-      aria-label={parts.length > 0 ? `${name}: ${parts.map(partLabel).join(", ")}` : name}
+      aria-label={parts.length > 0 ? `${group.element}: ${parts.map(partLabel).join(", ")}` : group.element}
       viewBox={`${-pad} ${-pad} ${109 + 2 * pad} ${109 + 2 * pad}`}
       className={cn("aspect-square w-full", className)}
     >
@@ -81,30 +80,6 @@ export function ExplodedGlyph({
         })}
       </g>
     </svg>
-  );
-}
-
-/** Shows each new stroke over the strokes already drawn. */
-export function StrokeOrder({ paths }: { paths: readonly string[] }) {
-  return (
-    <details>
-      <summary className="cursor-pointer">Stroke order</summary>
-      <ol className="mt-3 flex flex-wrap gap-2" role="list">
-        {paths.map((path, index) => (
-          <li key={index} className="flex flex-col items-center gap-1 text-xs">
-            <svg aria-hidden viewBox="0 0 109 109" className="size-14 rounded-md border bg-card p-1">
-              <g fill="none" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round">
-                <g className="stroke-border">
-                  {paths.slice(0, index).map((previous, i) => <path key={i} d={previous} />)}
-                </g>
-                <path d={path} stroke="currentColor" />
-              </g>
-            </svg>
-            <span>{index + 1}</span>
-          </li>
-        ))}
-      </ol>
-    </details>
   );
 }
 

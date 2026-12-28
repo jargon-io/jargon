@@ -1,23 +1,8 @@
-/** A level, 1 to 5: 1 the most common or most basic, 5 the rarest or most advanced. */
-export type Level = 1 | 2 | 3 | 4 | 5;
+import { uncountedFormTags } from "@jargon/db";
+import type { EntryForm, EntryReading, Tag } from "@jargon/db";
 
-/** The levels, from the most common. */
-export const levels = [1, 2, 3, 4, 5] as const satisfies readonly Level[];
-
-/** The levels a filter names, once each and in scale order. */
-export function selectedLevels(values: readonly number[] = []): Level[] {
-  return levels.filter((level) => values.includes(level));
-}
-
-/** A URL's level selection, including links whose level parameter occurs more than once. */
-export function levelQuery(params: URLSearchParams): Level[] {
-  return selectedLevels(params.getAll("level").flatMap((value) => value.replaceAll("\0", "").split(",").map(Number)));
-}
-
-/** Adds or removes one level and returns the selection in scale order. */
-export function toggleLevel(selected: readonly Level[], level: Level): Level[] {
-  return selected.includes(level) ? selected.filter((l) => l !== level) : selectedLevels([...selected, level]);
-}
+import { levels, type Level } from "./level-selection.ts";
+export { levelQuery, levels, selectedLevels, toggleLevel, type Level } from "./level-selection.ts";
 
 /** The scales a level is named on: how common a word or kanji is, or how hard a sentence or grammar point is. */
 export type Scale = "frequency" | "difficulty";
@@ -57,3 +42,35 @@ export const ratingZipf = (rating: number): number => 4.5 - (rating - 1500) / 30
 
 /** A level's name on a scale. */
 export const levelName = <S extends Scale>(level: Level, scale: S): LevelName<S> => levelNames[scale][level - 1]! as LevelName<S>;
+// The tags that keep a spelling out of a word's count, JMdict's on a written form and on a reading, by what a row says
+// in place of its level: the first a form has, in this order.
+export const uncountedTags: [codes: readonly string[], note: string][] = [
+  [uncountedFormTags.searchOnly, "Search only"],
+  [uncountedFormTags.outdated, "Outdated"],
+  [uncountedFormTags.rare, "Rare"],
+];
+
+/** A form's tags with those of the reading it spells, for a kana form: JMdict tags a kana spelling on its reading. */
+function formTags(form: Pick<EntryForm, "text" | "tags">, readings: Pick<EntryReading, "text" | "tags">[]): Tag[] {
+  return [...form.tags, ...(readings.find((r) => r.text === form.text)?.tags ?? [])];
+}
+
+/**
+ * A written form's level, by one rule for a kanji form and a kana form alike: a form marked search-only, outdated or
+ * rare says so; any other with a value of its own has the level of its Zipf value (`zipfLevel`), named in its label.
+ * That value is its share of its spelling's count or, for a spelling the word didn't count, its share of the word's
+ * uses in the sentences. A form with neither shows nothing: `null`.
+ */
+export function formLevel(
+  form: Pick<EntryForm, "text" | "tags" | "zipf">,
+  readings: Pick<EntryReading, "text" | "tags">[] = [],
+): { note: string } | { level: Level; label: string } | null {
+  const codes = new Set(formTags(form, readings).map((t) => t.code));
+  const marked = uncountedTags.find(([tags]) => tags.some((t) => codes.has(t)));
+  if (marked) return { note: marked[1] };
+  if (form.zipf === undefined) return null;
+  const level = zipfLevel(form.zipf);
+  return { level, label: `${levelName(level, "frequency")}, level ${level} of ${levels.length}: Zipf ${form.zipf.toFixed(2)}` };
+}
+
+export { characterRating, shareLevel } from "@jargon/db";

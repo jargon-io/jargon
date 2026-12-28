@@ -1,7 +1,7 @@
 // Furigana over the characters they read, not over the whole word: 食(た)べる, 学(がく)生(せい), 梅雨(つゆ).
 import { Fragment, useId, type CSSProperties, type ReactNode } from "react";
 import { Tooltip, TooltipContent } from "../ui/tooltip.tsx";
-import { characterPath } from "../../links.ts";
+import { characterPath } from "../../api.ts";
 import { cn } from "../../lib/utils.ts";
 import { readingShapes, toHiragana } from "./readings.ts";
 import { markClasses } from "./roles.tsx";
@@ -511,9 +511,9 @@ export function Interlinear({
 }) {
   const quiet = tone ? undefined : "text-muted-foreground";
   return (
-    <span lang={lang} className={cn("flex flex-wrap items-end gap-x-1 gap-y-4", tone, className)}>
+    <div lang={lang} className={cn("flex flex-wrap items-end gap-x-1 gap-y-4", tone, className)}>
       {segments.map((s, i) => (
-        <span key={i} className="flex flex-col items-center gap-1">
+        <div key={i} className="flex flex-col items-center gap-1">
           <span lang={lang} className="min-h-6 text-lg">
             {s.ruby}
           </span>
@@ -529,9 +529,9 @@ export function Interlinear({
               {s.text}
             </span>
           )}
-        </span>
+        </div>
       ))}
-    </span>
+    </div>
   );
 }
 

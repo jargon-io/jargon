@@ -206,8 +206,7 @@ export interface GrammarSourcePoint {
 /**
  * The nodes an explanation in Jargon's markup names, resolved for drawing: each by its address (`word:jmdict/1171900`,
  * `sentence:tatoeba/189671`, `char:雨`, `grammar:grammar-tags/ga`) as its kind's row takes it, and each sentence set with
- * a mark, by `<sentence> <mark>`, to the positions of the tokens it marks. A body that names a node missing here draws
- * nothing.
+ * a mark, by `<sentence> <mark>`, to the positions of the tokens it marks. Missing nodes and marks are omitted.
  */
 export interface ExplanationNodes {
   nodes: Record<string, ListedNode>;

@@ -65,7 +65,7 @@ export function NodeLayout({
     <article className={cn("flex flex-col gap-10", hasWell && columns, hasWell && tail && "md:grid-rows-[auto_1fr]")}>
       <div className="contents md:flex md:min-w-0 md:flex-col md:gap-10">
         {header && <header className="order-1 min-w-0">{header}</header>}
-        {children && <div className="order-3 flex min-w-0 flex-col gap-10">{children}</div>}
+        <div className="order-3 flex min-w-0 flex-col gap-10">{children}</div>
       </div>
       {hasWell && (
         <aside aria-label={label} className={cn("contents md:flex md:flex-col md:rounded-xl md:border md:bg-card md:text-card-foreground", tail && "md:row-span-2")}>

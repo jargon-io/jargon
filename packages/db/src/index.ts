@@ -12,5 +12,4 @@ export { type SemanticIndex } from "./queries/context.ts";
 export { type HomeOptions } from "./queries/home.ts";
 export { type ListRequest } from "./queries/node-list.ts";
 export { pageRequest, pageSize } from "./queries/shared.ts";
-export type * from "./queries/types.ts";
-export { crowdedKinds, lastPage } from "./queries/result-types.ts";
+export * from "./browser.ts";

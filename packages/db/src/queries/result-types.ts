@@ -127,13 +127,13 @@ export interface FrequencyRank {
 }
 
 /**
- * What a word's or a kanji's place was derived from when no count of its own covers it, by the rule in
- * `queries/levels.ts`: a word's uses in the sentences, counted as one for a common or JLPT-listed word none uses
- * (`sentences`); for a word nothing counts, uses or lists, the rating's floor (`none`); a kanji's words, the most common first (`words`); for a kanji no word is written with, nothing
- * (`unwritten`).
+ * What a word's or a kanji's place was derived from when no count of its own covers it. A word can use a
+ * sentence-based estimate, its listed level, or the rating floor. A kanji can use its words, the most common
+ * first, or have no words written with it.
  */
 export type LevelBasis =
   | { from: "sentences" }
+  | { from: "level" }
   | { from: "none" }
   | { from: "words"; words: { text: string; zipf: number }[]; total: number }
   | { from: "unwritten" };

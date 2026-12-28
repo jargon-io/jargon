@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { serve } from "@hono/node-server";
 import type { Entry, SentenceDetail, SentenceSpeech, Source } from "@jargon/db";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { characterPath, entryPath, grammarPath, sentencePath, sourcePath, sourcesPath } from "../src/links.ts";
+import { characterPath, entryPath, grammarPath, modelsPath, sentencePath, sourcePath, sourcesPath } from "../src/links.ts";
 import { render } from "../src/render.tsx";
 import { createApp } from "./app.ts";
 import type { PageDictionary } from "./routes.ts";
@@ -63,6 +63,7 @@ const dictionary: PageDictionary = {
     ...source, kind: "model", licenseUrl: "", rows: [{ table: "sentence_token", rows: 42 }],
     producer: { modelName: "Example model", method: "Example method", methodVersion: "1", given: "Text" },
   }] }),
+  modelList: async () => ({ models: [{ ...source, kind: "model", rows: [] }] }),
   word: async (sourceId, ref) => sourceId === entry.sourceId && ref === entry.ref ? entry : undefined,
   home: async () => ({ words: [], characters: [], sources: [] }),
   search: async (query) => ({
@@ -103,14 +104,15 @@ describe("HTTP pages", () => {
 
   test.each([
     ["/", 200, /<h1[^>]*>An open language graph/],
-    ["/search?q=%3Cterm%3E", 200, /<h1[^>]*>&lt;term&gt;<\/h1>/],
+    ["/search?q=%3Cterm%3E", 200, /0 results for “<span[^>]*>&lt;term&gt;<\/span>”/],
     ["/entry/dictionary/part%2Fwhole", 200, /<h1[^>]*aria-label="Headword"/],
     [entryPath(name), 200, /<h1[^>]*aria-label="Name"/],
-    ["/entry/names/missing", 404, /<h1[^>]*>No such entry<\/h1>/],
-    ["/entry/dictionary/missing", 404, /<h1[^>]*>No such entry<\/h1>/],
-    ["/entry/dictionary/%ZZ", 404, /<h1[^>]*>No such entry<\/h1>/],
+    ["/entry/names/missing", 404, /<h1[^>]*>No such entry\.<\/h1>/],
+    ["/entry/dictionary/missing", 404, /<h1[^>]*>No such entry\.<\/h1>/],
+    ["/entry/dictionary/%ZZ", 404, /<h1[^>]*>No such entry\.<\/h1>/],
     [sourcesPath, 200, /<h1[^>]*>Sources<\/h1>/],
-    ["/missing", 404, /<h1[^>]*>Page not found<\/h1>/],
+    [modelsPath, 200, /<h2[^>]*>Dictionary<\/h2>/],
+    ["/missing", 404, /<h1[^>]*>No such page\.<\/h1>/],
   ])("%s answers %i with its main heading", async (path, status, heading) => {
     ready = true;
     const response = await fetch(origin + path);
@@ -123,20 +125,19 @@ describe("HTTP pages", () => {
     const response = await fetch(`${origin}/entry/dictionary/part%2Fwhole?kind=sentence`, {
       headers: { "Turbo-Frame": "node-list" },
     });
-    expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*Dictionary attribution[\s\S]*<\/turbo-frame>/);
+    expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*href="\/sources#dictionary"[\s\S]*<\/turbo-frame>/);
   });
 
-  test("serves sentence media with native controls and omits empty annotation sections", async () => {
+  test("serves sentence media with compact controls and omits empty annotation sections", async () => {
     ready = true;
     const response = await fetch(origin + sentencePath(sentence));
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain("A translation");
-    expect(html).toMatch(/Sentence contributor[^<]*<a[^>]*>Dictionary<\/a> · <a[^>]*>CC0-1\.0<\/a>/);
-    expect(html).toMatch(/Translation contributor[^<]*<a[^>]*>Dictionary<\/a> · CC-BY-2\.0-FR/);
-    expect(html).toMatch(/<audio[^>]*controls=""[^>]*>[\s\S]*voice\.ogg/);
+    expect(html).toMatch(/Sentence:[\s\S]*Dictionary #sample by Sentence contributor, <a[^>]*>CC0 1\.0<\/a>/);
+    expect(html).toMatch(/Translation:[\s\S]*Dictionary #translation by Translation contributor, <a[^>]*>CC BY 2\.0 FR<\/a>/);
+    expect(html).toMatch(/<a[^>]*href="https:\/\/example\.org\/voice\.ogg"[^>]*aria-label="Play the sentence"/);
     expect(html).toContain('<a href="https://example.org/picture.png"');
-    expect(html).toMatch(/<\/audio><a[^>]*href="https:\/\/example\.org\/voice\.ogg"[^>]*>Open recording<\/a>/);
     expect(html).toMatch(/<form[^>]*method="dialog"/);
     expect(html).not.toMatch(/<h2[^>]*>(Words|Grammar)<\/h2>/);
   });
@@ -157,10 +158,12 @@ describe("HTTP pages", () => {
     const response = await fetch(origin + sentencePath(tatoebaSentence));
     expect(response.status).toBe(200);
     const html = await response.text();
-    const credit = (ref: string) => `<a[^>]*href="https://tatoeba\\.org/en/sentences/show/${ref}"[^>]*>Tatoeba</a> · <a[^>]*>CC-BY-2\\.0-FR</a>`;
-    expect(html).toMatch(new RegExp(`<span[^>]*>${credit("101")}</span>`));
-    expect(html).toMatch(new RegExp(`<span[^>]*>Translator · ${credit("202")}</span>`));
-    expect(html).toMatch(new RegExp(`<span[^>]*>${credit("303")}</span>`));
+    const credit = (ref: string) => `href="https://tatoeba.org/en/sentences/show/${ref}"`;
+    for (const ref of ["101", "202", "303"]) {
+      expect(html).toContain(credit(ref));
+      expect(html).toContain(`>Tatoeba #${ref}</a>`);
+    }
+    expect(html).toMatch(/Tatoeba #202<\/a> by Translator, <a[^>]*>CC BY 2\.0 FR<\/a>/);
     expect(html).toMatch(new RegExp(`<footer[\\s\\S]*href="${sourcePath(tatoeba.id)}"[^>]*>Tatoeba</a>`));
   });
 
@@ -172,7 +175,7 @@ describe("HTTP pages", () => {
     expect(html).toContain('id="dictionary"');
     expect(html).toContain("42 sentence token");
     expect(html).toContain("Example model");
-    expect(html).toContain("<dd>CC0-1.0</dd>");
+    expect(html).toContain("CC0-1.0");
     expect(html).toContain("Dictionary attribution");
   });
 
@@ -215,7 +218,7 @@ test.skipIf(!fixtureUrl || !fixtureId)("serves real pages from the fixture datas
     const search = await fetch(origin + `/search?q=${encodeURIComponent(sample.headword)}`);
     expect(search.status).toBe(200);
     const html = await search.text();
-    expect(html.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1]).toBe(sample.headword);
+    expect(html).toMatch(/results? for “/);
     expect(html).toContain(`href="${path}"`);
 
     const name = await database.current()?.name("jmnedict", "5000000");
@@ -237,7 +240,7 @@ test.skipIf(!fixtureUrl || !fixtureId)("serves real pages from the fixture datas
     const sourceHtml = await sourceIndex.text();
     expect(sourceHtml).toMatch(/<h1[^>]*>Sources<\/h1>/);
     expect(sourceHtml).toContain(`id="${name.sourceId}"`);
-    expect(sourceHtml).toContain("CC-BY-SA-4.0");
+    expect(sourceHtml).toContain("CC BY-SA 4.0");
     expect(sourceHtml).toContain("Electronic Dictionary Research and Development Group");
 
     const character = await database.current()?.character("一");
@@ -253,7 +256,7 @@ test.skipIf(!fixtureUrl || !fixtureId)("serves real pages from the fixture datas
       const response = await fetch(origin + url);
       expect(response.status).toBe(200);
       const body = await response.text();
-      const mainHeading = labelled ? body.match(/<h1[^>]*aria-label="([^"]+)"/)?.[1] : body.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1];
+      const mainHeading = labelled ? body.match(/<h1[^>]*aria-label="([^"]+)"/)?.[1] : body.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1]?.trim();
       expect(mainHeading).toBe(heading);
       const frame = await fetch(origin + url, { headers: { "Turbo-Frame": "node-list" } });
       expect(frame.status).toBe(200);
@@ -267,7 +270,7 @@ test.skipIf(!fixtureUrl || !fixtureId)("serves real pages from the fixture datas
       headers: { "Turbo-Frame": "node-list" },
     });
     expect(response.status).toBe(200);
-    expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*Related results[\s\S]*<footer[\s\S]*<\/turbo-frame>/);
+    expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*Sentences[\s\S]*<footer[\s\S]*<\/turbo-frame>/);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await database.close();

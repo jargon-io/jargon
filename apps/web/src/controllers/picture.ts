@@ -1,25 +1,27 @@
 import { Controller } from "@hotwired/stimulus";
 
 export default class extends Controller<HTMLElement> {
-  static targets = ["link", "dialog"];
-  declare readonly linkTarget: HTMLAnchorElement;
-  declare readonly dialogTarget: HTMLDialogElement;
+  private get dialog() {
+    const id = this.element.dataset.dialog;
+    const dialog = id ? this.element.ownerDocument.getElementById(id) : null;
+    return dialog instanceof HTMLDialogElement ? dialog : null;
+  }
 
   connect() {
-    if (typeof this.dialogTarget.showModal === "function") this.linkTarget.setAttribute("aria-haspopup", "dialog");
+    if (typeof this.dialog?.showModal === "function") this.element.setAttribute("aria-haspopup", "dialog");
   }
 
   open(event: MouseEvent) {
-    const dialog = this.dialogTarget;
+    const dialog = this.dialog;
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
-      || typeof dialog.showModal !== "function") return;
+      || typeof dialog?.showModal !== "function") return;
     if (!dialog.open) dialog.showModal();
     event.preventDefault();
   }
 
   closeOnBackdrop(event: MouseEvent) {
-    const dialog = this.dialogTarget;
-    if (event.target !== dialog) return;
+    const dialog = event.currentTarget instanceof HTMLDialogElement ? event.currentTarget : null;
+    if (!dialog || event.target !== dialog) return;
     const { left, right, top, bottom } = dialog.getBoundingClientRect();
     if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) dialog.close();
   }

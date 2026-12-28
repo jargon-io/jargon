@@ -13,7 +13,11 @@
   "dependencies": {
     "@hono/node-server": "^1.19.0",
     "@jargon/db": "workspace:*",
+    "@radix-ui/react-label": "^2.1.17",
+    "@radix-ui/react-progress": "^1.2.1",
+    "@radix-ui/react-separator": "^1.2.0",
     "@radix-ui/react-slot": "^1.2.0",
+    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "hono": "^4.11.0",
     "react": "^19.3.0",

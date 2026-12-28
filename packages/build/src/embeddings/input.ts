@@ -116,6 +116,7 @@ export async function readEmbeddingInputs(url: string, lexicon: string | undefin
       await tx`DROP SCHEMA ${tx(schema)} CASCADE`;
       return {
         senses: senseTexts, sentences: sentenceTexts,
+        corpus: sentences,
         dependencies: (words ? [words, sentences] : [sentences]).map(({ id, contentHash }) => ({ id, contentHash })),
       };
     });

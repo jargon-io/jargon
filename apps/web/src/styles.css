@@ -83,7 +83,7 @@
   --role-determiner: var(--fox-yellow);
   --role-particle: var(--fox-green);
   --role-grammar: var(--fox-magenta);
-  /* Code in a prompt or a schema, as the palette's editor themes colour it. They take the roles' colours, so they hold
+  /* Code in a prompt or a schema, as the palette's editor themes colour it. `highlight.ts` applies them. They take the roles' colours, so they hold
      the same contrast on the page and move with them in the high-contrast variant. */
   --code-heading: var(--role-grammar);
   --code-input: var(--role-verb);
@@ -248,13 +248,6 @@
   --color-role-determiner: var(--role-determiner);
   --color-role-particle: var(--role-particle);
   --color-role-grammar: var(--role-grammar);
-  --color-code-heading: var(--code-heading);
-  --color-code-input: var(--code-input);
-  --color-code-key: var(--code-key);
-  --color-code-literal: var(--code-literal);
-  --color-code-punctuation: var(--code-punctuation);
-  --color-code-string: var(--code-string);
-  --color-code-tag: var(--code-tag);
   --color-level-1: var(--level-1);
   --color-level-2: var(--level-2);
   --color-level-3: var(--level-3);

@@ -99,15 +99,6 @@ export function mentionFeature(m: { id: number; rating?: number }, place: number
   return { kind: "grammar", key: `grammar/${m.id}`, id: m.id, relation: "mentionedIn", ...rated(m.rating, ratingLevel), tie: listRelation.mentionedIn, readings: [], place };
 }
 
-// The token positions that runs of `length` tokens from `position` cover, as `sentence:position`.
-export function markedPositions(runs: Row[]): Set<string> {
-  const marked = new Set<string>();
-  for (const run of runs) {
-    for (let p = Number(run.position); p < Number(run.position) + Number(run.length); p++) marked.add(`${Number(run.sentence_id)}:${p}`);
-  }
-  return marked;
-}
-
 /** A character with its level's rating from its place among kanji (`characterRating`), when it has one. */
 export function withRating<T extends { text: string }>(character: T, stats: FrequencyStats): T & { rating?: number } {
   const rating = characterRating(stats.kanji(character.text)?.rank);

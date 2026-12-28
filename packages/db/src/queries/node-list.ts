@@ -32,8 +32,8 @@ export const listBatch = 200;
 /** What a list of sentences is of: a word, a character, or a grammar point. */
 export type SentenceOwner = { lexeme: number } | { character: number; text: string } | { point: number };
 
-/** Whose list a page's items are read for: an owner of sentences, or a sentence, whose sentences like it mark the tokens of the points they share (`marked`). */
-export type ListOwner = SentenceOwner | { sentence: number; marked: Set<string> };
+/** Whose list a page's items are read for, including a sentence's grammar points. */
+export type ListOwner = SentenceOwner | { points: ReadonlySet<number> };
 
 /** What a node's list is asked for: its filter, as its URL gives it, and its page. */
 export interface ListRequest extends NodeListFilter {
@@ -302,7 +302,7 @@ export async function listDetails(ctx: QueryContext, placed: Feature[], of: List
 /** Read the selected sentences and mark any linked word or matching character. */
 export async function markedSentences(ctx: QueryContext, of: ListOwner, ids: number[]): Promise<EntrySentence[]> {
   if ("character" in of) return linkedSentences(ctx, ids, (_sentence, _position, _lexeme, text) => text.includes(of.text));
-  if ("sentence" in of) return linkedSentences(ctx, ids, (sentenceId, position) => of.marked.has(`${sentenceId}:${position}`));
-  if ("point" in of) return linkedSentences(ctx, ids, () => false, true, of.point);
+  if ("points" in of) return linkedSentences(ctx, ids, () => false, true, of.points);
+  if ("point" in of) return linkedSentences(ctx, ids, () => false, true, new Set([of.point]));
   return linkedSentences(ctx, ids, (_sentence, _position, lexeme) => lexeme === of.lexeme);
 }

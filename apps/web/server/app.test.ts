@@ -193,6 +193,7 @@ describe("HTTP pages", () => {
     expect(page).toContain("sentence token");
     expect(page).toContain("Dictionary attribution");
     expect(page).toContain("Stated by the source");
+    expect(page).not.toContain('aria-current="page"');
     expect(page).toMatch(/<a[^>]*href="\/sources\/dictionary"[^>]*aria-current="true"/);
   });
 

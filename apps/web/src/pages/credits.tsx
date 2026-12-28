@@ -276,16 +276,16 @@ export function ModelsPage({ models, current, examples = [] }: { models: Credit[
         <p className="-mt-4 text-muted-foreground">{modelName(source)}</p>
       )}
       <Facts facts={madeFacts(source)} />
-      {p?.prompt && (
-        <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold tracking-tight">Prompt</h2>
-          <Code text={p.prompt} language="mdc" />
-        </section>
-      )}
       {examples.length > 0 && (
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-semibold tracking-tight">Example</h2>
           {examples.map((example, i) => <Example key={i} example={example} />)}
+        </section>
+      )}
+      {p?.prompt && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-semibold tracking-tight">Prompt</h2>
+          <Code text={p.prompt} language="mdc" />
         </section>
       )}
       {p?.outputSchema && (
@@ -322,8 +322,8 @@ export function SourcesPage({ sources, current }: { sources: Credit[]; current?:
                 <TableRow key={item.id} id={item.id} className="target:bg-accent">
                   <TableHead scope="row" className={rowHead}><Link href={sourcePath(item.id)} className={entryLink}>{item.name}</Link></TableHead>
                   <TableCell className={cn(cell, "text-muted-foreground")}>
-                    {group.corpora && item.sentences ? (
-                      <ul>{item.sentences.map(({ language, count }) => <li key={language}>{sentenceCount(language, count)}</li>)}</ul>
+                    {group.corpora ? (
+                      item.sentences && <ul>{item.sentences.map(({ language, count }) => <li key={language}>{sentenceCount(language, count)}</li>)}</ul>
                     ) : (
                       item.version
                     )}

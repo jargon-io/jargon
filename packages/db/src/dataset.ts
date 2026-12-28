@@ -145,7 +145,7 @@ export interface SourceScope {
   corpus: string | null;
 }
 
-/** An exchange with a model, as sent and received. */
+/** An exchange with a model, as sent and received. A cut is marked where it was made: `[… the prompt]`. */
 export interface ProducerExample {
   messages: readonly { role: string; content: string }[];
   /** An ISO 8601 date or time. */

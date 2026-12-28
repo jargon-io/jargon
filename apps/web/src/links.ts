@@ -8,7 +8,8 @@ export const grammarPattern = "/grammar/:slug";
 export const sentencePattern = "/sentence/:source/:ref";
 
 export const characterPath = (text: string) => characterPattern.replace(":text", () => encodeURIComponent(text));
-export const grammarPath = (slug: string) => grammarPattern.replace(":slug", () => encodeURIComponent(slug));
+export const grammarPath = (point: string | { slug: string }) =>
+  grammarPattern.replace(":slug", () => encodeURIComponent(typeof point === "string" ? point : point.slug));
 export const sentencePath = ({ sourceId, ref }: { sourceId: string; ref: string }) =>
   sentencePattern.replace(":source", () => encodeURIComponent(sourceId)).replace(":ref", () => encodeURIComponent(ref));
 
@@ -23,6 +24,8 @@ export function listHref(url: URL, changes: Record<string, string | number | und
 }
 
 export const sourcesPath = "/sources";
+export const modelsPath = "/models";
+export const modelPath = (id: string) => `${modelsPath}#${encodeURIComponent(id)}`;
 export const sourcePath = (id: string) => `${sourcesPath}#${encodeURIComponent(id)}`;
 
 export function sentenceCreditHref(source: { id: string; url: string }, ref: string): string {

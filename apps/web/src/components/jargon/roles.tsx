@@ -3,8 +3,8 @@
 // common than occasional underlined in its level's hue. The colours are the theme's `--role-*` and `--level-*` tokens, which
 // `styles.css` maps to the palette: Dayfox's in the light theme, Duskfox's in the dark.
 import type { ReactNode } from "react";
-import { levelName, ratingLevel, type LevelName } from "../../levels.ts";
-import { cn } from "../../lib/utils.ts";
+import { levelName, ratingLevel, type LevelName } from "@/levels.ts";
+import { cn } from "@/lib/utils.ts";
 
 /**
  * What a token is in its sentence: a word of one of five kinds, a grammar point, a particle, a word of another kind

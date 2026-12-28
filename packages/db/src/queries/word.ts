@@ -1,3 +1,4 @@
+import { wordRating, zipfOfRating } from "../difficulty.ts";
 import { searchText } from "../search.ts";
 import { readForms } from "./bounds.ts";
 import { entryCharacters } from "./character.ts";
@@ -151,7 +152,8 @@ export async function hits(ctx: QueryContext, lexemeIds: number[]): Promise<Sear
  */
 export async function readEntry(ctx: QueryContext, sourceId: string, ref: string, request: ListRequest = {}, kind?: "word" | "name"): Promise<Entry | undefined> {
   const [lexeme] = await ctx.all(
-    `SELECT l.id, l.source_id, l.source_ref, l.language, l.kind FROM lexeme l
+    `SELECT l.id, l.source_id, l.source_ref, l.language, l.kind, r.rating
+     FROM lexeme l LEFT JOIN lexeme_rating r ON r.lexeme_id = l.id
      WHERE l.source_id = $1 AND l.source_ref = $2 AND ($3::text IS NULL OR l.kind = $3)`,
     sourceId.replaceAll("\0", ""),
     ref.replaceAll("\0", ""),
@@ -201,9 +203,11 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
   const formIds = formRows.map((f) => Number(f.id));
   const readingIds = readingRows.map((r) => Number(r.id));
   const allSenseIds = senseRows.map((s) => Number(s.id));
-  // The stored summaries count annotated uses once per sense and once per lexeme.
-  const chosen = Number(summary?.chosen ?? 0);
-  const usesOf = new Map(senseRows.map((s) => [Number(s.id), Number(s.sentences)]));
+  // A word of one sense uses that sense in every listed sentence.
+  const listed = Number(summary?.listed ?? 0);
+  const oneSense = allSenseIds.length === 1;
+  const chosen = oneSense ? listed : Number(summary?.chosen ?? 0);
+  const usesOf = new Map(senseRows.map((s) => [Number(s.id), oneSense ? listed : Number(s.sentences)]));
   const numberOf = new Map(allSenseIds.map((senseId, i) => [senseId, i + 1]));
   // Each list's rows for every form, reading or sense at once, then split by its ID.
   const [formTags, formCharacters, formZipfs, readingForms, readingTags, senseTags, glosses, senseForms, senseReadings] = (
@@ -339,11 +343,17 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
     ...labelSources(ctx, [...[...labelsOf.values()].map((l) => l.labels), ...dictionaries.entries.flatMap((e) => e.senses.map((sense) => sense.labels))]),
   ];
   const headword = headwords.get(id)!;
-  const [zipf] = frequencies.filter((frequency) => frequency.scheme === "zipf")
-    .sort((a, b) => b.value - a.value || Number(a.form === undefined) - Number(b.form === undefined));
-  const frequency = stats.wordCount > 0 && zipf !== undefined
-    ? { ...stats.word(zipf.value), ...(zipf.form === undefined ? { derived: { from: "sentences" as const } } : {}) }
-    : undefined;
+  const zipf = frequencies.filter((f) => f.scheme === "zipf")
+    .reduce<number | undefined>((max, f) => Math.max(max ?? -Infinity, f.value), undefined);
+  const rating = lexeme.rating == null ? undefined : Number(lexeme.rating);
+  const estimated = frequencies.some((f) => f.scheme === "zipf" && f.form === undefined);
+  const frequency = stats.wordCount === 0
+    ? undefined
+    : zipf !== undefined
+      ? { ...stats.word(zipf), ...(estimated ? { derived: { from: "sentences" as const } } : {}) }
+      : rating !== undefined
+        ? { ...stats.word(zipfOfRating(rating)), derived: rating === wordRating(undefined) ? { from: "none" as const } : { from: "sentences" as const } }
+        : undefined;
   // The headword's characters first, for its reading character by character, then the other forms', for their furigana.
   const headwordCharacters = forms.find((f) => f.text === headword.text)?.characters ?? [];
   const characters = await entryCharacters(ctx, [...new Set([...headwordCharacters, ...forms.flatMap((f) => f.characters)])], str(lexeme.language));

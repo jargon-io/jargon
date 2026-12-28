@@ -1,65 +1,58 @@
-import type { SentencePicture, SentenceSpeech } from "@jargon/db";
-import { Dialog, DialogClose } from "../ui/dialog.tsx";
-import { Link } from "../ui/link.tsx";
-import { cn } from "../../lib/utils.ts";
+// A sentence's picture: the photo its caption describes, served from where its source keeps it, or
+// from the media bucket once it holds a copy. With no script the picture is a link to the full image. The picture controller
+// opens it large in its `<dialog>` instead, with its caption under it: whatever the page passes, the sentence with its
+// readings, colours, translation and outline on the sentence page. The dialog is its own element, found by its ID, so a
+// page sets the link where the picture shows and the dialog where its caption can't mix with the page's own sentence.
+// The footer credits the picture; the picture carries no credit.
+import type { SentencePicture } from "@/api.ts";
+import { Dialog, DialogClose } from "@/components/ui/dialog.tsx";
+import { cn } from "@/lib/utils.ts";
+import type { ReactNode } from "react";
 
-type Media = SentencePicture | SentenceSpeech;
-
-function MediaCredit({ media, label }: { media: Media; label: string }) {
+/** A picture at its own width and height, scaled to its box, with the sentence that describes it as its text. */
+export function Picture({ picture, alt, lang, className }: { picture: SentencePicture; alt: string; lang?: string; className?: string }) {
   return (
-    <p className="mt-1 text-xs wrap-break-word text-muted-foreground">
-      <Link href={media.page}>{media.title ?? label}</Link>
-      {media.author && (media.title || media.author !== label) && <> · {media.authorUrl ? <Link href={media.authorUrl}>{media.author}</Link> : media.author}</>}
-      {" · "}<Link href={media.licenseUrl}>{media.license}</Link>
-      {media.changed && <> · {media.changed}</>}
-    </p>
+    <img
+      src={picture.url}
+      alt={alt}
+      lang={lang}
+      width={picture.width}
+      height={picture.height}
+      decoding="async"
+      className={cn("h-auto w-full rounded-md bg-muted", className)}
+    />
   );
 }
 
-function Picture({ picture, alt, lang, className }: {
-  picture: SentencePicture; alt: string; lang: string; className?: string;
-}) {
+/** The ID of a picture's dialog on its page. */
+export const pictureDialogId = (picture: SentencePicture) => `picture-${picture.mediaId}`;
+
+/** A picture that opens large: a link to its file, which the controller opens the picture's dialog in place of following. */
+export function PictureLink({ picture, alt, lang }: { picture: SentencePicture; alt: string; lang?: string }) {
   return (
-    <img src={picture.url} alt={alt} lang={lang} width={picture.width} height={picture.height}
-      decoding="async" loading="lazy" className={cn("h-auto w-full rounded-md bg-muted", className)} />
+    <a
+      href={picture.url}
+      data-controller="picture"
+      data-action="click->picture#open"
+      data-dialog={pictureDialogId(picture)}
+      className="block rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      <Picture picture={picture} alt={alt} lang={lang} />
+    </a>
   );
 }
 
-export function SentenceImage({ picture, text, language, translation }: {
-  picture: SentencePicture; text: string; language: string; translation?: { text: string; language: string };
-}) {
+/**
+ * A picture's dialog, closed as the server sends it: the picture large and `caption` under it, with nothing else but
+ * the button that closes it, an icon named "Close". Escape and a click outside close it too.
+ */
+export function PictureDialog({ picture, alt, lang, caption }: { picture: SentencePicture; alt: string; lang?: string; caption?: ReactNode }) {
   return (
-    <div data-controller="picture">
-      <figure>
-        <a href={picture.url} aria-label={`View picture for “${text}”`} data-picture-target="link"
-          data-action="click->picture#open" className="block rounded-md">
-          <Picture picture={picture} alt={text} lang={language} />
-        </a>
-        <figcaption><MediaCredit media={picture} label={picture.author ?? "Picture"} /></figcaption>
-      </figure>
-      <Dialog data-picture-target="dialog" data-action="click->picture#closeOnBackdrop" aria-label="Sentence picture"
-        className="flex-col gap-4 pt-12 open:flex sm:max-w-4xl">
-        <DialogClose />
-        <Picture picture={picture} alt={text} lang={language} className="max-h-[70vh] w-auto self-center object-contain" />
-        <p lang={language} className="text-xl">{text}</p>
-        {translation && <p lang={translation.language}>{translation.text}</p>}
-      </Dialog>
-    </div>
-  );
-}
-
-export function Recording({ speech, className }: { speech: SentenceSpeech; className?: string }) {
-  const speaker = speech.voice ?? speech.author;
-  return (
-    <div className={className}>
-      <audio controls preload="none" className="h-9 w-full max-w-64"
-        aria-label={speaker ? `Sentence spoken by ${speaker}` : "Sentence recording"}
-        data-controller="audio" data-action="play->audio#pauseOtherPlayers">
-        <source src={speech.url} type={speech.mime} />
-      </audio>
-      <Link href={speech.url} aria-label={speaker ? `Open recording by ${speaker}` : undefined} className="text-xs">Open recording</Link>
-      <MediaCredit media={speech} label={speaker ?? "Recording"} />
-      {speech.machine && <p className="text-xs text-muted-foreground">Machine voice by {speech.machine}</p>}
-    </div>
+    // The dialog's own content box is a column only while it's open: a closed `<dialog>` stays hidden.
+    <Dialog id={pictureDialogId(picture)} data-controller="picture" data-action="click->picture#closeOnBackdrop" aria-label={alt} className="flex-col gap-6 pt-12 open:flex sm:max-w-4xl">
+      <DialogClose />
+      <Picture picture={picture} alt={alt} lang={lang} className="max-h-[70vh] w-auto self-center object-contain" />
+      {caption}
+    </Dialog>
   );
 }

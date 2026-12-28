@@ -1,3 +1,6 @@
+import { uncountedFormTags } from "@jargon/db";
+import type { EntryForm, EntryReading, Tag } from "@jargon/db";
+
 /** A level, 1 to 5: 1 the most common or most basic, 5 the rarest or most advanced. */
 export type Level = 1 | 2 | 3 | 4 | 5;
 
@@ -57,3 +60,35 @@ export const ratingZipf = (rating: number): number => 4.5 - (rating - 1500) / 30
 
 /** A level's name on a scale. */
 export const levelName = <S extends Scale>(level: Level, scale: S): LevelName<S> => levelNames[scale][level - 1]! as LevelName<S>;
+// The tags that keep a spelling out of a word's count, JMdict's on a written form and on a reading, by what a row says
+// in place of its level: the first a form has, in this order.
+export const uncountedTags: [codes: readonly string[], note: string][] = [
+  [uncountedFormTags.searchOnly, "Search only"],
+  [uncountedFormTags.outdated, "Outdated"],
+  [uncountedFormTags.rare, "Rare"],
+];
+
+/** A form's tags with those of the reading it spells, for a kana form: JMdict tags a kana spelling on its reading. */
+function formTags(form: Pick<EntryForm, "text" | "tags">, readings: Pick<EntryReading, "text" | "tags">[]): Tag[] {
+  return [...form.tags, ...(readings.find((r) => r.text === form.text)?.tags ?? [])];
+}
+
+/**
+ * A written form's level, by one rule for a kanji form and a kana form alike: a form marked search-only, outdated or
+ * rare says so; any other with a value of its own has the level of its Zipf value (`zipfLevel`), named in its label.
+ * That value is its share of its spelling's count or, for a spelling the word didn't count, its share of the word's
+ * uses in the sentences. A form with neither shows nothing: `null`.
+ */
+export function formLevel(
+  form: Pick<EntryForm, "text" | "tags" | "zipf">,
+  readings: Pick<EntryReading, "text" | "tags">[] = [],
+): { note: string } | { level: Level; label: string } | null {
+  const codes = new Set(formTags(form, readings).map((t) => t.code));
+  const marked = uncountedTags.find(([tags]) => tags.some((t) => codes.has(t)));
+  if (marked) return { note: marked[1] };
+  if (form.zipf === undefined) return null;
+  const level = zipfLevel(form.zipf);
+  return { level, label: `${levelName(level, "frequency")}, level ${level} of ${levels.length}: Zipf ${form.zipf.toFixed(2)}` };
+}
+
+export { characterRating, shareLevel } from "@jargon/db";

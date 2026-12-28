@@ -1,7 +1,7 @@
 // A reference box at the side of a page, the way an encyclopedia's infobox sits to the right of its article, and the
 // one layout every node page sets its header, article and well in.
 import type { ReactNode } from "react";
-import { cn } from "../../lib/utils.ts";
+import { cn } from "@/lib/utils.ts";
 
 /**
  * One part of a well, with a small label over it when it has a title. A part with no title takes `label` as its name,
@@ -65,7 +65,7 @@ export function NodeLayout({
     <article className={cn("flex flex-col gap-10", hasWell && columns, hasWell && tail && "md:grid-rows-[auto_1fr]")}>
       <div className="contents md:flex md:min-w-0 md:flex-col md:gap-10">
         {header && <header className="order-1 min-w-0">{header}</header>}
-        {children && <div className="order-3 flex min-w-0 flex-col gap-10">{children}</div>}
+        <div className="order-3 flex min-w-0 flex-col gap-10">{children}</div>
       </div>
       {hasWell && (
         <aside aria-label={label} className={cn("contents md:flex md:flex-col md:rounded-xl md:border md:bg-card md:text-card-foreground", tail && "md:row-span-2")}>

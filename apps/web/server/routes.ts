@@ -1,7 +1,7 @@
-import type { Character, Dictionary, Entry, GrammarPoint, Home, ListRequest, NodeListFilter, SearchResponse, SentenceDetail, SourceList } from "@jargon/db";
+import type { Character, Dictionary, Entry, GrammarPoint, Home, ListRequest, ModelList, NodeListFilter, SearchResponse, SentenceDetail, SourceList } from "@jargon/db";
 import { boundCharacter, boundEntry, boundSentence } from "../src/bounds.ts";
 import { levelQuery } from "../src/levels.ts";
-import { characterPattern, entryPattern, grammarPattern, sentencePattern, sourcesPath } from "../src/links.ts";
+import { characterPattern, entryPattern, grammarPattern, modelsPath, sentencePattern, sourcesPath } from "../src/links.ts";
 
 export type View =
   | { kind: "entry"; data: Entry; title: string; url: URL }
@@ -10,10 +10,11 @@ export type View =
   | { kind: "sentence"; data: SentenceDetail; title: string; url: URL }
   | { kind: "home"; data: Home; title: string; url: URL }
   | { kind: "search"; data: SearchResponse; title: string; url: URL }
+  | { kind: "models"; data: ModelList; title: string; url: URL }
   | { kind: "sources"; data: SourceList; title: string; url: URL }
   | { kind: "error"; title: string; url: URL };
 
-export type PageDictionary = Pick<Dictionary, "home" | "search" | "word" | "name" | "sourceList" | "character" | "grammarPoint" | "sentence">;
+export type PageDictionary = Pick<Dictionary, "home" | "search" | "word" | "name" | "sourceList" | "modelList" | "character" | "grammarPoint" | "sentence">;
 
 interface Page {
   paths: readonly string[];
@@ -103,6 +104,12 @@ export const pages: Page[] = [
       if (!sentence) return;
       const data = boundSentence(sentence, value(url, "translations") === "all");
       return { kind: "sentence", data, title: data.text, url };
+    },
+  },
+  {
+    paths: [modelsPath],
+    async load(dictionary, _params, url) {
+      return { kind: "models", data: await dictionary.modelList(), title: "Models", url };
     },
   },
   {

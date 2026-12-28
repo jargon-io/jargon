@@ -2,16 +2,17 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { annotate, auditRun, estimate, hash, scoreExperiment, validate, verifyRoute, writeRecords,
-  type Fields, type Run } from "@jargon/annotate";
+  type Fields, type Run, type ScoredFields } from "@jargon/annotate";
 import { prepare, type Input, type Lexeme, type Point, type Sample } from "./annotation.ts";
 
 const runNames = ["gold-1", "gold-2", "gold-3", "annotator", "cheap-1", "cheap-2"] as const;
 type RunName = typeof runNames[number];
-type Model = Pick<Run, "model" | "provider" | "rates" | "batchSize" | "attempts" | "disableReasoning" | "cache" | "maxInputTokens">;
+type Model = Pick<Run, "model" | "provider" | "rates" | "batchSize" | "attempts" | "disableReasoning" | "cache" | "maxInputTokens" | "rejectionRate">;
 type Plan = Record<RunName, Model>;
 
 const { values } = parseArgs({ options: {
   input: { type: "string" }, plan: { type: "string" }, run: { type: "string" },
+  limit: { type: "string" }, "probe-results": { type: "string" },
   estimate: { type: "boolean" }, budget: { type: "string" }, status: { type: "boolean" },
   report: { type: "boolean" }, baseline: { type: "string" }, out: { type: "string" },
 } });
@@ -41,6 +42,11 @@ async function main() {
     throw new Error("Choose exactly one of --estimate, --budget, --status or --report");
   }
   if (values.report && (!values.baseline || values.run)) throw new Error("--report requires --baseline and all six runs");
+  const probeResults = values["probe-results"];
+  if (probeResults !== undefined && (!probeResults || !values.estimate || values.limit === undefined)) {
+    throw new Error("--probe-results requires --estimate and --limit");
+  }
+  if (values.report && values.limit !== undefined) throw new Error("--report requires the full sample");
   const inputBytes = readFileSync(values.input);
   const input = JSON.parse(inputBytes.toString()) as Input;
   const plan = JSON.parse(readFileSync(values.plan, "utf8")) as Plan;
@@ -58,14 +64,20 @@ async function main() {
   if (texts.size !== input.samples.length || !input.samples.length) throw new Error("Expected distinct sample sentences");
   const goldSamples = input.samples.filter(({ gold }) => gold);
   if (!goldSamples.length) throw new Error("Expected a gold sample");
+  const limit = values.limit === undefined ? undefined : Number(values.limit);
+  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > samples.size)) {
+    throw new Error("--limit must be a positive integer no greater than the sample size");
+  }
   const prepared = prepare(input, input.samples);
   const goldTexts = new Set(goldSamples.map(({ text }) => text));
   const goldItems = prepared.items.filter(({ text }) => goldTexts.has(text));
   const inputVersion = hash(inputBytes);
+  const asProbe = (run: Run): Run => ({ ...run, items: prepared.items.slice(0, limit), attempts: 1, rejectionRate: 0 });
   const runs = new Map<RunName, Run>(runNames.map((name) => {
-    const { model, provider, rates, batchSize, attempts, disableReasoning, cache, maxInputTokens } = plan[name];
-    return [name, { ...prepared, model, provider, rates, batchSize, attempts, disableReasoning, cache, maxInputTokens, inputVersion,
-      items: name.startsWith("gold-") ? goldItems : prepared.items }];
+    const { model, provider, rates, batchSize, attempts, disableReasoning, cache, maxInputTokens, rejectionRate } = plan[name];
+    const run = { ...prepared, model, provider, rates, batchSize, attempts, disableReasoning, cache, maxInputTokens,
+      rejectionRate, inputVersion, items: name.startsWith("gold-") ? goldItems : prepared.items };
+    return [name, limit !== undefined && !probeResults ? asProbe(run) : run];
   }));
   const chosen = values.run;
   if (chosen !== undefined && !isRunName(chosen)) throw new Error(`Unknown run ${chosen}`);
@@ -73,16 +85,30 @@ async function main() {
 
   if (values.estimate) {
     const inputCounts = new Map<string, number>();
-    console.log(json(selected.map((name) => ({ run: name, ...estimate(runs.get(name)!, inputCounts) }))));
+    console.log(json(selected.map((name) => {
+      const run = runs.get(name)!;
+      if (!probeResults) return { run: name, ...estimate(run, inputCounts) };
+      const probe = asProbe(run);
+      const result = auditRun(probe, join(probeResults, `${name}.journal.jsonl`));
+      const requested = probe.items.length;
+      if (result.firstPassAttempted !== requested || result.unsettledCalls || result.overruns) {
+        throw new Error(`Probe is incomplete or has unsettled charges or an overrun for ${name}`);
+      }
+      const rejectionRate = (requested - result.firstPassAccepted) / requested;
+      return { run: name, ...estimate({ ...run, rejectionRate }, inputCounts),
+        probe: { requested, firstPassAccepted: result.firstPassAccepted } };
+    })));
     return;
   }
   const out = values.out;
   if (!out) throw new Error("Pass --out for journals and records");
   const audit = (name: RunName) => auditRun(runs.get(name)!, join(out, `${name}.journal.jsonl`));
   const describe = (name: RunName, includeReservations = true) => {
-    const { records, calls, spentUsd, unsettledCalls, reservedUsd, started, overruns } = audit(name);
+    const { records, calls, spentUsd, unsettledCalls, reservedUsd, started, overruns,
+      firstPassAttempted, firstPassAccepted, droppedFields, releasedCalls } = audit(name);
     return { run: name, model: plan[name].model, requested: runs.get(name)!.items.length, records: records.size,
-      started, calls: calls.length, spentUsd, unsettledCalls, overruns, ...(includeReservations ? { reservedUsd } : {}) };
+      started, calls: calls.length, spentUsd, unsettledCalls, overruns, releasedCalls, firstPassAttempted,
+      firstPassAccepted, droppedFields, ...(includeReservations ? { reservedUsd } : {}) };
   };
 
   if (values.status) {
@@ -90,7 +116,9 @@ async function main() {
     return;
   }
   if (values.report) {
-    const get = (name: RunName) => new Map(Array.from(audit(name).records, ([key, row]) => [key, row.annotation]));
+    const get = (name: RunName) => new Map<string, ScoredFields>(
+      Array.from(audit(name).records, ([key, row]) => [key, { ...row.annotation, ...(row.dropped ? { dropped: row.dropped } : {}) }]),
+    );
     const reviewers = [get("gold-1"), get("gold-2"), get("gold-3")] as const;
     const { gold, disputes, ...scores } = scoreExperiment({
       sampleKeys: [...texts.keys()], goldKeys: goldSamples.map(({ text }) => hash(text)), reviewers: [...reviewers],
@@ -145,7 +173,7 @@ function isRunName(name: string): name is RunName {
 }
 
 function writeReview(
-  path: string, disputes: string[], checks: string[], reviewers: readonly Map<string, Fields>[],
+  path: string, disputes: string[], checks: string[], reviewers: readonly Map<string, ScoredFields>[],
   samples: Map<string, Sample>, lexicon: Map<string, Lexeme>, grammar: Map<string, Point>,
 ) {
   const lines = ["# Gold review", "", "Offsets count Unicode code points from zero. End offsets are exclusive."];
@@ -172,6 +200,7 @@ function writeReview(
           }).join(" · "),
           "Grammar  " + (answer.grammar.map(({ point, spans }) =>
             `${grammar.get(point)?.pattern ?? point} ${spans.map(at).join(" + ")}`).join(" · ") || "none"),
+          ...(answer.dropped ? [`Dropped fields  ${JSON.stringify(answer.dropped)}`] : []),
         ].join("\n") : "Missing answer";
         const same = summaries.get(fields) ?? [];
         same.push(i + 1);

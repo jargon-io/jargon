@@ -7,6 +7,9 @@ export type Unit =
   | { span: Span; entry: string; sense?: number; reading?: string }
   | { span: Span; reason: Reason };
 export type Grammar = { point: string; spans: Span[] };
+export type DroppedField =
+  | { kind: "reading" | "sense" | "reason"; span: Span }
+  | { kind: "grammar" };
 export type Fields = { units: Unit[]; grammar: Grammar[] };
 export type Annotation = Fields & {
   text: string;
@@ -60,42 +63,50 @@ function span(value: unknown, length: number): Span {
   return [value[0], value[1]];
 }
 
-function unit(value: unknown, length: number, ref?: Reference): Unit {
+function unit(value: unknown, length: number, ref?: Reference, dropped?: DroppedField[]): Unit {
   const row = properties(value);
   const at = span(row.span, length);
+  const discard = (kind: "reading" | "sense" | "reason", error: string) => {
+    if (!dropped) throw new Error(error);
+    dropped.push({ kind, span: at });
+  };
   if (row.entry == null) {
-    if (!reasons.includes(row.reason as Reason) || row.sense != null || row.reading != null) {
-      throw new Error("An unlinked unit needs exactly a reason");
-    }
-    return { span: at, reason: row.reason as Reason };
+    const reason = reasons.includes(row.reason as Reason) ? row.reason as Reason : undefined;
+    if (!reason) discard("reason", "An unlinked unit needs a reason");
+    if (row.sense != null) discard("sense", "An unlinked unit cannot have a sense");
+    if (row.reading != null) discard("reading", "An unlinked unit cannot have a reading");
+    return { span: at, reason: reason ?? "no-entry" };
   }
-  if (typeof row.entry !== "string" || !row.entry || row.reason != null) throw new Error("Invalid entry or reason on a linked unit");
+  if (typeof row.entry !== "string" || !row.entry) throw new Error("Invalid entry");
   const entry = ref?.entries.get(row.entry);
   if (ref && !entry) throw new Error("Entry does not exist");
   const result: Unit = { span: at, entry: row.entry };
+  if (row.reason != null) discard("reason", "A linked unit cannot have a reason");
   if (row.sense != null) {
     if (typeof row.sense !== "number" || !Number.isSafeInteger(row.sense) || row.sense < 1 || (entry && row.sense > entry.senses)) {
-      throw new Error("Sense does not exist on the entry");
+      discard("sense", "Sense does not exist on the entry");
+    } else {
+      result.sense = row.sense;
     }
-    result.sense = row.sense;
   } else if (entry?.senses) {
-    throw new Error("A linked unit needs a sense when the entry has senses");
+    discard("sense", "A linked unit needs a sense when the entry has senses");
   }
   if (row.reading != null) {
     if (typeof row.reading !== "string" || !row.reading || (entry && !entry.readings.includes(row.reading))) {
-      throw new Error("Reading does not exist on the entry");
+      discard("reading", "Reading does not exist on the entry");
+    } else {
+      result.reading = row.reading;
     }
-    result.reading = row.reading;
   }
   return result;
 }
 
-export function validate(value: unknown, text: string, ref?: Reference): Fields {
+export function validate(value: unknown, text: string, ref?: Reference, dropped?: DroppedField[]): Fields {
   const row = properties(value);
-  if (!Array.isArray(row.units) || !Array.isArray(row.grammar)) throw new Error("Expected units and grammar");
+  if (!Array.isArray(row.units)) throw new Error("Expected units");
   const length = [...text].length;
   if (!length) throw new Error("Empty sentence");
-  const units = row.units.map((value) => unit(value, length, ref));
+  const units = row.units.map((value) => unit(value, length, ref, dropped));
   let end = 0;
   for (const unit of units) {
     if (unit.span[0] !== end) throw new Error("Units must tile the text in order");
@@ -103,23 +114,34 @@ export function validate(value: unknown, text: string, ref?: Reference): Fields 
   }
   if (end !== length) throw new Error("Units must cover the entire text");
 
-  const grammar: Grammar[] = row.grammar.map((value) => {
-    const { point, spans } = properties(value);
-    if (typeof point !== "string" || !point || (ref && !ref.points.has(point)) || !Array.isArray(spans) || !spans.length) {
-      throw new Error("Invalid grammar point or missing spans");
+  const grammar = new Map<string, Grammar>();
+  if (!Array.isArray(row.grammar)) {
+    if (!dropped) throw new Error("Expected grammar");
+    dropped.push({ kind: "grammar" });
+  } else {
+    for (const value of row.grammar) {
+      try {
+        const { point, spans } = properties(value);
+        if (typeof point !== "string" || !point || (ref && !ref.points.has(point)) || !Array.isArray(spans) || !spans.length) {
+          throw new Error("Invalid grammar point or missing spans");
+        }
+        const sorted = spans.map((value) => span(value, length)).sort(compareSpans);
+        if (sorted.some((at, index) => index > 0 && sorted[index - 1]![1] > at[0])) {
+          throw new Error("Spans within a grammar occurrence must be disjoint");
+        }
+        const key = JSON.stringify([point, sorted]);
+        if (grammar.has(key)) throw new Error("Duplicate grammar occurrence");
+        grammar.set(key, { point, spans: sorted });
+      } catch (error) {
+        if (!dropped) throw error;
+        dropped.push({ kind: "grammar" });
+      }
     }
-    const sorted = spans.map((value) => span(value, length)).sort(compareSpans);
-    if (sorted.some((at, index) => index > 0 && sorted[index - 1]![1] > at[0])) {
-      throw new Error("Spans within a grammar occurrence must be disjoint");
-    }
-    return { point, spans: sorted };
-  });
-  grammar.sort((a, b) => a.point < b.point ? -1 : a.point > b.point ? 1 : compareSpans(a.spans[0]!, b.spans[0]!)
-    || (JSON.stringify(a.spans) < JSON.stringify(b.spans) ? -1 : JSON.stringify(a.spans) === JSON.stringify(b.spans) ? 0 : 1));
-  if (grammar.some((item, index) => index > 0 && JSON.stringify(grammar[index - 1]) === JSON.stringify(item))) {
-    throw new Error("Duplicate grammar occurrence");
   }
-  return { units, grammar };
+  const sorted = [...grammar].sort(([a, first], [b, second]) =>
+    first.point < second.point ? -1 : first.point > second.point ? 1 : compareSpans(first.spans[0]!, second.spans[0]!)
+      || (a < b ? -1 : a > b ? 1 : 0)).map(([, occurrence]) => occurrence);
+  return { units, grammar: sorted };
 }
 
 export function batchAnswers(value: unknown, size: number): Map<number, unknown> {

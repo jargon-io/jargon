@@ -1,4 +1,4 @@
-import { compareSpans, type Fields, type Grammar } from "./record.ts";
+import { compareSpans, type DroppedField, type Fields, type Grammar } from "./record.ts";
 
 export const fieldNames = ["segmentation", "entry", "sense", "reading", "grammar"] as const;
 export type Field = typeof fieldNames[number];
@@ -8,14 +8,24 @@ function grammarKey({ point, spans }: Grammar): string {
   return JSON.stringify([point, [...spans].sort(compareSpans)]);
 }
 
-function matches(annotation: Fields): Record<Field, string[]> {
-  return {
+export type ScoredFields = Fields & { dropped?: readonly DroppedField[] };
+
+function matches(annotation: ScoredFields): Record<Field, string[]> {
+  const values = {
     segmentation: annotation.units.map(({ span }) => JSON.stringify(span)),
     entry: annotation.units.flatMap((unit) => "entry" in unit ? [JSON.stringify([unit.span, unit.entry])] : []),
     sense: annotation.units.flatMap((unit) => "entry" in unit ? [JSON.stringify([unit.span, unit.entry, unit.sense ?? null])] : []),
     reading: annotation.units.flatMap((unit) => "entry" in unit && unit.reading ? [JSON.stringify([unit.span, unit.entry, unit.reading])] : []),
     grammar: annotation.grammar.map(grammarKey),
   };
+  for (const field of annotation.dropped ?? []) {
+    if (field.kind === "sense" || field.kind === "reading") {
+      const span = JSON.stringify(field.span);
+      values[field.kind] = values[field.kind].filter((value) => !value.startsWith(`[${span},`));
+      values[field.kind].push(JSON.stringify([field.span]));
+    }
+  }
+  return values;
 }
 
 // One exact match per span or grammar occurrence. Extra predictions count in the
@@ -25,7 +35,7 @@ export function emptyComparison(): Comparison {
     sense: { correct: 0, total: 0 }, reading: { correct: 0, total: 0 }, grammar: { correct: 0, total: 0 } };
 }
 
-export function compareFields(total: Comparison, left: Fields, right: Fields): void {
+export function compareFields(total: Comparison, left: ScoredFields, right: ScoredFields): void {
   const a = matches(left);
   const b = matches(right);
   for (const field of fieldNames) {
@@ -40,14 +50,20 @@ export function compareFields(total: Comparison, left: Fields, right: Fields): v
     for (const value of new Set(a[field])) {
       const at = key(value);
       total[field].total++;
-      if (second.get(at) === value) total[field].correct++;
+      if (second.get(at) === value && ((field !== "sense" && field !== "reading")
+        || (JSON.parse(value) as unknown[]).length > 1)) total[field].correct++;
       second.delete(at);
     }
     total[field].total += second.size;
   }
+  total.grammar.total += Math.max(
+    left.dropped?.filter(({ kind }) => kind === "grammar").length ?? 0,
+    right.dropped?.filter(({ kind }) => kind === "grammar").length ?? 0,
+  );
 }
 
-export function sameFields(a: Fields, b: Fields): boolean {
+export function sameFields(a: ScoredFields, b: ScoredFields): boolean {
+  if (a.dropped?.length || b.dropped?.length) return false;
   const comparison = emptyComparison();
   compareFields(comparison, a, b);
   return fieldNames.every((field) => exact(comparison, field))
@@ -62,7 +78,7 @@ function exact(comparison: Comparison, field: Field): boolean {
 }
 
 const missing: Fields = { units: [], grammar: [] };
-type Annotations = ReadonlyMap<string, Fields>;
+type Annotations = ReadonlyMap<string, ScoredFields>;
 type Trials = readonly [Annotations, Annotations];
 
 function agreement(trials: Trials, keys: readonly string[], gold?: Annotations) {

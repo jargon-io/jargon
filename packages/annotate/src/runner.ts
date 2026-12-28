@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Tiktoken } from "js-tiktoken/lite";
 import o200k from "js-tiktoken/ranks/o200k_base";
 import { auditJournal, Journal, nanosPerDollar, type Result } from "./journal.ts";
-import { batchAnswers, hash, responseFormat, validate, type Reference } from "./record.ts";
+import { batchAnswers, hash, responseFormat, validate, type DroppedField, type Reference } from "./record.ts";
 
 export type Item = { text: string; hints: number };
 export type Rates = { prompt: number; completion: number; request: number };
@@ -26,6 +26,7 @@ export type Run = {
   disableReasoning?: boolean;
   cache?: CacheRates; // A write rate enables an explicit system-message breakpoint.
   maxInputTokens?: number;
+  rejectionRate?: number;
 };
 
 const tokenizer = new Tiktoken(o200k);
@@ -178,6 +179,8 @@ function verifyRun(run: Run): void {
         || (write !== undefined && (!Number.isFinite(write) || write < 0))
         || (writeSurcharge && write === undefined)) throw new Error("Invalid cache rates");
   }
+  if (run.rejectionRate !== undefined && (!Number.isFinite(run.rejectionRate)
+      || run.rejectionRate < 0 || run.rejectionRate > 1)) throw new Error("Invalid rejection rate");
   if (run.maxInputTokens !== undefined && (!Number.isSafeInteger(run.maxInputTokens)
       || run.maxInputTokens < 1 || run.maxInputTokens > maximumInputTokens)) throw new Error("Invalid input token limit");
 }
@@ -191,8 +194,7 @@ export function estimate(run: Run, inputCounts = new Map<string, number>()) {
   let warm = 0;
   let reserved = 0;
   const prefixTokens = run.cache ? tokenizer.encode(run.system, [], []).length : 0;
-  for (const batch of batches(run, run.items, run.batchSize)) {
-    const call = request(run, batch);
+  const price = (call: ReturnType<typeof request>) => {
     const payload = JSON.stringify([call.body.messages, responseFormat]);
     const key = hash(payload);
     let input = inputCounts.get(key);
@@ -200,26 +202,50 @@ export function estimate(run: Run, inputCounts = new Map<string, number>()) {
       input = tokenizer.encode(payload, [], []).length;
       inputCounts.set(key, input);
     }
+    const prefix = Math.min(prefixTokens, input);
+    const cold = costInNanos(run.rates, input, call.outputEstimate)
+      + Math.ceil(prefix * (coldPromptRate(run) - run.rates.prompt) * nanosPerDollar);
+    return { input, prefix, cold };
+  };
+  for (const batch of batches(run, run.items, run.batchSize)) {
+    const call = request(run, batch);
+    const { input, prefix, cold } = price(call);
     calls++;
     inputTokens += input;
     outputTokens += call.outputEstimate;
-    const prefix = Math.min(prefixTokens, input);
     const uncached = costInNanos(run.rates, input - prefix, call.outputEstimate);
-    const cold = costInNanos(run.rates, input, call.outputEstimate)
-      + Math.ceil(prefix * (coldPromptRate(run) - run.rates.prompt) * nanosPerDollar);
     estimated += cold;
     warm += run.cache && calls > 1 ? uncached + Math.ceil(prefix * run.cache.read * nanosPerDollar) : cold;
     reserved += call.maximum;
   }
+  const retrySentencesPerRound = Math.ceil(run.items.length * (run.rejectionRate ?? 0));
+  // Budget for the most expensive rejected sentences to need every remaining
+  // attempt, each with a fresh prefix. Actual retries can share a request.
+  const retry = run.attempts > 1 && retrySentencesPerRound
+    ? run.items.map((item) => price(request(run, [item])).cold).sort((a, b) => b - a)
+      .slice(0, retrySentencesPerRound).reduce((sum, cost) => sum + cost, 0) * (run.attempts - 1)
+    : 0;
   return {
     model: run.model, provider: run.provider, rates: run.rates, sentences: run.items.length, calls,
     inputTokens, inputTokenizer: "o200k_base proxy", outputTokens, estimatedUsd: estimated / nanosPerDollar,
     ...(run.cache ? { cacheRates: run.cache, cachePrefixTokens: prefixTokens, warmCacheEstimatedUsd: warm / nanosPerDollar } : {}),
     firstPassCeilingUsd: reserved / nanosPerDollar,
+    rejectionRate: run.rejectionRate ?? 0, retrySentencesPerRound: run.attempts > 1 ? retrySentencesPerRound : 0,
+    retryEstimatedUsd: retry / nanosPerDollar, withRetriesEstimatedUsd: (estimated + retry) / nanosPerDollar,
   };
 }
 
-async function complete(body: object, key: string, send: typeof fetch, signal?: AbortSignal): Promise<Completion> {
+type NoCompletion = { status: number; retryAfter: number };
+
+function retryDelay(header: string | null): number {
+  if (header === null) return 0;
+  const delay = /^\d+$/u.test(header.trim()) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+  return Number.isNaN(delay) || delay < 0 ? 0 : delay;
+}
+
+async function complete(
+  body: object, key: string, send: typeof fetch, signal?: AbortSignal,
+): Promise<{ completion: Completion } | { httpError: NoCompletion }> {
   const timeout = AbortSignal.timeout(180_000);
   const response = await send("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
@@ -227,8 +253,23 @@ async function complete(body: object, key: string, send: typeof fetch, signal?: 
     body: JSON.stringify(body),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
-  if (!response.ok) throw new Error(`OpenRouter returned HTTP ${response.status}`);
-  return await response.json() as Completion;
+  if (!response.ok) {
+    const raw = await response.text();
+    let error: (Completion & { error?: { code?: number; message?: string } }) | undefined;
+    try {
+      error = JSON.parse(raw) as typeof error;
+    } catch {
+      // A gateway can return a plain-text HTTP error.
+    }
+    if (error?.id || error?.usage || error?.choices?.length) {
+      throw new Error(`OpenRouter returned HTTP ${response.status} with generation data. The reservation remains in the journal`);
+    }
+    if (response.status >= 500 && (typeof error?.error?.code !== "number" || typeof error.error.message !== "string")) {
+      throw new Error(`OpenRouter returned HTTP ${response.status} without an error envelope. The reservation remains in the journal`);
+    }
+    return { httpError: { status: response.status, retryAfter: retryDelay(response.headers.get("Retry-After")) } };
+  }
+  return { completion: await response.json() as Completion };
 }
 
 function usable(usage: Completion["usage"]): usage is { cost: number; prompt_tokens: number; completion_tokens: number } {
@@ -272,10 +313,11 @@ function checkAnswers(answer: Completion, batch: Item[], run: Run) {
     try {
       const value = answers.get(index + 1);
       if (!value) throw new Error("Missing or duplicate answer");
-      const fields = validate(value, text, run.reference);
+      const dropped: DroppedField[] = [];
+      const fields = validate(value, text, run.reference, dropped);
       records.push({ key, annotation: { text, ...fields, by: {
         model: run.model, prompt: run.promptVersion, lexicon: run.lexiconVersion,
-      } } });
+      } }, ...(dropped.length ? { dropped } : {}) });
     } catch (error) {
       rejected.push({ key, error: error instanceof Error ? error.message : "Invalid annotation" });
     }
@@ -292,7 +334,7 @@ export function writeRecords(path: string, rows: Iterable<unknown>): void {
 
 function fingerprint(run: Run) {
   return hash(JSON.stringify([run.model, run.provider, run.rates, run.system, run.promptVersion,
-    run.inputVersion, run.lexiconVersion, hash(run.prompt(run.items.slice(0, 1))), responseFormat, run.disableReasoning ?? false,
+    run.inputVersion, run.lexiconVersion, run.batchSize, run.attempts, hash(run.prompt(run.items.slice(0, 1))), responseFormat, run.disableReasoning ?? false,
     run.items.map(({ text }) => hash(text)),
     ...(run.cache || run.maxInputTokens !== undefined ? [run.cache, run.maxInputTokens] : [])]));
 }
@@ -323,18 +365,41 @@ export async function annotate(
       for (const batch of batches(run, pending, size, options.limits)) {
         options.signal?.throwIfAborted();
         const call = request(run, batch);
-        const id = randomUUID();
-        if (!journal.reserve({ kind: "reserve", id, keys: batch.map(({ text }) => hash(text)), maximum: call.maximum })) {
-          stoppedAtBudget = true;
-          break rounds;
+        const batchKeys = batch.map(({ text }) => hash(text));
+        // A confirmed HTTP error has no billable completion. Retry it without
+        // consuming an annotation attempt; each new request reserves again.
+        for (const backoff of [500, 1_000, 2_000, null]) {
+          options.signal?.throwIfAborted();
+          const id = randomUUID();
+          if (!journal.reserve({ kind: "reserve", id, keys: batchKeys, maximum: call.maximum })) {
+            stoppedAtBudget = true;
+            break rounds;
+          }
+          const result = await complete(call.body, options.apiKey, send, options.signal);
+          if ("httpError" in result) {
+            const { status, retryAfter } = result.httpError;
+            journal.release({ kind: "release", id, status });
+            const retryable = status === 429 || (status >= 500 && status <= 599);
+            const delay = Math.max(backoff ?? 0, retryAfter);
+            if (!retryable || backoff === null || delay > 2_147_483_647) {
+              throw new Error(`OpenRouter returned HTTP ${status}`);
+            }
+            await sleep(delay, undefined, { signal: options.signal });
+            continue;
+          }
+          const answer = result.completion;
+          const checked = checkAnswers(answer, batch, run);
+          if (checked.rejected.length || checked.records.some(({ dropped }) => dropped?.length)) {
+            journal.completion({ kind: "completion", id, content: answer.choices?.[0]?.message?.content ?? null });
+          }
+          if (typeof answer.id !== "string") throw new Error("OpenRouter did not report a generation ID. The reservation remains in the journal");
+          const usage = await getUsage(answer, answer.id, options.apiKey, send);
+          journal.finish({ kind: "finish", id, generation: answer.id, cost: Math.ceil(usage.cost * nanosPerDollar),
+            inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens, finishReason: answer.choices?.[0]?.finish_reason,
+            exceededBounds: usage.prompt_tokens > call.inputLimit || usage.completion_tokens > call.body.max_tokens,
+            ...checked });
+          break;
         }
-        const answer = await complete(call.body, options.apiKey, send, options.signal);
-        if (typeof answer.id !== "string") throw new Error("OpenRouter did not report a generation ID. The reservation remains in the journal");
-        const usage = await getUsage(answer, answer.id, options.apiKey, send);
-        journal.finish({ kind: "finish", id, generation: answer.id, cost: Math.ceil(usage.cost * nanosPerDollar),
-          inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens, finishReason: answer.choices?.[0]?.finish_reason,
-          exceededBounds: usage.prompt_tokens > call.inputLimit || usage.completion_tokens > call.body.max_tokens,
-          ...checkAnswers(answer, batch, run) });
       }
     }
     return {

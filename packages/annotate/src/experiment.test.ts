@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { annotate, auditRun, estimate, hash, scoreExperiment, validate, verifyRoute, type Fields, type Run } from "./index.ts";
+import { annotate, auditRun, estimate, hash, scoreExperiment, validate, verifyRoute, type DroppedField, type Fields, type Run } from "./index.ts";
 
 const linked = { span: [0, 1], entry: "source/one", sense: 1, reading: "a" } as const;
 const fields: Fields = { units: [{ ...linked, span: [0, 1] }], grammar: [{ point: "point", spans: [[0, 1]] }] };
@@ -138,4 +138,111 @@ it("checks implicit cache support and the published cache prices", async () => {
   const explicit = { ...cached, cache: { ...cached.cache, write: 0.00000025, writeSurcharge: true } };
   await expect(verifyRoute(explicit, undefined, send(false, "0.0000001", "0.0000003")))
     .rejects.toThrow("input_cache_write price");
+});
+
+it("retains valid fields, counts repairs in the journal and scores them as misses", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "annotate-"));
+  const key = hash("a");
+  const content = JSON.stringify({ annotations: [{ number: 1,
+    units: [{ ...linked, reading: "invalid", sense: 2, reason: "name" }],
+    grammar: [...fields.grammar, { point: "unknown", spans: [[0, 1]] }],
+  }] });
+  const send = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ id: "id",
+    usage: { cost: 0.0001, prompt_tokens: 3, completion_tokens: 5 },
+    choices: [{ finish_reason: "stop", message: { content } }],
+  }));
+  const options = { journal: join(tmp, "work.jsonl"), output: join(tmp, "records.jsonl"), apiKey: "test-key", budget: 1 };
+  try {
+    expect(await annotate(run, options, send)).toMatchObject({ records: 1 });
+    const audit = auditRun(run, options.journal);
+    expect(audit).toMatchObject({ firstPassAttempted: 1, firstPassAccepted: 1,
+      droppedFields: { reading: 1, sense: 1, grammar: 1, reason: 1 } });
+    const record = audit.records.get(key)!;
+    expect(record.annotation.units).toEqual([{ entry: linked.entry, span: [0, 1] }]);
+    expect(record.annotation.grammar).toEqual(fields.grammar);
+    expect(readFileSync(options.journal, "utf8")).toContain(JSON.stringify({ content }).slice(1, -1));
+    const gold = new Map([[key, fields]]);
+    const repaired = new Map([[key, { ...record.annotation, dropped: record.dropped }]]);
+    const scores = scoreExperiment({ sampleKeys: [key], goldKeys: [key], reviewers: [gold, gold, gold],
+      baseline: gold, annotator: repaired, cheap: [repaired, repaired] });
+    expect(scores.accuracy.annotator).toMatchObject({ entry: { correct: 1, total: 1 },
+      sense: { correct: 0, total: 1 }, reading: { correct: 0, total: 1 }, grammar: { correct: 1, total: 2 } });
+    expect(scores.cheapAgreement.compared.sense).toEqual({ correct: 0, total: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+it("rejects bad tiling and unknown entries even when field repair is enabled", () => {
+  const dropped: DroppedField[] = [];
+  expect(() => validate(fields, "ab", reference, dropped)).toThrow("cover the entire text");
+  expect(() => validate({ ...fields, units: [{ ...linked, entry: "missing" }] }, "a", reference, dropped))
+    .toThrow("Entry does not exist");
+});
+
+it("releases 429 and 503 reservations and retries without consuming annotation attempts", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "annotate-"));
+  const probe = { ...run, attempts: 1 };
+  const send = vi.fn<typeof fetch>()
+    .mockImplementationOnce(async () => new Response(null, { status: 429, headers: { "Retry-After": "1" } }))
+    .mockImplementationOnce(async () => Response.json({ error: { code: 503, message: "Unavailable" } }, { status: 503 }))
+    .mockImplementationOnce(async () => Response.json({ id: "id",
+      usage: { cost: 0.0001, prompt_tokens: 3, completion_tokens: 5 },
+      choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ annotations: [{ number: 1, ...fields }] }) } }],
+    }));
+  const options = { journal: join(tmp, "work.jsonl"), output: join(tmp, "records.jsonl"), apiKey: "test-key",
+    budget: estimate(probe).firstPassCeilingUsd };
+  try {
+    const start = Date.now();
+    expect(await annotate(probe, options, send)).toMatchObject({ records: 1, spentUsd: 0.0001, pendingUsd: 0 });
+    expect(Date.now() - start).toBeGreaterThanOrEqual(1_950);
+    expect(auditRun(probe, options.journal)).toMatchObject({ firstPassAttempted: 1, firstPassAccepted: 1,
+      releasedCalls: 2, unsettledCalls: 0 });
+    expect(send).toHaveBeenCalledTimes(3);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+it("keeps the reservation when a failed HTTP response carries generation data", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "annotate-"));
+  const send = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ id: "id" }, { status: 502 }));
+  const options = { journal: join(tmp, "work.jsonl"), output: join(tmp, "records.jsonl"), apiKey: "test-key", budget: 1 };
+  try {
+    await expect(annotate(run, options, send)).rejects.toThrow("generation data");
+    expect(auditRun(run, options.journal)).toMatchObject({ unsettledCalls: 1, releasedCalls: 0 });
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+it("keeps an ambiguous gateway error reserved and excludes a later completion from first-pass acceptance", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "annotate-"));
+  const send = vi.fn<typeof fetch>()
+    .mockImplementationOnce(async () => new Response("Gateway timeout", { status: 504 }))
+    .mockImplementationOnce(async () => Response.json({ id: "id", status: "complete",
+      usage: { cost: 0.0001, prompt_tokens: 3, completion_tokens: 5 },
+      choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ annotations: [{ number: 1, ...fields }] }) } }],
+    }));
+  const options = { journal: join(tmp, "work.jsonl"), output: join(tmp, "records.jsonl"), apiKey: "test-key", budget: 1 };
+  try {
+    await expect(annotate(run, options, send)).rejects.toThrow("reservation remains");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await annotate(run, options, send)).toMatchObject({ records: 1 });
+    expect(auditRun(run, options.journal)).toMatchObject({ unsettledCalls: 1, releasedCalls: 0,
+      firstPassAttempted: 0, firstPassAccepted: 0 });
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+it("includes rejection-rate retries in full estimates but omits them for a one-attempt probe", () => {
+  const plan = { ...run, rejectionRate: 0.1, attempts: 3 };
+  const full = estimate(plan);
+  expect(full.retrySentencesPerRound).toBe(1);
+  expect(full.retryEstimatedUsd).toBeCloseTo(2 * full.estimatedUsd, 10);
+  expect(full.withRetriesEstimatedUsd).toBeCloseTo(3 * full.estimatedUsd, 10);
+  expect(estimate({ ...plan, attempts: 1 })).toMatchObject({ retrySentencesPerRound: 0, retryEstimatedUsd: 0 });
 });

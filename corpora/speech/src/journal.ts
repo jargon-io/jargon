@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mp3DurationMs } from "./mp3.ts";
+import { mp3DurationMs, mp3Peaks } from "./mp3.ts";
 import { audioName, sha256, type AudioFile } from "./recordings.ts";
 
 export interface Attempt {
@@ -73,21 +73,21 @@ export class Journal {
     this.attempts.set(key, attempt);
   }
 
-  audio(key: string): AudioFile | undefined {
+  async audio(key: string): Promise<AudioFile | undefined> {
     const path = join(this.directory, "audio", audioName(key));
     if (!existsSync(path)) return undefined;
     return audioInfo(readFileSync(path));
   }
 
-  saveAudio(key: string, audio: Uint8Array): AudioFile {
-    const info = audioInfo(audio);
+  async saveAudio(key: string, audio: Uint8Array): Promise<AudioFile> {
+    const info = await audioInfo(audio);
     writeAtomic(join(this.directory, "audio", audioName(key)), audio);
     return info;
   }
 }
 
-function audioInfo(audio: Uint8Array): AudioFile {
+async function audioInfo(audio: Uint8Array): Promise<AudioFile> {
   const durationMs = mp3DurationMs(audio);
   if (!durationMs) throw new Error("Provider returned audio with no complete MP3 frames");
-  return { sha256: sha256(audio), durationMs, bytes: audio.length };
+  return { sha256: sha256(audio), durationMs, bytes: audio.length, peaks: await mp3Peaks(audio) };
 }

@@ -15,8 +15,12 @@ const voices = [
   { id: "female", name: "A", model: "fake/model", modelName: "Fake", settings: {}, speaker: "female" },
   { id: "male", name: "B", model: "fake/model", modelName: "Fake", settings: {}, speaker: "male" },
 ] as const;
-const audio = Buffer.alloc(208);
-audio.set([0xff, 0xfb, 0x50, 0xc0]); // One complete 64 kbit/s Layer III frame.
+// A 440 Hz tone switches from the left channel at 25% to the right at 50%.
+const audio = await readFile(new URL("../samples/stereo-tone.mp3", import.meta.url));
+const peaks = [
+  24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24,
+  51, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 47, 48, 48,
+];
 const sentence = (ref: string, text: string): RecordingSentence => ({ source: "example", ref, language: "ja", text });
 
 test("estimates without writes and resumes inside the account reserve and total limit", async () => {
@@ -57,6 +61,7 @@ test("estimates without writes and resumes inside the account reserve and total 
     expect(rows.map(({ ref }) => ref)).toEqual(["1", "2", "3"]);
     expect(rows[0]?.key).toBe(rows[1]?.key);
     expect(rows[0]?.sha256).toBe(sha256(audio));
+    for (const row of rows) expect(row.peaks).toEqual(peaks);
 
     const existing = new Set([audioName(rows[0]!.key)]);
     const bucket = {
@@ -74,6 +79,27 @@ test("estimates without writes and resumes inside the account reserve and total 
     expect(render.mock.calls.map(([, rate]) => rate)).toEqual([0.5, 0.75, 0.5, 0.75]);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("recovers waveform peaks from saved audio when the manifest was not written", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "speech-recover-"));
+  const synthesize = vi.fn<SpeechProvider["synthesize"]>().mockResolvedValue({ audio, cost: 1 });
+  const provider: SpeechProvider = {
+    name: "Fake", unit: "credits", outputFormat: "mp3", voices, quote: () => ({ expected: 1, maximum: 2 }), synthesize,
+  };
+  const inputs = { directory, dataset: "fixture", baseline: [], baselineHash: "", ratings: new Map(), provider,
+    candidates: [sentence("1", "First")], limit: 2, estimate: false };
+  const manifest = join(directory, "recordings.jsonl.gz");
+  try {
+    await runBatch(inputs);
+    await rm(manifest);
+    expect(await runBatch(inputs)).toMatchObject({ recorded: 1, characters: 0, cost: 0 });
+    const sections = readRecordings(await readFile(manifest));
+    expect(sections[0]?.recordings[0]?.peaks).toEqual(peaks);
+    expect(synthesize).toHaveBeenCalledOnce();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });
 

@@ -5,7 +5,7 @@ import type { SpeechProvider, SpeechQuote } from "./provider.ts";
 import { Journal, writeAtomic } from "./journal.ts";
 import {
   checkMeta, encodeRecordings, readRecordings, sha256, speechKey,
-  type AudioFile, type Recording, type RecordingMeta, type RecordingSection, type Voice,
+  type AudioFile, type RecordingMeta, type RecordingSection, type Voice,
 } from "./recordings.ts";
 import { speakerRating, voiceFor, type Ratings } from "./speakers.ts";
 
@@ -94,7 +94,7 @@ async function processBatch(options: BatchOptions) {
       const { key, sentence, voice } = item;
       if (finished.has(sentenceKey(sentence))) continue;
       const attempt = journal.attempts.get(key);
-      let media = cached.get(key) ?? (attempt && journal.audio(key));
+      let media = cached.get(key) ?? (attempt && await journal.audio(key));
       if (!media && attempt) {
         uncertain.add(key);
         continue;
@@ -116,7 +116,7 @@ async function processBatch(options: BatchOptions) {
           const charged = response.cost ?? price.maximum;
           if (!Number.isFinite(charged) || charged < 0) throw new Error("Provider returned an invalid speech charge");
           cost += charged;
-          media = journal.saveAudio(key, response.audio);
+          media = await journal.saveAudio(key, response.audio);
           journal.save(key, { maximum: price.maximum, cost: charged });
           if (charged > price.maximum) {
             recordings.push({ ...sentence, key, voice: voice.id, ...media });

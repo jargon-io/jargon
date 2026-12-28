@@ -8,6 +8,7 @@
   "dependencies": {
     "@jargon/annotate": "workspace:*",
     "@jargon/build": "workspace:*",
-    "@jargon/db": "workspace:*"
+    "@jargon/db": "workspace:*",
+    "mpg123-decoder": "1.0.3"
   }
 }

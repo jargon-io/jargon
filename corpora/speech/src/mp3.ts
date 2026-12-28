@@ -1,3 +1,32 @@
+import { MPEGDecoder } from "mpg123-decoder";
+
+/** One peak for each bar in the player's waveform. */
+export const peakCount = 32;
+
+/** Measure each slice's loudest sample across all channels, as a whole percent of full scale. */
+export async function mp3Peaks(bytes: Uint8Array): Promise<number[]> {
+  const decoder = new MPEGDecoder();
+  await decoder.ready;
+  try {
+    const { channelData, samplesDecoded, errors } = decoder.decode(bytes);
+    if (errors.length > 0) throw new Error(`MP3 decode: ${errors[0]!.message}`);
+    if (samplesDecoded === 0) throw new Error("MP3 decode: no samples");
+    const peaks: number[] = [];
+    for (let i = 0; i < peakCount; i++) {
+      const start = Math.floor((i * samplesDecoded) / peakCount);
+      const end = Math.max(start + 1, Math.floor(((i + 1) * samplesDecoded) / peakCount));
+      let peak = 0;
+      for (const channel of channelData) {
+        for (let sample = start; sample < end; sample++) peak = Math.max(peak, Math.abs(channel[sample]!));
+      }
+      peaks.push(Math.min(100, Math.round(peak * 100)));
+    }
+    return peaks;
+  } finally {
+    decoder.free();
+  }
+}
+
 // MPEG-1 and -2 Layer III bitrates in kbit/s by header index, and sample rates in Hz.
 const bitrates = { 1: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], 2: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160] };
 const sampleRates = { 1: [44100, 48000, 32000], 2: [22050, 24000, 16000], 2.5: [11025, 12000, 8000] };

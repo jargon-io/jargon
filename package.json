@@ -1,5 +1,9 @@
 {
   "name": "jargon",
+  "description": "An open language graph that models your fluency as you learn.",
+  "homepage": "https://jargon.io",
+  "repository": "github:jargon-io/jargon",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.34.9",

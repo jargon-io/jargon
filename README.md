@@ -38,7 +38,7 @@ Set `DATABASE_URL` to a local Postgres database with pgvector 0.7 or newer.
 The user needs permission to create schemas and install the extension.
 
 `pnpm dev` builds and loads the fixture pack, then serves the word, search
-and home pages at `http://localhost:8080`.
+and home pages at `http://127.0.0.1:8080`.
 
 ```sh
 pnpm fixture

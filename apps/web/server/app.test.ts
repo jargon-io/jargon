@@ -92,6 +92,7 @@ describe("HTTP pages", () => {
 
 const fixtureUrl = process.env.JARGON_TEST_DATABASE_URL;
 const fixtureId = process.env.JARGON_TEST_FIXTURE_ID;
+if (process.env.CI && (!fixtureUrl || !fixtureId)) throw new Error("CI requires a loaded fixture pack for the HTTP tests");
 
 test.skipIf(!fixtureUrl || !fixtureId)("serves real pages from the fixture dataset", async () => {
   const shell = await readFile(new URL("../index.html", import.meta.url), "utf8");

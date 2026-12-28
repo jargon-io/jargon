@@ -2,9 +2,36 @@
 
 `pack.json` pins the pack metadata and the schema version used by the
 samples. `tables/` holds PostgreSQL text COPY files in writable column
-order. Run `pnpm fixture` from the repository root to build and load
-the pack. Review these files against the schema when adding or changing
+order. Review these files against the schema when adding or changing
 a column in a sampled table.
+
+## Build and load
+
+Run these commands from the repository root. `pnpm dev` builds and loads the
+fixture pack, then serves the word, search and home pages at
+`http://127.0.0.1:8080`. It uses the `db` service in
+[`compose.yaml`](../compose.yaml) unless `DATABASE_URL` is set.
+
+`pnpm fixture` builds and loads the pack without serving it. Set `DATABASE_URL`
+to a Postgres database with pgvector 0.7 or newer. The user needs permission to
+create schemas and install the extension.
+
+```sh
+pnpm fixture
+```
+
+The command uses the checked-in samples and prints the published dataset ID.
+It prints the pack directory on stderr. Pass a new directory as an argument
+to keep the pack at a specific path.
+The fixture load preserves existing datasets by default. Set `JARGON_KEEP`
+to apply the loader's usual retention policy with that count.
+
+To run the database and HTTP page tests against the loaded fixture, set
+`JARGON_TEST_DATABASE_URL` to the same URL and `JARGON_TEST_FIXTURE_ID` to the
+printed ID before running `pnpm test`. The test user also needs permission to
+create temporary databases for the loader tests.
+
+## Sources and licenses
 
 The fixture collection is licensed under [CC BY-SA 4.0][by-sa].
 `tables/source.copy` records the original source versions, licenses and

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Jargon is a dictionary and reader for language learners, built from open data.
+Jargon is an open language graph that models your fluency as you learn.
 The first learning path is from English to Japanese.
 
 ## Layout
@@ -58,9 +58,10 @@ after an unclean Postgres restart. The registry and dataset tables are unlogged.
 
 ## Web
 
-Set `DATABASE_URL` to a local Postgres database. `pnpm dev` loads the fixture
-pack and serves it on port 8080. `pnpm --filter @jargon/web dev` opens an
-already loaded dataset. Both accept `PORT` to change the port.
+`pnpm dev` loads the fixture pack and serves it on port 8080. It uses the `db`
+service in `compose.yaml` unless `DATABASE_URL` is set. Start that service with
+`docker compose up -d --wait db`. `pnpm --filter @jargon/web dev` needs
+`DATABASE_URL` and opens an already loaded dataset. Both accept `PORT` to change the port.
 `pnpm build` builds the app. `pnpm --filter @jargon/web start` serves that
 build from a loaded dataset. Set `JARGON_DATASET_ID` in either package-level
 command to choose a dataset by ID. `/livez` answers as soon as the server

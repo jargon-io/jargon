@@ -1,0 +1,43 @@
+# Runs Jargon with the released data packs at http://127.0.0.1:8080.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    shm_size: 1g
+    environment:
+      POSTGRES_PASSWORD: jargon
+      POSTGRES_DB: jargon
+    ports:
+      - 127.0.0.1:54320:5432
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: pg_isready -q -h 127.0.0.1 -U postgres -d jargon
+      interval: 2s
+      retries: 30
+
+  load:
+    image: ghcr.io/jargon-io/jargon:latest
+    platform: linux/amd64
+    command: dataset:load --release
+    environment:
+      DATABASE_URL: postgres://postgres:jargon@db:5432/jargon
+      JARGON_PACKS: ja,kanjivg,kradfile,tatoeba
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    image: ghcr.io/jargon-io/jargon:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://postgres:jargon@db:5432/jargon
+    ports:
+      - 127.0.0.1:8080:8080
+    depends_on:
+      load:
+        condition: service_completed_successfully
+
+volumes:
+  db:

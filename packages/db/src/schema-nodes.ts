@@ -311,6 +311,7 @@ CREATE TABLE character_stroke (
   FOREIGN KEY (codepoint, language, source_id, group_number) REFERENCES character_stroke_group(codepoint, language, source_id, number)
 );
 
+-- Each distinct component of a character, with its position in the source's component list.
 CREATE TABLE character_component (
   source_id text COLLATE "C" NOT NULL REFERENCES source(id),
   codepoint integer NOT NULL REFERENCES character(codepoint),
@@ -339,6 +340,7 @@ CREATE TABLE character_variant (
   PRIMARY KEY (codepoint, variant_codepoint, type, source_id),
   FOREIGN KEY (source_id, type) REFERENCES character_variant_type(source_id, type)
 );
+-- Each distinct character in a written form, with the position of its first occurrence.
 CREATE TABLE written_form_character (
   source_id       text COLLATE "C" NOT NULL REFERENCES source(id),
   written_form_id integer NOT NULL REFERENCES written_form(id),

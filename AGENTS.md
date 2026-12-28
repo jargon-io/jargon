@@ -47,4 +47,8 @@ version. Set `DATABASE_URL` and run
 one dataset. Pass the schema version used to write the files. The directory
 holds only `<table>.copy.zst` files in Postgres binary COPY format with writable
 columns in schema order. Omitted tables start empty.
-Loading the same dataset again leaves its registry timestamp unchanged.
+
+The loader keeps the newest two datasets of its schema version by default.
+`JARGON_KEEP` sets that count. A repeated load preserves the dataset it returns
+and leaves its registry timestamp unchanged. Reload from the dataset files
+after an unclean Postgres restart. The registry and dataset tables are unlogged.

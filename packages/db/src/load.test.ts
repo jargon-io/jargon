@@ -10,6 +10,7 @@ import { writeCopy } from "./export.ts";
 import { wordRating } from "./difficulty.ts";
 
 const adminUrl = process.env.JARGON_TEST_DATABASE_URL;
+if (process.env.CI && !adminUrl) throw new Error("JARGON_TEST_DATABASE_URL is required in CI");
 
 describe.skipIf(!adminUrl)("dataset load", () => {
   const name = `copy_${randomUUID().replaceAll("-", "")}`;
@@ -155,6 +156,13 @@ describe.skipIf(!adminUrl)("dataset load", () => {
         SELECT to_regclass(${scan.schema + ".sense_vector_hnsw"}) IS NOT NULL AS scan,
                to_regclass(${indexed.schema + ".sense_vector_hnsw"}) IS NOT NULL AS indexed`
       ).toEqual([{ scan: false, indexed: true }]);
+      const [oldest] = await sql<{ id: string; seeded_at: Date }[]>`
+        SELECT id, seeded_at FROM public.jargon_dataset ORDER BY seeded_at, id LIMIT 1`;
+      const repeated = await loadDataset(url, fixture, { ...options, vectorIndexes: oldest!.id === indexed.id, keep: 1 });
+      expect(repeated).toEqual({ id: oldest!.id, schema: `jargon_${oldest!.id}`, added: false });
+      expect(await sql`SELECT seeded_at FROM public.jargon_dataset WHERE id = ${oldest!.id}`)
+        .toEqual([{ seeded_at: oldest!.seeded_at }]);
+      expect(await sql`SELECT to_regnamespace(${repeated.schema}) IS NOT NULL AS present`).toEqual([{ present: true }]);
     } finally {
       await sql.end();
     }
@@ -177,6 +185,11 @@ describe.skipIf(!adminUrl)("dataset load", () => {
       expect((await loadDataset(url, dir, { ...options, keep: 1 })).added).toBe(false);
       expect(await reader`SELECT id FROM public.jargon_dataset`).toEqual([{ id: current.id }]);
       expect(await reader`SELECT to_regnamespace(${old.schema}) AS old_schema`).toEqual([{ old_schema: null }]);
+      await reader`UPDATE public.jargon_dataset SET schema_version = 'other-version' WHERE id = ${current.id}`;
+      const compatible = await loadDataset(url, fixture, { ...options, keep: 1 });
+      expect(await reader`SELECT id FROM public.jargon_dataset ORDER BY id`).toEqual(
+        [current.id, compatible.id].sort().map((id) => ({ id })),
+      );
     } finally {
       await reader.end();
       await rm(dir, { recursive: true, force: true });

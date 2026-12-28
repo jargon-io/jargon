@@ -12,7 +12,7 @@ import { finishVersion } from "./finish-version.ts";
 import { schemaVersion } from "./versions.ts";
 import { kanaSpellingScheme, spellingKey } from "./frequency.ts";
 
-/** Datasets kept in a database: the newest and the one before, for a rollback. */
+/** Number of recent datasets of this schema version to keep. */
 export const datasetsKept = 2;
 
 /** The schema a finished dataset lives in. */
@@ -353,6 +353,7 @@ async function rate(db: Db): Promise<void> {
      WHERE f.lexeme_id = ANY($1::int[]) ORDER BY f.lexeme_id, f.position`,
     [[...new Set(kanaUses.map((u) => u.lexeme_id))]],
   );
+  // A kana use rates by the observed spelling count. A lexeme rates by its own share of that count.
   const spellingCounts = new Map(
     (
       await db<{ language: string; key: string; zipf: number }[]>`
@@ -581,9 +582,13 @@ export async function publishDataset(db: TransactionSql, id: string): Promise<Pu
   return { id, schema, added: true };
 }
 
-/** Removes old datasets and schemas left after the unlogged registry was cleared. */
-export async function pruneDatasets(db: TransactionSql, keep: number): Promise<void> {
-  const old = await db<{ id: string }[]>`SELECT id FROM public.jargon_dataset ORDER BY seeded_at DESC, id OFFSET ${keep}`;
+/** Removes older datasets of this schema version and schemas with no registry entry. */
+export async function pruneDatasets(db: TransactionSql, keep: number, loadedId: string): Promise<void> {
+  const old = await db<{ id: string }[]>`
+    SELECT id FROM (
+      SELECT id FROM public.jargon_dataset WHERE schema_version = ${schemaVersion}
+      ORDER BY seeded_at DESC, id OFFSET ${keep}
+    ) expired WHERE id <> ${loadedId}`;
   for (const { id: other } of old) {
     await db`DROP SCHEMA IF EXISTS ${db(datasetSchema(other))} CASCADE`;
     await db`DELETE FROM public.jargon_dataset WHERE id = ${other}`;

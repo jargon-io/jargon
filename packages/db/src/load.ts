@@ -74,7 +74,7 @@ export async function loadDataset(url: string, directory: string, options: LoadO
         const [lock] = await db`SELECT pg_try_advisory_xact_lock(hashtext('jargon_build')) AS acquired`;
         if (!lock?.acquired) return;
         await db.unsafe("SET LOCAL lock_timeout = '250ms'");
-        await pruneDatasets(db, keep);
+        await pruneDatasets(db, keep, published.id);
       });
     } catch (error) {
       options.log?.(`load: could not prune old datasets: ${error instanceof Error ? error.message : String(error)}`);

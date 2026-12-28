@@ -31,9 +31,9 @@ export function normalizeDdl(ddl: string): string {
       space = false;
       i = end;
     } else if (c === "-" && ddl[i + 1] === "-") {
-      while (i < ddl.length && ddl[i] !== "\n") i++;
+      while (i < ddl.length && ddl[i] !== "\n" && ddl[i] !== "\r") i++;
       space = true;
-    } else if (/\s/.test(c)) {
+    } else if (/[ \t\n\r\f\v]/.test(c)) {
       space = true;
     } else {
       if (space && out && !/[(),;]/.test(c) && !/[(),;]$/.test(out)) out += " ";

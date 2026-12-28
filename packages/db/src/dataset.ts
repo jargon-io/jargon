@@ -36,6 +36,10 @@ export async function ensureVector(sql: Sql): Promise<void> {
     await db.unsafe("SET LOCAL client_min_messages = warning");
     await db`SELECT pg_advisory_xact_lock(hashtext('jargon_extension'))`;
     await db.unsafe("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public");
+    const [extension] = await db<{ ready: boolean }[]>`
+      SELECT extnamespace = 'public'::regnamespace AND to_regtype('public.halfvec') IS NOT NULL AS ready
+      FROM pg_extension WHERE extname = 'vector'`;
+    if (!extension?.ready) throw new Error("Dataset loading requires pgvector 0.7 or newer in the public schema");
   });
 }
 

@@ -1,5 +1,6 @@
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
+import { get } from "node:http";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
@@ -248,6 +249,8 @@ describe("crawler rules and request logs", () => {
   });
 
   describe("page request queue", () => {
+    afterEach(() => { vi.useRealTimers(); });
+
     function deferred<T>() {
       let resolve!: (value: T | PromiseLike<T>) => void;
       const promise = new Promise<T>((done) => { resolve = done; });
@@ -284,6 +287,13 @@ describe("crawler rules and request logs", () => {
         .filter((line) => line.path === "/search");
     }
 
+    async function immediate(response: Response | Promise<Response>) {
+      await vi.advanceTimersByTimeAsync(0);
+      const reply = await Promise.race([response, undefined]);
+      if (!reply) throw new Error("Request did not respond without advancing the queue clock");
+      return reply;
+    }
+
     test("hands a slot to waiting requests in arrival order and logs the wait", async () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
       const { app, home, search, releaseOne, releaseAll } = saturate();
@@ -303,7 +313,6 @@ describe("crawler rules and request logs", () => {
         expect(searchLogs()[0].durationMs).toBeGreaterThanOrEqual(100);
       } finally {
         await releaseAll();
-        vi.useRealTimers();
       }
     });
 
@@ -319,7 +328,7 @@ describe("crawler rules and request logs", () => {
         await vi.advanceTimersByTimeAsync(1999);
         expect(reply).not.toHaveBeenCalled();
         await vi.advanceTimersByTimeAsync(1);
-        const response = await queued;
+        const response = await immediate(queued);
         expect(response.status).toBe(503);
         expect(response.headers.get("Retry-After")).toBe("5");
         expect(await response.text()).toBe("Try again in a few seconds");
@@ -327,23 +336,23 @@ describe("crawler rules and request logs", () => {
         expect(searchLogs()).toMatchObject([{ status: 503, durationMs: 2000, waitMs: 2000 }]);
       } finally {
         await releaseAll();
-        vi.useRealTimers();
       }
     });
 
     test("returns the startup page immediately while all six slots are occupied", async () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
-      const { app, currentDictionary, releaseAll } = saturate();
+      const { app, currentDictionary, home, releaseAll } = saturate();
       try {
+        await vi.advanceTimersByTimeAsync(0);
+        expect(home).toHaveBeenCalledTimes(6);
         currentDictionary.mockReturnValueOnce(undefined);
-        const response = await app.request("/search?q=starting");
+        const response = await immediate(app.request("/search?q=starting"));
         expect(response.status).toBe(503);
         expect(response.headers.get("Retry-After")).toBe("5");
         expect(await response.text()).toBe("Jargon is starting");
         expect(searchLogs()).toMatchObject([{ status: 503, waitMs: 0 }]);
       } finally {
         await releaseAll();
-        vi.useRealTimers();
       }
     });
 
@@ -352,7 +361,7 @@ describe("crawler rules and request logs", () => {
       const { app, search, releaseAll } = saturate();
       const queued = Promise.all(Array.from({ length: 24 }, (_, index) => app.request(`/search?q=${index}`)));
       try {
-        const response = await app.request("/search?q=overflow");
+        const response = await immediate(app.request("/search?q=overflow"));
         expect(response.status).toBe(503);
         expect(response.headers.get("Retry-After")).toBe("5");
         expect(await response.text()).toBe("Try again in a few seconds");
@@ -361,7 +370,6 @@ describe("crawler rules and request logs", () => {
       } finally {
         await releaseAll();
         await queued;
-        vi.useRealTimers();
       }
       for (const response of await queued) expect(response.status).toBe(200);
     });
@@ -381,19 +389,19 @@ describe("crawler rules and request logs", () => {
         hostname: "127.0.0.1",
         port: 0,
       });
-      const controller = new AbortController();
+      let client: ReturnType<typeof get> | undefined;
       try {
         await once(server, "listening");
         const address = server.address();
         if (!address || typeof address === "string") throw new Error("Server did not bind a port");
-        const disconnected = fetch(`http://127.0.0.1:${address.port}/search?q=disconnect`, { signal: controller.signal });
-        const rejected = expect(disconnected).rejects.toMatchObject({ name: "AbortError" });
+        client = get(`http://127.0.0.1:${address.port}/search?q=disconnect`);
+        const disconnected = once(client, "error");
         await arrived.promise;
         const queued = Array.from({ length: 23 }, (_, index) => app.request(`/search?q=${index}`));
-        expect((await app.request("/search?q=queue-full")).status).toBe(503);
+        expect((await immediate(app.request("/search?q=queue-full"))).status).toBe(503);
         await vi.advanceTimersByTimeAsync(100);
-        controller.abort();
-        await rejected;
+        client.destroy();
+        expect(await disconnected).toMatchObject([{ code: "ECONNRESET" }]);
         expect((await handled.promise).status).toBe(499);
         const replacement = app.request("/search?q=replacement");
         releaseOne();
@@ -401,10 +409,9 @@ describe("crawler rules and request logs", () => {
         expect(search.mock.calls.map(([query]) => query)).not.toContain("disconnect");
         expect(searchLogs()).toContainEqual(expect.objectContaining({ status: 499, waitMs: 100 }));
       } finally {
-        controller.abort();
+        client?.destroy();
         await releaseAll();
         await new Promise<void>((resolve) => server.close(() => resolve()));
-        vi.useRealTimers();
       }
     });
   });

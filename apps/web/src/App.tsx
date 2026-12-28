@@ -91,8 +91,7 @@ export function Header({
           {wordmark?.children ?? (
             <>
               <img src="/favicon.png" alt="" width={24} height={24} className="size-6" />
-              {/* Raised so its letters, the descender of "g" with them, centre on the bar's line, as the favicon does. */}
-              <span className="relative -top-[0.07em]">Jargon</span>
+              <span>Jargon</span>
             </>
           )}
         </a>

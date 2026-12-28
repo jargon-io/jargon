@@ -1,4 +1,4 @@
-import { compareSpans, type DroppedField, type Fields } from "./record.ts";
+import { compareSpans, hash, type DroppedField, type Fields } from "./record.ts";
 
 export const fieldNames = ["segmentation", "entry", "sense", "reading", "grammar"] as const;
 export type Field = typeof fieldNames[number];
@@ -67,16 +67,25 @@ export type GoldRow = {
   fields: Record<Field, [string, string | null][]>;
 };
 
-export function readGold(rows: Iterable<GoldRow>) {
+export function readGold(rows: Iterable<unknown>) {
   const gold: Gold = new Map();
   const heldOut: string[] = [];
-  for (const { key, split, grammarAbsenceKnown, fields } of rows) {
-    if (gold.has(key) || (split !== "development" && split !== "held-out") || typeof grammarAbsenceKnown !== "boolean") {
-      throw new Error(`Invalid or duplicate gold record ${key}`);
+  for (const row of rows) {
+    if (!row || typeof row !== "object") throw new Error("Expected a gold record object");
+    const { key, text, split, grammarAbsenceKnown, fields } = row as GoldRow;
+    if (typeof text !== "string" || hash(text) !== key || gold.has(key)
+        || (split !== "development" && split !== "held-out") || typeof grammarAbsenceKnown !== "boolean"
+        || !fields || typeof fields !== "object") {
+      throw new Error("Invalid or duplicate gold record");
     }
     const positions = byField(() => new Map<string, FieldValue>());
     for (const field of fieldNames) {
-      for (const [at, value] of fields[field]) {
+      if (!Array.isArray(fields[field])) throw new Error(`Missing gold field in ${key} (${field})`);
+      for (const position of fields[field]) {
+        if (!Array.isArray(position) || position.length !== 2) {
+          throw new Error(`Invalid gold position in ${key} (${field})`);
+        }
+        const [at, value] = position;
         if (typeof at !== "string" || (value !== null && typeof value !== "string") || positions[field].has(at)) {
           throw new Error(`Invalid or duplicate gold position in ${key} (${field})`);
         }
@@ -86,6 +95,7 @@ export function readGold(rows: Iterable<GoldRow>) {
     gold.set(key, { fields: positions, grammarAbsenceKnown });
     if (split === "held-out") heldOut.push(key);
   }
+  if (!gold.size) throw new Error("Expected at least one gold record");
   return { gold, all: [...gold.keys()], heldOut };
 }
 

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { goldSummary, hash, readGold, scoreAgainstGold, validate,
-  type Annotation, type GoldRow, type ScoredFields } from "@jargon/annotate";
+  type Annotation, type ScoredFields } from "@jargon/annotate";
 import { normalizeReadings } from "./scoring.ts";
 
 const { values } = parseArgs({ options: {
@@ -21,16 +21,13 @@ function* rows<T>(file: string): Generator<T> {
 
 function main() {
   if (!values.gold || !values.records) throw new Error("Pass --gold and --records");
-  const goldRows = [...rows<GoldRow>(values.gold)];
-  if (!goldRows.length || goldRows.some(({ key, text }) => typeof text !== "string" || hash(text) !== key)) {
-    throw new Error("Expected gold rows keyed by their sentence text");
-  }
-  const { gold, all, heldOut } = readGold(goldRows);
+  const { gold, all, heldOut } = readGold(rows(values.gold));
   const answers = new Map<string, ScoredFields>();
   const seen = new Set<string>();
   type Candidate = { key: string; annotation: Annotation; dropped?: ScoredFields["dropped"] };
   type Baseline = ScoredFields & { key: string; text: string };
   for (const row of rows<Candidate | Baseline>(values.records)) {
+    if (!row || typeof row.key !== "string") throw new Error("Expected a keyed annotation record");
     const { key } = row;
     if (seen.has(key)) throw new Error(`Duplicate annotation ${key}`);
     seen.add(key);

@@ -83,6 +83,24 @@ it("journals mapped grammar once per occurrence and binds the rule to the run", 
   }
 });
 
+it("records the full model reported by OpenRouter when the request uses an alias", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "annotate-"));
+  const routed = { ...run, model: "openrouter/auto" };
+  const send = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({
+    id: "id", model: "example/model-v2", usage: { cost: 0.0001, prompt_tokens: 3, completion_tokens: 5 },
+    choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ annotations: [{ number: 1, ...fields }] }) } }],
+  }));
+  const options = { journal: join(tmp, "work.jsonl"), output: join(tmp, "records.jsonl"), apiKey: "test-key",
+    budget: estimate(routed).firstPassCeilingUsd };
+  try {
+    await annotate(routed, options, send);
+    const result = JSON.parse(readFileSync(options.output, "utf8"));
+    expect(result.annotation.by).toMatchObject({ model: "example/model-v2", route: "openrouter" });
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 it("scores missing and incorrect predictions and reports when two cheap passes agree on an error", () => {
   const first = hash("a");
   const second = hash("b");

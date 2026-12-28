@@ -37,13 +37,14 @@ to work only on the gold rows.
 - `check --input INPUT --batch BATCH_FILE --answer ANSWER_FILE` runs the
   validator with the pinned input and prints accepted keys, dropped fields and
   rejection reasons. It can run outside the queue and needs no credentials.
-- `import --batch ID --answer ANSWER_FILE` stores accepted records and releases
+- `import --batch-id ID --answer ANSWER_FILE` stores accepted records and releases
   rejected sentences for another claim. It exits with status `1` if any
   sentence was rejected, including when it stored other answers from that
-  batch. Submitting the same answer again returns the original receipt.
+  batch. Submitting the same answer again returns the original receipt. Keep the
+  claimed batch file in the queue directory with its original contents.
 - `status` lists active claims and the latest rejection for each unfinished
-  sentence. `resume --batch ID` writes the same batch file again. Use
-  `release --batch ID` to return an abandoned claim to the queue after its
+  sentence. `resume --batch-id ID` writes the same batch file again. Use
+  `release --batch-id ID` to return an abandoned claim to the queue after its
   worker stops. Completed sentences stay out of new batches.
 - `records` writes the stored records as JSONL to stdout. Pass `--silent`
   to pnpm when redirecting stdout to a file.

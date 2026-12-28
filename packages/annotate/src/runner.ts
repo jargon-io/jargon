@@ -43,6 +43,7 @@ const defaultLimits: RequestLimits = { context: maximumInputTokens + maximumOutp
 
 type Completion = {
   id?: string;
+  model?: string;
   usage?: { cost?: number; prompt_tokens?: number; completion_tokens?: number };
   choices?: { message?: { content?: string }; finish_reason?: string }[];
 };
@@ -200,7 +201,6 @@ export async function verifyRoute(run: Run, signal?: AbortSignal, send = fetch):
 }
 
 function verifyRun(run: Run): void {
-  if (!isFullModelId(run.model)) throw new Error("Run needs a full model ID in vendor/model form");
   if (!run.items.length) throw new Error("No sentences in the run");
   if (new Set(run.items.map(({ text }) => text)).size !== run.items.length) throw new Error("Duplicate sentence text");
   if (!Number.isSafeInteger(run.batchSize) || run.batchSize < 1 || !Number.isSafeInteger(run.attempts) || run.attempts < 1) {
@@ -366,7 +366,8 @@ function checkAnswers(answer: Completion, batch: Item[], run: Run) {
   } catch {
     // A malformed completion is billed and its sentences can be retried.
   }
-  return checkBatch(value, batch.map(({ text }) => text), run, run.model, "openrouter");
+  const model = isFullModelId(answer.model) ? answer.model : isFullModelId(run.model) ? run.model : undefined;
+  return checkBatch(value, batch.map(({ text }) => text), run, model, "openrouter");
 }
 
 export function writeRecords(path: string, rows: Iterable<unknown>): void {

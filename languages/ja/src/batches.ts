@@ -8,11 +8,12 @@ const { positionals: [command], values } = parseArgs({
   allowPositionals: true,
   options: {
     input: { type: "string" }, out: { type: "string" }, "gold-only": { type: "boolean" },
-    "batch-size": { type: "string" }, batch: { type: "string" }, answer: { type: "string" },
+    "batch-size": { type: "string" }, batch: { type: "string" }, "batch-id": { type: "string" },
+    answer: { type: "string" },
   },
 });
 
-function required(name: "input" | "out" | "batch" | "answer"): string {
+function required(name: "input" | "out" | "batch" | "batch-id" | "answer"): string {
   const value = values[name];
   if (!value) throw new Error(`Pass --${name}`);
   return value;
@@ -29,18 +30,15 @@ async function main() {
   }
   const bytes = readFileSync(required("input"));
   const input = JSON.parse(bytes.toString()) as Input;
-  const samples = new Map(input.samples.filter(({ gold }) => !values["gold-only"] || gold)
-    .map((sample) => [hash(sample.text), sample]));
-  if (!samples.size || samples.size !== input.samples.filter(({ gold }) => !values["gold-only"] || gold).length) {
+  const samples = input.samples.filter(({ gold }) => !values["gold-only"] || gold);
+  if (!samples.length || new Set(samples.map(({ text }) => text)).size !== samples.length) {
     throw new Error("Expected distinct sample sentences");
   }
-  const prepared = prepare(input, []);
+  const prepared = prepare(input, samples);
+  const items = new Map(prepared.items.map((item) => [hash(item.text), item]));
   const source = { ...prepared, inputVersion: hash(bytes), grammarBySense: particlePoints,
-    texts: new Map([...samples].map(([key, { text }]) => [key, text])),
-    prompt: (keys: readonly string[]) => {
-      const batch = prepare(input, keys.map((key) => samples.get(key)!));
-      return batch.prompt(batch.items);
-    },
+    texts: new Map([...items].map(([key, { text }]) => [key, text])),
+    prompt: (keys: readonly string[]) => prepared.prompt(keys.map((key) => items.get(key)!)),
   };
 
   if (command === "check") {
@@ -54,11 +52,11 @@ async function main() {
     case "claim":
       return queue.claim(Number(values["batch-size"] ?? "1"));
     case "resume":
-      return queue.resume(required("batch"));
+      return queue.resume(required("batch-id"));
     case "release":
-      return queue.release(required("batch"));
+      return queue.release(required("batch-id"));
     case "import": {
-      const result = await queue.submit(required("batch"), read(required("answer")));
+      const result = await queue.submit(required("batch-id"), read(required("answer")));
       if (result.rejected.length) process.exitCode = 1;
       return result;
     }

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { checkBatch, fileRoutes, grammarRule, hash, isFullModelId, modelPattern, responseFormat, type FileRoute,
   type GrammarBySense, type Reference } from "./record.ts";
 
@@ -76,6 +77,9 @@ export function checkFileAnswer(source: BatchSource, batchId: string, sentences:
   }
   if (!fileRoutes.includes(route as FileRoute)) throw new Error("Invalid answer route");
   if (!Array.isArray(answer.annotations)) throw new Error("Expected an annotations array");
+  if (Object.keys(answer).some((key) => !Object.hasOwn(answerSchema.properties, key))) {
+    throw new Error("Unexpected answer metadata");
+  }
   return checkBatch(answer, sentences.map((key) => source.texts.get(key)!), source, model, route as FileRoute);
 }
 
@@ -91,6 +95,10 @@ export function validateBatchAnswer(source: BatchSource, batch: unknown, answer:
   const expected = makeBatch(source, batchId, sentences);
   if (file.system !== expected.system || file.user !== expected.user) {
     throw new Error("Batch prompt does not match the pinned input");
+  }
+  if (!isDeepStrictEqual(file.answerSchema, expected.answerSchema)
+      || Object.keys(file).some((key) => !Object.hasOwn(batchSchema.properties, key))) {
+    throw new Error("Batch does not match the file schema");
   }
   return checkFileAnswer(source, batchId, sentences, answer);
 }

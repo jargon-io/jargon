@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -48,10 +48,14 @@ describe("annotation files", () => {
       expect(await queue.claim(1)).toBeNull();
       expect(await resumed.resume(second.batchId)).toEqual(second);
       expect(JSON.parse(readFileSync(first.path, "utf8")).sentences).toEqual(first.sentences);
+      writeFileSync(first.path, "{}");
+      await expect(queue.submit(first.batchId, answer(first.batchId))).rejects.toThrow(/Batch file changed/);
+      await resumed.resume(first.batchId);
       await expect(queue.submit(first.batchId, { ...answer(first.batchId), model: "" })).rejects.toThrow(/full model ID/);
       const receipt = await queue.submit(first.batchId, answer(first.batchId));
       expect(receipt.repaired).toEqual([keys[0]]);
-      expect(await resumed.submit(first.batchId, answer(first.batchId))).toEqual(receipt);
+      const reordered = Object.fromEntries(Object.entries(answer(first.batchId)).reverse());
+      expect(await resumed.submit(first.batchId, reordered)).toEqual(receipt);
       expect([...resumed.records()].map(({ key }) => key)).toEqual([keys[0]]);
       expect(resumed.status()).toMatchObject({ finished: 1, firstPassAttempted: 2, firstPassAccepted: 1, firstPassUnrepaired: 0 });
       const retry = await resumed.claim(1);

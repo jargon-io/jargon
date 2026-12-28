@@ -8,9 +8,10 @@ import { hash } from "./record.ts";
 
 type Submission = ReturnType<typeof checkFileAnswer>;
 type Receipt = { answer: string; accepted: string[]; repaired: string[]; rejected: Submission["rejected"] };
+type Claim = { sentences: string[]; digest: string };
 type State = {
   fingerprint: string;
-  claims: Record<string, string[]>;
+  claims: Record<string, Claim>;
   receipts: Record<string, Receipt>;
   records: Record<string, Result>;
 };
@@ -19,10 +20,18 @@ function errorCode(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException).code;
 }
 
-function writeJson(path: string, value: unknown) {
+function writeAtomic(path: string, contents: string) {
   const temporary = `${path}.${randomUUID()}.tmp`;
-  writeFileSync(temporary, JSON.stringify(value) + "\n", { flag: "wx", flush: true });
+  writeFileSync(temporary, contents, { flag: "wx", flush: true });
   renameSync(temporary, path);
+}
+
+function answerDigest(answer: unknown) {
+  return hash(JSON.stringify(answer, (_key, value: unknown) => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+    const row = value as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(row).sort().map((key) => [key, row[key]]));
+  }));
 }
 
 async function lock(path: string) {
@@ -77,45 +86,55 @@ export class BatchQueue {
     try {
       const state = this.read();
       const result = change(state);
-      writeJson(this.statePath, state);
+      writeAtomic(this.statePath, JSON.stringify(state) + "\n");
       return result;
     } finally {
       rmdirSync(this.lockPath);
     }
   }
 
-  private saveBatch(batchId: string, sentences: string[]) {
-    const path = join(this.directory, `${batchId}.batch.json`);
-    writeJson(path, makeBatch(this.source, batchId, sentences));
-    return { batchId, path, sentences };
+  private batchPath(batchId: string) {
+    return join(this.directory, `${batchId}.batch.json`);
+  }
+
+  private saveBatch(batchId: string, sentences: string[], expected?: string) {
+    const path = this.batchPath(batchId);
+    const contents = JSON.stringify(makeBatch(this.source, batchId, sentences)) + "\n";
+    const digest = hash(contents);
+    if (expected !== undefined && expected !== digest) throw new Error("Pinned batch prompt changed");
+    writeAtomic(path, contents);
+    return { batchId, path, sentences, digest };
   }
 
   async claim(size: number) {
     if (!Number.isSafeInteger(size) || size < 1) throw new Error("Batch size must be a positive integer");
     return this.update((state) => {
-      const reserved = new Set(Object.values(state.claims).flat());
+      const reserved = new Set(Object.values(state.claims).flatMap(({ sentences }) => sentences));
       const attempted = new Set(Object.values(state.receipts).flatMap(({ rejected }) => rejected.map(({ key }) => key)));
       const open = [...this.source.texts.keys()].filter((key) => !state.records[key] && !reserved.has(key));
       // Finish first attempts before retrying failed sentences.
       const sentences = [...open.filter((key) => !attempted.has(key)), ...open.filter((key) => attempted.has(key))].slice(0, size);
       if (!sentences.length) return null;
       const batchId = randomUUID();
-      state.claims[batchId] = sentences;
-      return this.saveBatch(batchId, sentences);
+      const { path, digest } = this.saveBatch(batchId, sentences);
+      state.claims[batchId] = { sentences, digest };
+      return { batchId, path, sentences };
     });
   }
 
   async resume(batchId: string) {
     return this.update(({ claims }) => {
       if (!Object.hasOwn(claims, batchId)) throw new Error("No active batch with that ID");
-      return this.saveBatch(batchId, claims[batchId]!);
+      const { sentences, digest } = claims[batchId]!;
+      const { path } = this.saveBatch(batchId, sentences, digest);
+      return { batchId, path, sentences };
     });
   }
 
   async release(batchId: string) {
     return this.update(({ claims }) => {
       if (!Object.hasOwn(claims, batchId)) throw new Error("No active batch with that ID");
-      const sentences = claims[batchId]!;
+      const { sentences } = claims[batchId]!;
       delete claims[batchId];
       return { batchId, sentences };
     });
@@ -123,14 +142,18 @@ export class BatchQueue {
 
   async submit(batchId: string, answer: unknown) {
     return this.update((state) => {
-      const answerHash = hash(JSON.stringify(answer));
+      const answerHash = answerDigest(answer);
       if (Object.hasOwn(state.receipts, batchId)) {
         const receipt = state.receipts[batchId]!;
         if (receipt.answer !== answerHash) throw new Error("Batch already has a different submission");
         return summary(receipt);
       }
       if (!Object.hasOwn(state.claims, batchId)) throw new Error("No active batch with that ID");
-      const { records, rejected } = checkFileAnswer(this.source, batchId, state.claims[batchId]!, answer);
+      const { sentences, digest } = state.claims[batchId]!;
+      if (hash(readFileSync(this.batchPath(batchId))) !== digest) {
+        throw new Error("Batch file changed. Resume the claim and use the restored file");
+      }
+      const { records, rejected } = checkFileAnswer(this.source, batchId, sentences, answer);
       for (const record of records) state.records[record.key] = record;
       const receipt = { answer: answerHash, rejected, accepted: records.map(({ key }) => key),
         repaired: records.filter(({ dropped }) => dropped?.length).map(({ key }) => key) };
@@ -156,10 +179,12 @@ export class BatchQueue {
       }
     }
     const finished = Object.keys(records).length;
-    const inProgress = Object.values(claims).flat().length;
+    const active = Object.entries(claims).map(([batchId, { sentences }]) => [batchId, sentences] as const);
+    const inProgress = active.reduce((count, [, sentences]) => count + sentences.length, 0);
     const attempted = [...first.values()];
     return {
-      requested: this.source.texts.size, finished, open: this.source.texts.size - finished - inProgress, claims,
+      requested: this.source.texts.size, finished, open: this.source.texts.size - finished - inProgress,
+      claims: Object.fromEntries(active),
       firstPassAttempted: first.size,
       firstPassAccepted: attempted.filter((result) => result !== "rejected").length,
       firstPassUnrepaired: attempted.filter((result) => result === "accepted").length,

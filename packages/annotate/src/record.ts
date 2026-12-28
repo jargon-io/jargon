@@ -14,8 +14,9 @@ export type Fields = { units: Unit[]; grammar: Grammar[] };
 export type GrammarBySense = Readonly<Record<string, Readonly<Record<string, string>>>>;
 export const fileRoutes = ["subagent", "api", "local"] as const;
 export type FileRoute = typeof fileRoutes[number];
-export const modelPattern = "^[a-zA-Z0-9][a-zA-Z0-9._-]*/[a-zA-Z0-9][a-zA-Z0-9._:+-]*$";
-const knownAliases = /^(?:opus|sonnet|haiku|fable|latest|default|auto)$/iu;
+const rollingAliases = ["opus", "sonnet", "haiku", "fable", "latest", "default", "auto"]
+  .map((alias) => Array.from(alias, (letter) => `[${letter}${letter.toUpperCase()}]`).join("")).join("|");
+export const modelPattern = `^[a-zA-Z0-9][a-zA-Z0-9._-]*/(?!(?:${rollingAliases})$)[a-zA-Z0-9][a-zA-Z0-9._:+-]*$`;
 export type Annotation = Fields & {
   text: string;
   by: { model: string; route?: FileRoute | "openrouter"; prompt: string; lexicon: string; grammarRule?: string };
@@ -30,7 +31,7 @@ export function hash(text: string | Buffer): string {
 }
 
 export function isFullModelId(value: unknown): value is string {
-  return typeof value === "string" && new RegExp(modelPattern, "u").test(value) && !knownAliases.test(value.split("/")[1]!);
+  return typeof value === "string" && new RegExp(modelPattern, "u").test(value);
 }
 
 export function compareSpans(a: Span, b: Span): number {
@@ -198,7 +199,7 @@ export function grammarRule(context: AnnotationContext): string | undefined {
 
 export function checkBatch(
   value: unknown, texts: readonly string[], context: AnnotationContext,
-  model: string, route: NonNullable<Annotation["by"]["route"]>,
+  model: string | undefined, route: NonNullable<Annotation["by"]["route"]>,
 ) {
   let answers = new Map<number, unknown>();
   try {
@@ -212,6 +213,7 @@ export function checkBatch(
   for (const [index, text] of texts.entries()) {
     const key = hash(text);
     try {
+      if (!model) throw new Error("Answer did not identify a full model ID");
       const answer = answers.get(index + 1);
       if (!answer) throw new Error("Missing or duplicate answer");
       const dropped: DroppedField[] = [];

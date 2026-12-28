@@ -25,10 +25,10 @@ for path in '/entry/jmdict/1000320' '/character/%E4%B8%80' '/sentence/tatoeba/12
 done
 
 if [[ ",${pack_names//[[:space:]]/}," == *,embeddings,* ]]; then
-  sources=$(curl --fail --silent --show-error --max-time 10 "$origin/sources")
+  page=$(curl --fail --silent --show-error --max-time 10 "$origin/models/embeddings")
   for credit in 'Gemini Embedding 2' 'creativecommons.org/licenses/by-sa/4.0/'; do
-    if [[ "$sources" != *"$credit"* ]]; then
-      printf 'Embedding credit missing from %s\n' "$origin/sources" >&2
+    if [[ "$page" != *"$credit"* ]]; then
+      printf 'Embedding credit missing from %s\n' "$origin/models/embeddings" >&2
       exit 1
     fi
   done

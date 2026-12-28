@@ -1,0 +1,14 @@
+{
+  "name": "@jargon/speech",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "dependencies": {
+    "@jargon/build": "workspace:*"
+  },
+  "devDependencies": {
+    "@jargon/db": "workspace:*"
+  }
+}

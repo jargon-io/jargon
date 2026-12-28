@@ -3,5 +3,6 @@ export function packageName(): string {
 }
 
 export { buildPack, writePack, type PackManifest, type PackMetadata } from "./pack.ts";
+export { copyColumns, packCopySuffix, readCopy, readPackManifest } from "@jargon/db/build";
 export { CopyRows, insertSource, type Db } from "./rows.ts";
 export { fetchPinned, readArchiveJson, type SourcePin } from "./sources.ts";

@@ -27,6 +27,12 @@ export interface PackSource {
   license: string;
   licenseUrl: string;
   attribution: string;
+  producer?: {
+    model: string;
+    modelName: string;
+    provider: string;
+    parameters: Record<string, unknown> | null;
+  };
 }
 
 export interface PackManifest extends PackMetadata {

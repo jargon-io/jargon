@@ -16,6 +16,7 @@
     "build": "pnpm --filter @jargon/web build",
     "pack:ja": "node languages/ja/src/dictionary/cli.ts",
     "pack:tatoeba": "node corpora/tatoeba/src/cli.ts",
+    "pack:speech": "node corpora/speech/src/cli.ts",
     "snapshot:tatoeba": "node corpora/tatoeba/src/snapshot.ts"
   },
   "devDependencies": {

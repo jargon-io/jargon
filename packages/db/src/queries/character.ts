@@ -328,7 +328,8 @@ export async function readStrokes(ctx: QueryContext, codepoint: number): Promise
   // The meanings' sources: those of the pages the parts lead to.
   const shown = new Set(parts.filter((p) => p.meaning !== undefined).map((p) => p.page ?? p.text));
   const meaningSources = [...new Set(partRows.filter((r) => r.source_id != null && shown.has(str(r.text))).map((r) => str(r.source_id)))];
-  return { strokes: { sourceId: key[2], group, parts }, sourceIds: [key[2], ...meaningSources] };
+  const paths = strokeRows.map((row) => str(row.path));
+  return { strokes: { sourceId: key[2], group, paths, parts }, sourceIds: [key[2], ...meaningSources] };
 }
 
 // Every character the dataset draws, as a tree of its strokes from the first source and language that draw it, as a

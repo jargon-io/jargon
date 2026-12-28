@@ -6,4 +6,6 @@ node_modules/
 
 dist/
 /pack-ja/
+/pack-ja-kanjivg/
+/pack-ja-kradfile/
 /pack-tatoeba/

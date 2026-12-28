@@ -79,19 +79,36 @@ into a new directory, then load the pack and start the web app.
 
 ```sh
 pnpm pack:ja ./pack-ja
-pnpm --filter @jargon/db dataset:load ./pack-ja
+pnpm --filter @jargon/db dataset:load ./pack-ja ./pack-ja-kanjivg ./pack-ja-kradfile
 pnpm --filter @jargon/web dev
 ```
 
-The build prints the pack's content hash. `manifest.json` lists the source
-versions, licenses, attributions and row counts. The `ja` pack uses
-CC BY-SA 4.0 and supports word, name, character and search pages.
+The build writes the dictionary pack and two sibling directories with suffixes
+`-kanjivg` and `-kradfile`. It prints one content hash per pack. Each
+`manifest.json` lists its source versions, licenses, attributions and row counts.
 
-The build verifies the SHA-256 of each [pinned archive](languages/ja/src/dictionary/pins.ts).
+- `ja` includes JMdict, JMnedict, KANJIDIC2 and the 2010
+  [jōyō kanji table](languages/ja/joyo/2010-11-30.txt). The build checks the
+  SHA-256 of the checked-in main-table transcription. Its source row records
+  the SHA-256 of the Agency for Cultural Affairs' PDF.
+- `kanjivg` includes KanjiVG strokes and stroke groups under CC BY-SA 3.0.
+- `kradfile` includes the parts of JIS X 0208 kanji under CC BY-SA 4.0.
+  The components from `kradfile2` carry a different license and are excluded.
+
+Load `ja` (CC BY-SA 4.0) for word, name, character and search pages.
+Both character source packs declare the exact `ja` content hash they use.
+
+Two offline builds on a 4-vCPU, 8 GiB VM with PostgreSQL 17 took 2 min 57 s
+and 3 min 23 s. Peak build-process RSS was 2.06 GiB.
+
+The build verifies the SHA-256 of each pinned archive
+([dictionary archives](languages/ja/src/dictionary/pins.ts),
+[KanjiVG](languages/ja/src/dictionary/kanjivg.ts) and
+[KRADFILE](languages/ja/src/dictionary/kradfile.ts)).
 If a download fails or the upstream bytes change, set `JARGON_SOURCE_MIRROR`
 to the base URL of an HTTP mirror that serves the original compressed files
 at `sha256/<digest>`. For an offline build, set `JARGON_SOURCE_DIR` to a directory
-with all three original archives under the filenames in the pins. The same
+with all five original archives under the filenames in the pins. The same
 hash checks apply to mirror and local files.
 
 ### Tatoeba sentence pack
@@ -106,7 +123,7 @@ replaces the [weekly exports](https://tatoeba.org/en/downloads) in place.
 
 ```sh
 pnpm pack:tatoeba ./pack-tatoeba
-pnpm --filter @jargon/db dataset:load ./pack-ja ./pack-tatoeba
+pnpm --filter @jargon/db dataset:load ./pack-ja ./pack-ja-kanjivg ./pack-ja-kradfile ./pack-tatoeba
 pnpm --filter @jargon/web dev
 ```
 

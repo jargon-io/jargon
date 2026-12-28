@@ -1,8 +1,13 @@
+import { rm } from "node:fs/promises";
+import { gunzipSync } from "node:zlib";
 import { buildPack, fetchPinned, readArchiveJson, type Db, type PackManifest } from "@jargon/build";
 import { formCharacters } from "./form-characters.ts";
 import { ingestJmdict, type JmdictFile } from "./jmdict.ts";
 import { ingestJmnedict, type JmnedictFile } from "./jmnedict.ts";
+import { ingestJoyo, pinnedJoyo } from "./joyo.ts";
 import { ingestKanjidic2, type Kanjidic2File } from "./kanjidic2.ts";
+import { ingestKanjivg, kanjivg } from "./kanjivg.ts";
+import { ingestKradfile, kradfile, type KradfileFile } from "./kradfile.ts";
 import { LexiconRows } from "./lexicon.ts";
 import { license, pins, release } from "./pins.ts";
 
@@ -10,26 +15,47 @@ export async function ingestDictionary(db: Db, read: {
   kanjidic2: () => Kanjidic2File;
   jmdict: () => JmdictFile;
   jmnedict: () => JmnedictFile;
-}): Promise<void> {
+}): Promise<Set<number>> {
   const known = await ingestKanjidic2(db, read.kanjidic2());
   const lexicon = new LexiconRows();
   const forms = formCharacters(lexicon.rows, known);
   await ingestJmdict(db, lexicon, read.jmdict(), forms.add);
   await forms.recordSource(db);
   await ingestJmnedict(db, lexicon, read.jmnedict());
+  return known;
 }
 
-export async function buildJapanesePack(
+export async function buildJapanesePacks(
   url: string, output: string, options: { directory?: string; mirror?: string } = {},
-): Promise<PackManifest> {
-  const [kanji, words, names] = await Promise.all([
+): Promise<PackManifest[]> {
+  const joyo = pinnedJoyo();
+  const [kanji, words, names, strokes, components] = await Promise.all([
     fetchPinned(pins.kanjidic2, options), fetchPinned(pins.jmdict, options), fetchPinned(pins.jmnedict, options),
+    fetchPinned(kanjivg, options), fetchPinned(kradfile, options),
   ]);
-  return buildPack(url, output, { id: "ja", version: release, license, dependencies: [] }, (db) =>
-    ingestDictionary(db, {
+  let known = new Set<number>();
+  const ja = await buildPack(url, output, { id: "ja", version: release, license, dependencies: [] }, async (db) => {
+    known = await ingestDictionary(db, {
       kanjidic2: () => readArchiveJson(kanji, pins.kanjidic2.member) as Kanjidic2File,
       jmdict: () => readArchiveJson(words, pins.jmdict.member) as JmdictFile,
       jmnedict: () => readArchiveJson(names, pins.jmnedict.member) as JmnedictFile,
-    }),
-  );
+    });
+    await ingestJoyo(db, joyo, known);
+  });
+  const dependencies = [{ id: ja.id, contentHash: ja.contentHash }];
+  const written = [output];
+  try {
+    const strokesOutput = `${output}-${kanjivg.id}`;
+    const strokesPack = await buildPack(url, strokesOutput, {
+      id: kanjivg.id, version: kanjivg.release, license: kanjivg.license, dependencies,
+    }, (db) => ingestKanjivg(db, gunzipSync(strokes).toString("utf8"), known));
+    written.push(strokesOutput);
+    const componentsPack = await buildPack(url, `${output}-${kradfile.id}`, {
+      id: kradfile.id, version: kradfile.release, license: kradfile.license, dependencies,
+    }, (db) => ingestKradfile(db, readArchiveJson(components, kradfile.member) as KradfileFile, known));
+    return [ja, strokesPack, componentsPack];
+  } catch (error) {
+    await Promise.all(written.map((path) => rm(path, { recursive: true, force: true })));
+    throw error;
+  }
 }

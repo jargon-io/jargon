@@ -84,6 +84,30 @@ export function ExplodedGlyph({
   );
 }
 
+/** Shows each new stroke over the strokes already drawn. */
+export function StrokeOrder({ paths }: { paths: readonly string[] }) {
+  return (
+    <details>
+      <summary className="cursor-pointer">Stroke order</summary>
+      <ol className="mt-3 flex flex-wrap gap-2" role="list">
+        {paths.map((path, index) => (
+          <li key={index} className="flex flex-col items-center gap-1 text-xs">
+            <svg aria-hidden viewBox="0 0 109 109" className="size-14 rounded-md border bg-card p-1">
+              <g fill="none" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round">
+                <g className="stroke-border">
+                  {paths.slice(0, index).map((previous, i) => <path key={i} d={previous} />)}
+                </g>
+                <path d={path} stroke="currentColor" />
+              </g>
+            </svg>
+            <span>{index + 1}</span>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 /** One part in its place: the whole character in the border's colour, the part's strokes over it in the text's. */
 function PartTile({ group, part, info, lang }: { group: StrokeGroup; part: StrokeGroup; info?: PartInfo; lang: string }) {
   const Tile = info?.href ? "a" : "span";

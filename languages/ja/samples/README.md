@@ -8,3 +8,12 @@ CC BY-SA 4.0. JSON conversion by [jmdict-simplified](https://github.com/scriptin
 The excerpts come from the pinned 2026-11-30 dictionaries. The word and name
 excerpts keep the tags used by the selected entries. The character excerpt
 leaves out dictionary references, query codes and non-Japanese readings.
+
+The KanjiVG excerpt contains seven glyphs from release `r20260714` and
+keeps the original copyright notice. KanjiVG is by Ulrich Apel and is
+used under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+
+The KRADFILE excerpt comes from the pinned jmdict-simplified archive. KRADFILE
+is copyright Michael Raine, James Breen and the Electronic Dictionary Research
+and Development Group and is used under
+[the Group's licence](https://www.edrdg.org/edrdg/licence.html).

@@ -155,6 +155,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     expect(await dictionary.character("猫猫")).toBeUndefined();
     expect(character?.strokes).toMatchObject({
       group: { element: "猫", parts: [{ element: "苗", strokes: ["M 1 1 L 2 2"] }] },
+      paths: ["M 1 1 L 2 2"],
       parts: [{ text: "苗", meaning: "seedling" }],
     });
     expect(character?.variants).toMatchObject([{ text: "貓", kinds: [{ type: "fixture-variant" }] }]);

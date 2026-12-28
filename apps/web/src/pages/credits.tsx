@@ -33,13 +33,14 @@ function IndexTable({ label, columns, children }: { label: string; columns: [str
           ))}
         </TableRow>
       </TableHeader>
-      <TableBody>{children}</TableBody>
+      {children}
     </Table>
   );
 }
 
 const cell = "[overflow-wrap:anywhere] first:pl-0 last:pr-0";
-const entryLink = "font-medium no-underline hover:underline";
+const rowHead = cn(cell, "h-auto py-2 align-top whitespace-normal");
+const entryLink = "no-underline hover:underline";
 
 /**
  * An entry's page: every other entry in the side column, the current one marked. The column scrolls by itself, so a long
@@ -170,19 +171,21 @@ export function ModelsPage({ models, current }: { models: Credit[]; current?: st
           <p className="text-sm text-muted-foreground">No model made any of this dataset.</p>
         ) : (
           <IndexTable label="Models by task" columns={["Task", "Model", "Ran"]}>
-            {tasks.flatMap((item) =>
-              item.models.map((model, i) => (
+            {tasks.map((item) => (
+              <TableBody key={item.name} className="not-last:[&_tr:last-child]:border-b">
+                {item.models.map((model, i) => (
                 <TableRow key={model.id} id={model.id} className={cn("target:bg-accent", i < item.models.length - 1 && "border-b-0")}>
                   {i === 0 && (
-                    <TableCell rowSpan={item.models.length} className={cell}>
+                    <TableHead scope={item.models.length > 1 ? "rowgroup" : "row"} rowSpan={item.models.length} className={rowHead}>
                       <Link href={modelPath(model.id)} className={entryLink}>{item.name}</Link>
-                    </TableCell>
+                    </TableHead>
                   )}
                   <TableCell className={cn(cell, "first:pl-2")}><Link href={modelPath(model.id)} className="no-underline hover:underline">{modelName(model)}</Link></TableCell>
                   <TableCell className={cn(cell, "text-muted-foreground")}>{model.producer?.ranAt && shortRunDate(model.producer.ranAt)}</TableCell>
                 </TableRow>
-              )),
-            )}
+                ))}
+              </TableBody>
+            ))}
           </IndexTable>
         )}
       </Index>
@@ -247,9 +250,10 @@ export function SourcesPage({ sources, current }: { sources: Credit[]; current?:
           <section key={group.title} className="flex flex-col gap-1">
             <h2 className="text-lg font-semibold tracking-tight">{group.title}</h2>
             <IndexTable label={group.title} columns={["Source", group.sources.some(({ sentences }) => sentences?.length) ? "Sentences" : "Version", "License"]}>
+              <TableBody>
               {group.sources.map((item) => (
                 <TableRow key={item.id} id={item.id} className="target:bg-accent">
-                  <TableCell className={cell}><Link href={sourcePath(item.id)} className={entryLink}>{item.name}</Link></TableCell>
+                  <TableHead scope="row" className={rowHead}><Link href={sourcePath(item.id)} className={entryLink}>{item.name}</Link></TableHead>
                   <TableCell className={cn(cell, "text-muted-foreground")}>
                     {item.sentences?.length ? (
                       <ul>{item.sentences.map(({ language, count }) => <li key={language}>{sentenceCount(language, count)}</li>)}</ul>
@@ -260,6 +264,7 @@ export function SourcesPage({ sources, current }: { sources: Credit[]; current?:
                   <TableCell className={cn(cell, "text-muted-foreground")}>{licenseLabel(item)}</TableCell>
                 </TableRow>
               ))}
+              </TableBody>
             </IndexTable>
           </section>
         ))}

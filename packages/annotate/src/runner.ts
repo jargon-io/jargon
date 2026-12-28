@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Tiktoken } from "js-tiktoken/lite";
 import o200k from "js-tiktoken/ranks/o200k_base";
 import { auditJournal, Journal, nanosPerDollar, type Result } from "./journal.ts";
@@ -21,12 +22,15 @@ export type Run = {
   prompt: (items: Item[]) => string;
   batchSize: number;
   attempts: number;
+  disableReasoning?: boolean;
 };
 
 const tokenizer = new Tiktoken(o200k);
 const responseBytes = Buffer.byteLength(JSON.stringify(responseFormat));
 const maximumInputTokens = 90_000;
 const maximumOutputTokens = 16_384;
+type RequestLimits = { context: number; output: number };
+const defaultLimits: RequestLimits = { context: maximumInputTokens + maximumOutputTokens, output: maximumOutputTokens };
 
 type Completion = {
   id?: string;
@@ -59,6 +63,7 @@ function request(run: Run, items: Item[]) {
     messages: [{ role: "system", content: run.system }, { role: "user", content: user }],
     response_format: responseFormat,
     max_tokens: outputLimit,
+    ...(run.disableReasoning ? { reasoning: { effort: "none" } } : {}),
     usage: { include: true },
     provider: {
       only: [run.provider],
@@ -76,12 +81,17 @@ function request(run: Run, items: Item[]) {
   return { body, inputLimit, outputEstimate, maximum: costInNanos(priceCeiling, inputLimit, outputLimit) };
 }
 
-function* batches(run: Run, items: Item[], size: number): Generator<Item[]> {
+function fits(call: ReturnType<typeof request>, limits: RequestLimits): boolean {
+  return call.inputLimit <= maximumInputTokens && call.body.max_tokens <= limits.output
+    && call.inputLimit + call.body.max_tokens <= limits.context;
+}
+
+function* batches(run: Run, items: Item[], size: number, limits = defaultLimits): Generator<Item[]> {
   for (let start = 0; start < items.length;) {
     let end = Math.min(start + size, items.length);
     let batch = items.slice(start, end);
     let call = request(run, batch);
-    while (call.inputLimit > maximumInputTokens || call.body.max_tokens > maximumOutputTokens) {
+    while (!fits(call, limits)) {
       if (end - start === 1) throw new Error("One sentence exceeds the request token bounds");
       end = start + Math.ceil((end - start) / 2);
       batch = items.slice(start, end);
@@ -94,26 +104,28 @@ function* batches(run: Run, items: Item[], size: number): Generator<Item[]> {
 
 type EndpointPrice = Partial<Record<keyof Rates, string>> & { min_prompt_tokens?: number };
 
-export async function verifyRoute(run: Run, signal?: AbortSignal): Promise<void> {
+export async function verifyRoute(run: Run, signal?: AbortSignal, send = fetch): Promise<RequestLimits> {
   verifyRun(run);
   const modelPath = run.model.split("/").map(encodeURIComponent).join("/");
   const timeout = AbortSignal.timeout(15_000);
-  const response = await fetch(`https://openrouter.ai/api/v1/models/${modelPath}/endpoints`, {
+  const response = await send(`https://openrouter.ai/api/v1/models/${modelPath}/endpoints`, {
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   if (!response.ok) throw new Error(`OpenRouter endpoint lookup returned HTTP ${response.status}`);
   const { data } = await response.json() as { data?: { endpoints?: {
-    tag: string; supported_parameters: string[]; context_length: number; max_completion_tokens: number;
+    tag: string; supported_parameters: string[]; context_length: number; max_completion_tokens: number | null;
     pricing: EndpointPrice & { overrides?: EndpointPrice[] };
   }[] } };
   const endpoint = data?.endpoints?.find(({ tag }) => tag === run.provider);
-  if (!endpoint || !["response_format", "structured_outputs", "max_tokens"].every((parameter) =>
-    endpoint.supported_parameters.includes(parameter))) {
-    throw new Error("Selected provider does not advertise structured output and a completion token limit");
+  const parameters = ["response_format", "structured_outputs", "max_tokens"];
+  if (run.disableReasoning) parameters.push("reasoning");
+  if (!endpoint || !parameters.every((parameter) => endpoint.supported_parameters.includes(parameter))) {
+    throw new Error("Selected provider does not advertise the configured request parameters");
   }
-  if (!(endpoint.max_completion_tokens >= maximumOutputTokens)
-      || !(endpoint.context_length >= maximumInputTokens + maximumOutputTokens)) {
-    throw new Error("Selected provider's token limits are below the request bounds");
+  const limits = { context: Math.min(defaultLimits.context, endpoint.context_length),
+    output: Math.min(defaultLimits.output, endpoint.max_completion_tokens ?? endpoint.context_length) };
+  for (const batch of batches(run, run.items, run.batchSize)) {
+    if (!fits(request(run, batch), limits)) throw new Error("Estimated batches exceed provider limits. Reduce the batch size and estimate again");
   }
   const prices = [endpoint.pricing, ...(endpoint.pricing.overrides ?? []).filter(({ min_prompt_tokens }) =>
     (min_prompt_tokens ?? 0) <= maximumInputTokens)];
@@ -123,6 +135,7 @@ export async function verifyRoute(run: Run, signal?: AbortSignal): Promise<void>
       throw new Error(`Selected provider's ${kind} price exceeds the pinned rate or is unavailable`);
     }
   }
+  return limits;
 }
 
 function verifyRun(run: Run): void {
@@ -180,11 +193,16 @@ async function getUsage(answer: Completion, generation: string, key: string, sen
   if (usable(answer.usage)) return answer.usage;
   const url = new URL("https://openrouter.ai/api/v1/generation");
   url.searchParams.set("id", generation);
-  const receipt = await send(url, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) });
-  if (receipt.ok) {
-    const { data } = await receipt.json() as { data?: { total_cost?: number; native_tokens_prompt?: number; native_tokens_completion?: number } };
-    const usage = { cost: data?.total_cost, prompt_tokens: data?.native_tokens_prompt, completion_tokens: data?.native_tokens_completion };
-    if (usable(usage)) return usage;
+  for (const delay of [0, 500, 1_000, 2_000]) {
+    if (delay) await sleep(delay);
+    const receipt = await send(url, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) });
+    if (receipt.ok) {
+      const { data } = await receipt.json() as { data?: { total_cost?: number; native_tokens_prompt?: number; native_tokens_completion?: number } };
+      const usage = { cost: data?.total_cost, prompt_tokens: data?.native_tokens_prompt, completion_tokens: data?.native_tokens_completion };
+      if (usable(usage)) return usage;
+    } else if (receipt.status !== 404 && receipt.status !== 429 && receipt.status < 500) {
+      break;
+    }
   }
   throw new Error("OpenRouter did not report a usable charge. The reservation remains in the journal");
 }
@@ -226,7 +244,7 @@ export function writeRecords(path: string, rows: Iterable<unknown>): void {
 
 function fingerprint(run: Run) {
   return hash(JSON.stringify([run.model, run.provider, run.rates, run.system, run.promptVersion,
-    run.inputVersion, run.lexiconVersion, hash(run.prompt(run.items.slice(0, 1))), responseFormat,
+    run.inputVersion, run.lexiconVersion, hash(run.prompt(run.items.slice(0, 1))), responseFormat, run.disableReasoning ?? false,
     run.items.map(({ text }) => hash(text))]));
 }
 
@@ -235,7 +253,7 @@ export function auditRun(run: Run, path: string) {
 }
 
 export async function annotate(
-  run: Run, options: { budget: number; journal: string; output: string; apiKey: string; signal?: AbortSignal }, send = fetch,
+  run: Run, options: { budget: number; journal: string; output: string; apiKey: string; signal?: AbortSignal; limits?: RequestLimits }, send = fetch,
 ) {
   verifyRun(run);
   const cap = Math.floor(options.budget * nanosPerDollar);
@@ -253,7 +271,7 @@ export async function annotate(
         return !journal.records.has(key) && (journal.attempts.get(key) ?? 0) <= round;
       });
       const size = Math.max(1, Math.ceil(run.batchSize / 2 ** round));
-      for (const batch of batches(run, pending, size)) {
+      for (const batch of batches(run, pending, size, options.limits)) {
         options.signal?.throwIfAborted();
         const call = request(run, batch);
         const id = randomUUID();

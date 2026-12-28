@@ -5,7 +5,7 @@ The runner reads a pinned Japanese sample and writes one annotation per sentence
 ## Inputs
 
 - `input.json` holds `dataset`, per-corpus `counts`, `sources`, `samples`, `lexicon` and `grammar`. The types in `src/annotation.ts` describe the fields. Pin the sample and retain source licenses and attributions. Mark the gold subset with `gold: true`. Include analyzer lemmas and their readings when available to retrieve candidates for inflected tokens.
-- `plan.json` holds `gold-1`, `gold-2`, `gold-3`, `annotator`, `cheap-1` and `cheap-2`. Each entry gives `model` (full ID), `provider` (endpoint slug), `rates` (`prompt` and `completion` in USD per token and `request` in USD per call), `batchSize` and `attempts`. Choose three gold models from three vendors. The first two give the strong-model agreement measure.
+- `plan.json` holds `gold-1`, `gold-2`, `gold-3`, `annotator`, `cheap-1` and `cheap-2`. Each entry gives `model` (full ID), `provider` (endpoint slug), `rates` (`prompt` and `completion` in USD per token and `request` in USD per call), `batchSize` and `attempts`. Set `disableReasoning: true` when the chosen endpoint supports disabling reasoning. Choose three gold models from three vendors. The first two give the strong-model agreement measure.
 - `baseline.jsonl` holds the rule-based baseline, supplied as a file. Each row has `key`, `text`, `units` and `grammar` for the same sentence. Only `--report` reads this file.
 
 ## Estimate and run

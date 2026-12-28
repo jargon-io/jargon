@@ -7,7 +7,7 @@ import { prepare, type Input, type Lexeme, type Point, type Sample } from "./ann
 
 const runNames = ["gold-1", "gold-2", "gold-3", "annotator", "cheap-1", "cheap-2"] as const;
 type RunName = typeof runNames[number];
-type Model = Pick<Run, "model" | "provider" | "rates" | "batchSize" | "attempts">;
+type Model = Pick<Run, "model" | "provider" | "rates" | "batchSize" | "attempts" | "disableReasoning">;
 type Plan = Record<RunName, Model>;
 
 const { values } = parseArgs({ options: {
@@ -63,8 +63,8 @@ async function main() {
   const goldItems = prepared.items.filter(({ text }) => goldTexts.has(text));
   const inputVersion = hash(inputBytes);
   const runs = new Map<RunName, Run>(runNames.map((name) => {
-    const { model, provider, rates, batchSize, attempts } = plan[name];
-    return [name, { ...prepared, model, provider, rates, batchSize, attempts, inputVersion,
+    const { model, provider, rates, batchSize, attempts, disableReasoning } = plan[name];
+    return [name, { ...prepared, model, provider, rates, batchSize, attempts, disableReasoning, inputVersion,
       items: name.startsWith("gold-") ? goldItems : prepared.items }];
   }));
   const chosen = values.run;
@@ -129,9 +129,9 @@ async function main() {
     const apiKey = process.env.OPENROUTER_API_KEY;
     if (!apiKey || !Number.isFinite(budget) || budget <= 0) throw new Error("Paid runs require an API key and a positive budget");
     const run = runs.get(chosen)!;
-    await verifyRoute(run, stop.signal);
+    const limits = await verifyRoute(run, stop.signal);
     const result = await annotate(run, { budget, journal: join(out, `${chosen}.journal.jsonl`),
-      output: join(out, `${chosen}.jsonl`), apiKey, signal: stop.signal });
+      output: join(out, `${chosen}.jsonl`), apiKey, signal: stop.signal, limits });
     console.log(json(result));
     if (result.records < result.requested) process.exitCode = 2;
   } finally {

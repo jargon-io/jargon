@@ -2,11 +2,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { annotate, auditRun, estimate, hash, scoreExperiment, validate, type Fields, type Run } from "./index.ts";
+import { annotate, auditRun, estimate, hash, scoreExperiment, validate, verifyRoute, type Fields, type Run } from "./index.ts";
 
 const linked = { span: [0, 1], entry: "source/one", sense: 1, reading: "a" } as const;
 const fields: Fields = { units: [{ ...linked, span: [0, 1] }], grammar: [{ point: "point", spans: [[0, 1]] }] };
 const reference = { entries: new Map([["source/one", { senses: 1, readings: ["a"] }]]), points: new Set(["point"]) };
+const run: Run = { model: "model/one", provider: "one", rates: { prompt: 0.000001, completion: 0.000001, request: 0 },
+  items: [{ text: "a", hints: 1 }], system: "Annotate.", promptVersion: "1", lexiconVersion: "1", inputVersion: "1",
+  reference, prompt: () => "a", batchSize: 1, attempts: 2 };
 
 it("validates Unicode spans and rejects links and readings missing from the reference", () => {
   expect(validate(fields, "𐐀", reference)).toEqual(fields);
@@ -19,14 +22,12 @@ it("validates Unicode spans and rejects links and readings missing from the refe
 
 it("reserves before sending, journals a rejected reply, and skips a completed record on resume", async () => {
   const tmp = mkdtempSync(join(tmpdir(), "annotate-"));
-  const run: Run = { model: "model/one", provider: "one", rates: { prompt: 0.000001, completion: 0.000001, request: 0 },
-    items: [{ text: "a", hints: 1 }], system: "Annotate.", promptVersion: "1", lexiconVersion: "1", inputVersion: "1",
-    reference, prompt: () => "a", batchSize: 1, attempts: 2 };
   const reply = (value: unknown, cost?: number) => new Response(JSON.stringify({ id: "id", usage: { cost, prompt_tokens: 3, completion_tokens: 5 },
     choices: [{ finish_reason: "stop", message: { content: JSON.stringify(value) } }] }));
   const send = vi.fn<typeof fetch>();
   send.mockImplementationOnce(async () => reply({ annotations: [] }, 0.0001));
   send.mockImplementationOnce(async () => reply({ annotations: [{ number: 1, ...fields }] }));
+  send.mockImplementationOnce(async () => new Response(null, { status: 404 }));
   send.mockImplementationOnce(async () => new Response(JSON.stringify({ data: {
     total_cost: 0.0001, native_tokens_prompt: 3, native_tokens_completion: 5,
   } })));
@@ -41,7 +42,7 @@ it("reserves before sending, journals a rejected reply, and skips a completed re
     expect(auditRun(run, options.journal).calls.map(({ rejected }) => rejected)).toEqual([1, 0]);
     expect(await annotate(run, paid, send)).toMatchObject({ records: 1, spentUsd: 0.0002 });
     expect(new URL(String(send.mock.calls[2]?.[0])).pathname).toBe("/api/v1/generation");
-    expect(send).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenCalledTimes(4);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -63,9 +64,6 @@ it("scores missing and incorrect predictions and reports when two cheap passes a
 
 it("records an overrun and prevents new calls without losing the recorded charge", async () => {
   const tmp = mkdtempSync(join(tmpdir(), "annotate-"));
-  const run: Run = { model: "model/one", provider: "one", rates: { prompt: 0.000001, completion: 0.000001, request: 0 },
-    items: [{ text: "a", hints: 1 }], system: "Annotate.", promptVersion: "1", lexiconVersion: "1", inputVersion: "1",
-    reference, prompt: () => "a", batchSize: 1, attempts: 2 };
   const spend = estimate(run).firstPassCeilingUsd * 2;
   const send = vi.fn<typeof fetch>().mockImplementation(async () => new Response(JSON.stringify({ id: "id",
     usage: { cost: spend, prompt_tokens: 3, completion_tokens: 5 }, choices: [] })));
@@ -78,4 +76,13 @@ it("records an overrun and prevents new calls without losing the recorded charge
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+it("preflights the planned request sizes against a route with a context limit and no separate output limit", async () => {
+  const send = vi.fn<typeof fetch>().mockImplementation(async () => new Response(JSON.stringify({ data: { endpoints: [{
+    tag: "one", supported_parameters: ["response_format", "structured_outputs", "max_tokens"], context_length: 65_536,
+    max_completion_tokens: null, pricing: { prompt: "0.000001", completion: "0.000001" },
+  }] } })));
+  await expect(verifyRoute(run, undefined, send)).resolves.toMatchObject({ context: 65_536 });
+  await expect(verifyRoute({ ...run, disableReasoning: true }, undefined, send)).rejects.toThrow("request parameters");
 });

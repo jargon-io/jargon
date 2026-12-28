@@ -96,17 +96,19 @@ Allow about 2 GiB of additional Postgres storage for the vectors and indexes.
 The release check spent 5 min 35 s building the two vector indexes with 1 GiB
 of index memory and two parallel workers configured. [Release check][embeddings-release-check]
 
-English translations and hidden sentences are outside the search index.
-For the December 5, 2026 Tatoeba snapshot, the build uses a pinned list of
-1,523 hidden sentence references because the snapshot lacks visibility metadata.
+The build selects Japanese sentences with no `sentence_hidden` entry.
+For the December 5, 2026 Tatoeba snapshot, a pinned list supplies the 1,523
+hidden sentence references because the snapshot lacks visibility metadata.
 
 The vectors were made with `google/gemini-embedding-2` from December 5 through
 December 17, 2026 and are available under [CC BY-SA 4.0][embeddings-license].
-To build the pack, download the [vectors file][embeddings-vectors], set
-`DATABASE_URL` and run this command with the built dependency packs.
+To reproduce the released pack, download the [vectors file][embeddings-vectors],
+set `DATABASE_URL` and run this command with the matching `ja` and `tatoeba`
+packs. `--distribution` records the public download URL in the pack.
 
 ```sh
-pnpm pack:embeddings ./packs/embeddings ./packs/ja ./packs/tatoeba ./embeddings-2026-12-17.bin.gz
+pnpm pack:embeddings ./packs/embeddings ./packs/ja ./packs/tatoeba ./embeddings-2026-12-17.bin.gz \
+  --distribution https://github.com/jargon-io/jargon/releases/download/embeddings-2026-12-17/embeddings-2026-12-17.bin.gz
 ```
 
 The build joins the hashes of exact texts to the vectors file without calling

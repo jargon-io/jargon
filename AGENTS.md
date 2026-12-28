@@ -31,6 +31,8 @@ pnpm directly.
 - The build uses pinned files for model outputs. Keep model calls out of the build.
 - Use corpus attributes such as register and tier to choose behavior. Keep corpus names out of code.
 - Keep the app build independent of the data build. Build each pack independently of other packs.
+- A page shows the data and its links. Don't add introductions or text that explains the page.
+- Mark an active link with a color, a background or a border. A change of weight or size moves the text around it.
 - Code is Apache-2.0. Each data source keeps its license. Ship share-alike data in a separate pack.
 - Keep secrets, private hostnames and personal details out of code, docs, fixtures and commit messages.
 - Write commit subjects in the imperative and keep them to 50 characters or fewer. Use the body to explain why.

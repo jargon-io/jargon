@@ -39,6 +39,28 @@ export function selectSources(ctx: QueryContext, ids?: string[]): Source[] {
   return ctx.sources.filter((source) => selected === undefined || selected.has(source.id));
 }
 
+type LanguageCounts = Map<string, { language: string; count: number }[]>;
+
+// The count reads every sentence. A dataset doesn't change once it's loaded, so one count serves all its pages.
+const languageCounts = new WeakMap<QueryContext, Promise<LanguageCounts>>();
+
+async function countLanguages(ctx: QueryContext): Promise<LanguageCounts> {
+  const rows = await ctx.sql<{ source_id: string; language: string; count: number }[]>`
+    SELECT source_id, language, count(*)::int AS count FROM sentence GROUP BY source_id, language ORDER BY source_id, count DESC, language`;
+  const counts: LanguageCounts = new Map();
+  for (const { source_id, language, count } of rows) counts.set(source_id, [...(counts.get(source_id) ?? []), { language, count }]);
+  return counts;
+}
+
+function readLanguages(ctx: QueryContext): Promise<LanguageCounts> {
+  const known = languageCounts.get(ctx);
+  if (known) return known;
+  const read = countLanguages(ctx);
+  languageCounts.set(ctx, read);
+  read.catch(() => languageCounts.delete(ctx));
+  return read;
+}
+
 export async function readSourceList(ctx: QueryContext): Promise<SourceList> {
   const counts = new Map<string, { table: string; rows: number }[]>();
   const rows = await ctx.sql<{ source_id: string; table_name: string; rows: number }[]>`
@@ -49,7 +71,11 @@ export async function readSourceList(ctx: QueryContext): Promise<SourceList> {
     if (sourceCounts) sourceCounts.push(count);
     else counts.set(row.source_id, [count]);
   }
-  return { sources: ctx.sources.map((source) => ({ ...source, rows: counts.get(source.id) ?? [] })) };
+  const languages = await readLanguages(ctx);
+  return { sources: ctx.sources.map((source) => {
+    const sentences = languages.get(source.id);
+    return { ...source, rows: counts.get(source.id) ?? [], ...(sentences && { sentences }) };
+  }) };
 }
 
 export async function readModelList(ctx: QueryContext): Promise<ModelList> {

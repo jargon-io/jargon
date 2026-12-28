@@ -83,6 +83,15 @@
   --role-determiner: var(--fox-yellow);
   --role-particle: var(--fox-green);
   --role-grammar: var(--fox-magenta);
+  /* Code in a prompt or a schema, as the palette's editor themes colour it. `highlight.ts` applies them. They take the roles' colours, so they hold
+     the same contrast on the page and move with them in the high-contrast variant. */
+  --code-heading: var(--role-grammar);
+  --code-input: var(--role-verb);
+  --code-key: var(--role-noun);
+  --code-literal: var(--role-verb);
+  --code-punctuation: var(--muted-foreground);
+  --code-string: var(--role-particle);
+  --code-tag: var(--role-adverb);
   /* A level's hue, from 1, the most common, to 5, the rarest: a well's level block's lit pills and its stretch of the
      curve, one per band, and a row's or a tile's level dots and a sentence's underline under a word, all in the hue of
      the node's level. A calm sequence from green through cyan, blue and magenta to pink, so no level reads as a

@@ -229,6 +229,11 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     const { sources } = await dictionary.sourceList();
     expect(sources.find((source) => source.id === "lexicon")?.rows)
       .toContainEqual({ table: "lexeme", rows: 4 });
+    expect(sources.find((source) => source.id === "lexicon")?.sentences).toBeUndefined();
+    const languages = sources.find((source) => source.id === "examples")?.sentences;
+    expect(languages?.map((item) => item.language).sort()).toEqual(["en", "ja"]);
+    expect(languages?.reduce((sum, item) => sum + item.count, 0))
+      .toBe(sources.find((source) => source.id === "examples")?.rows.find((row) => row.table === "sentence")?.rows);
     expect(await dictionary.modelList()).toMatchObject({
       models: [{ id: "vectors", producer: {
         model: "test/embedding", given: "fixture rows", ranAt: "2026-01-01T00:00:00Z", prompt: "Fixture input",

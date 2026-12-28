@@ -1,11 +1,12 @@
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
+import { get } from "node:http";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
-import type { Dictionary, Entry, SearchResult, SentenceDetail, SentenceSpeech, Source } from "@jargon/db";
+import type { Dictionary, Entry, SearchResult, SentenceDetail, SentenceSpeech, Source, SourceDetail } from "@jargon/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { characterPath, entryPath, grammarPath, modelsPath, sentencePath, sourcePath, sourcesPath } from "../src/links.ts";
+import { characterPath, entryPath, grammarPath, modelPath, modelsPath, sentencePath, sourcePath, sourcesPath } from "../src/links.ts";
 import { render } from "../src/render.tsx";
 import { createApp } from "./app.ts";
 import type { PageDictionary } from "./routes.ts";
@@ -58,17 +59,23 @@ const annotated: SentenceDetail = {
   grammar: [{ slug: "sample-pattern", pattern: "Sample pattern", positions: [1] }],
 };
 const wordsOnly: SentenceDetail = { ...annotated, ref: "words-only", grammar: [], pictures: [] };
+const senses = (id: string, modelName: string): SourceDetail => ({
+  ...source, id, name: `${modelName}: word senses`, kind: "model", rows: [],
+  producer: { modelName, method: "senses.ts", methodVersion: "1", given: "Text", ranAt: "2026-12-17", prompt: `Prompt for ${modelName}:\n\n{{sentence.text}}`, outputSchema: { type: "array" } },
+});
+const listed: SourceDetail[] = [
+  { ...source, rows: [{ table: "sentence_token", rows: 42 }], sentences: [{ language: "es", count: 7 }] },
+  senses("senses-a", "Model A"),
+  senses("senses-b", "Model B"),
+];
 const facet = { all: 0, values: [] };
 const dictionary: PageDictionary = {
   character: async () => undefined,
   grammarPoint: async () => undefined,
   sentence: async (sourceId, ref) => [sentence, annotated, wordsOnly, tatoebaSentence].find((item) => item.sourceId === sourceId && item.ref === ref),
   name: async (sourceId, ref) => sourceId === name.sourceId && ref === name.ref ? name : undefined,
-  sourceList: async () => ({ sources: [{
-    ...source, kind: "model", licenseUrl: "", rows: [{ table: "sentence_token", rows: 42 }],
-    producer: { modelName: "Example model", method: "Example method", methodVersion: "1", given: "Text" },
-  }] }),
-  modelList: async () => ({ models: [{ ...source, kind: "model", rows: [] }] }),
+  sourceList: async () => ({ sources: listed }),
+  modelList: async () => ({ models: listed.filter((item) => item.kind === "model") }),
   word: async (sourceId, ref) => sourceId === entry.sourceId && ref === entry.ref ? entry : undefined,
   home: async () => ({ words: [], characters: [], sources: [] }),
   search: async (query) => ({
@@ -116,7 +123,12 @@ describe("HTTP pages", () => {
     ["/entry/dictionary/missing", 404, /<h1[^>]*>No such entry\.<\/h1>/],
     ["/entry/dictionary/%ZZ", 404, /<h1[^>]*>No such entry\.<\/h1>/],
     [sourcesPath, 200, /<h1[^>]*>Sources<\/h1>/],
-    [modelsPath, 200, /<h2[^>]*>Dictionary<\/h2>/],
+    [modelsPath, 200, /<h1[^>]*>Models<\/h1>/],
+    [modelPath("senses-a"), 200, /<h1[^>]*>Word senses<\/h1>/],
+    [sourcePath("senses-a"), 200, /<h1[^>]*>Word senses<\/h1>/],
+    [sourcePath("dictionary"), 200, /<h1[^>]*>Dictionary<\/h1>/],
+    [modelPath("dictionary"), 404, /<h1[^>]*>No such source\.<\/h1>/],
+    [sourcePath("missing"), 404, /<h1[^>]*>No such source\.<\/h1>/],
     ["/missing", 404, /<h1[^>]*>No such page\.<\/h1>/],
   ])("%s answers %i with its main heading", async (path, status, heading) => {
     ready = true;
@@ -130,7 +142,7 @@ describe("HTTP pages", () => {
     const response = await fetch(`${origin}/entry/dictionary/part%2Fwhole?kind=sentence`, {
       headers: { "Turbo-Frame": "node-list" },
     });
-    expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*href="\/sources#dictionary"[\s\S]*<\/turbo-frame>/);
+    expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*href="\/sources\/dictionary"[\s\S]*<\/turbo-frame>/);
   });
 
   test("serves sentence media with compact controls and omits empty annotation sections", async () => {
@@ -187,16 +199,37 @@ describe("HTTP pages", () => {
     expect(html).toMatch(new RegExp(`<footer[\\s\\S]*href="${sourcePath(tatoeba.id)}"[^>]*>Tatoeba</a>`));
   });
 
-  test("lists a source with its row counts, model, and license text", async () => {
+  test("lists a corpus with its languages and license, and its page has its counts and credit", async () => {
     ready = true;
-    const response = await fetch(origin + sourcesPath);
-    expect(response.status).toBe(200);
-    const html = await response.text();
-    expect(html).toContain('id="dictionary"');
-    expect(html).toContain("42 sentence token");
-    expect(html).toContain("Example model");
-    expect(html).toContain("CC0-1.0");
-    expect(html).toContain("Dictionary attribution");
+    const index = await (await fetch(origin + sourcesPath)).text();
+    expect(index).toMatch(/<h2[^>]*>Corpora<\/h2>[\s\S]*<tr[^>]*id="dictionary"[\s\S]*7 Spanish[\s\S]*CC0 1\.0/);
+    expect(index).toMatch(/href="\/models"[^>]*>1 task</);
+    expect(index).not.toContain("Dictionary attribution");
+    const page = await (await fetch(origin + sourcePath("dictionary"))).text();
+    expect(page).toContain("sentence token");
+    expect(page).toContain("Dictionary attribution");
+    expect(page).toContain("Stated by the source");
+    expect(page).not.toContain('aria-current="page"');
+    expect(page).toMatch(/<a[^>]*href="\/sources\/dictionary"[^>]*aria-current="true"/);
+  });
+
+  test("lists a task once, and its page switches between the models that did it", async () => {
+    ready = true;
+    const index = await (await fetch(origin + modelsPath)).text();
+    expect(index.match(/>Word senses</g)).toHaveLength(1);
+    expect(index).toMatch(/<th[^>]*scope="rowgroup"[^>]*rowSpan="2"[^>]*>[^]*?>Word senses</i);
+    expect(index).toContain(">Dec 17, 2026<");
+    for (const id of ["senses-a", "senses-b"]) expect(index).toMatch(new RegExp(`<tr[^>]*id="${id}"[^>]*>[\\s\\S]*?href="${modelPath(id)}"`));
+    expect(index).not.toContain("Prompt for");
+    const page = await (await fetch(origin + modelPath("senses-b"))).text();
+    expect(page).toContain("<title>Word senses, Model B · Jargon</title>");
+    expect(/<pre[^>]*>(.*?)<\/pre>/s.exec(page)?.[1]?.replace(/<[^>]+>/g, "")).toBe("Prompt for Model B:\n\n{{sentence.text}}");
+    expect(page).toMatch(/<span style="color:var\(--code-input\)">sentence\.text</);
+    expect(page).toMatch(/<span style="color:var\(--code-key\)">type</);
+    expect(page).not.toContain("Prompt for Model A");
+    const tabs = page.match(/<nav aria-label="Models that did this task"[\s\S]*?<\/nav>/)?.[0];
+    expect(tabs?.match(/<a[^>]*aria-current="page"[^>]*>([^<]*)/)?.[1]).toBe("Model B");
+    expect(tabs).toContain(`href="${modelPath("senses-a")}"`);
   });
 
   test("a failed frame request shows the error as a full document", async () => {
@@ -249,6 +282,7 @@ describe("crawler rules and request logs", () => {
       path: "/search",
       status: 200,
       durationMs: expect.any(Number),
+      waitMs: 0,
       userAgent: 'ExampleBot/1.0 "crawler"',
     });
   });
@@ -262,24 +296,172 @@ describe("crawler rules and request logs", () => {
     });
   });
 
-  test("logs a request turned away while all six page slots are occupied", async () => {
-    let release!: () => void;
-    const pending = new Promise<void>((resolve) => { release = resolve; });
-    const home = vi.fn<PageDictionary["home"]>(async (...args) => {
-      await pending;
-      return dictionary.home(...args);
-    });
-    const app = createApp({ dictionary: () => ({ ...dictionary, home }), render: () => "" });
-    const requests = Array.from({ length: 6 }, () => app.request("/"));
-    try {
-      await vi.waitFor(() => expect(home).toHaveBeenCalledTimes(6));
-      expect((await app.request("/search?q=over-limit")).status).toBe(503);
-      expect(console.info).toHaveBeenCalledTimes(1);
-      expect(JSON.parse(String(vi.mocked(console.info).mock.calls[0]?.[0]))).toMatchObject({ path: "/search", status: 503 });
-    } finally {
-      release();
-      await Promise.all(requests);
+  describe("page request queue", () => {
+    afterEach(() => { vi.useRealTimers(); });
+
+    function deferred<T>() {
+      let resolve!: (value: T | PromiseLike<T>) => void;
+      const promise = new Promise<T>((done) => { resolve = done; });
+      return { promise, resolve };
     }
+
+    function saturate() {
+      const slots = Array.from({ length: 6 }, () => deferred<void>());
+      const blocked = slots.values();
+      const home = vi.fn<PageDictionary["home"]>(async (...args) => {
+        await blocked.next().value?.promise;
+        return dictionary.home(...args);
+      });
+      const search = vi.fn(dictionary.search);
+      const currentDictionary = vi.fn((): PageDictionary | undefined => ({ ...dictionary, home, search }));
+      const app = createApp({ dictionary: currentDictionary, render: (view) => view.title });
+      const requests = slots.map(() => app.request("/"));
+      return {
+        app,
+        currentDictionary,
+        home,
+        search,
+        releaseOne: slots[0]!.resolve,
+        async releaseAll() {
+          for (const slot of slots) slot.resolve();
+          await Promise.all(requests);
+        },
+      };
+    }
+
+    function searchLogs() {
+      return vi.mocked(console.info).mock.calls
+        .map(([line]) => JSON.parse(String(line)))
+        .filter((line) => line.path === "/search");
+    }
+
+    async function immediate(response: Response | Promise<Response>) {
+      await vi.advanceTimersByTimeAsync(0);
+      const reply = await Promise.race([response, undefined]);
+      if (!reply) throw new Error("Request did not respond without advancing the queue clock");
+      return reply;
+    }
+
+    test("hands a slot to waiting requests in arrival order and logs the wait", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const { app, home, search, releaseOne, releaseAll } = saturate();
+      const first = app.request("/search?q=first");
+      const second = app.request("/search?q=second");
+      try {
+        await vi.advanceTimersByTimeAsync(100);
+        expect(home).toHaveBeenCalledTimes(6);
+        expect(search).not.toHaveBeenCalled();
+        releaseOne();
+        const newcomer = app.request("/search?q=newcomer");
+        for (const response of await Promise.all([first, second, newcomer])) {
+          expect(response.status).toBe(200);
+        }
+        expect(search.mock.calls.map(([query]) => query)).toEqual(["first", "second", "newcomer"]);
+        expect(searchLogs().map(({ waitMs }) => waitMs)).toEqual([100, 100, 0]);
+        expect(searchLogs()[0].durationMs).toBeGreaterThanOrEqual(100);
+      } finally {
+        await releaseAll();
+      }
+    });
+
+    test("returns the busy page when the two-second wait expires", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const { app, search, releaseAll } = saturate();
+      try {
+        const reply = vi.fn();
+        const queued = Promise.resolve(app.request("/search?q=timeout")).then((response) => {
+          reply();
+          return response;
+        });
+        await vi.advanceTimersByTimeAsync(1999);
+        expect(reply).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        const response = await immediate(queued);
+        expect(response.status).toBe(503);
+        expect(response.headers.get("Retry-After")).toBe("5");
+        expect(await response.text()).toBe("Try again in a few seconds");
+        expect(search).not.toHaveBeenCalled();
+        expect(searchLogs()).toMatchObject([{ status: 503, durationMs: 2000, waitMs: 2000 }]);
+      } finally {
+        await releaseAll();
+      }
+    });
+
+    test("returns the startup page immediately while all six slots are occupied", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const { app, currentDictionary, home, releaseAll } = saturate();
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        expect(home).toHaveBeenCalledTimes(6);
+        currentDictionary.mockReturnValueOnce(undefined);
+        const response = await immediate(app.request("/search?q=starting"));
+        expect(response.status).toBe(503);
+        expect(response.headers.get("Retry-After")).toBe("5");
+        expect(await response.text()).toBe("Jargon is starting");
+        expect(searchLogs()).toMatchObject([{ status: 503, waitMs: 0 }]);
+      } finally {
+        await releaseAll();
+      }
+    });
+
+    test("rejects requests immediately when all 24 waiting places are occupied", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const { app, search, releaseAll } = saturate();
+      const queued = Promise.all(Array.from({ length: 24 }, (_, index) => app.request(`/search?q=${index}`)));
+      try {
+        const response = await immediate(app.request("/search?q=overflow"));
+        expect(response.status).toBe(503);
+        expect(response.headers.get("Retry-After")).toBe("5");
+        expect(await response.text()).toBe("Try again in a few seconds");
+        expect(searchLogs()).toMatchObject([{ status: 503, waitMs: 0 }]);
+        expect(search).not.toHaveBeenCalled();
+      } finally {
+        await releaseAll();
+        await queued;
+      }
+      for (const response of await queued) expect(response.status).toBe(200);
+    });
+
+    test("removes a disconnected HTTP client from the queue without serving it", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const { app, search, releaseOne, releaseAll } = saturate();
+      const arrived = deferred<void>();
+      const handled = deferred<Response>();
+      const server = serve({
+        fetch(request) {
+          const result = app.fetch(request);
+          arrived.resolve();
+          handled.resolve(result);
+          return result;
+        },
+        hostname: "127.0.0.1",
+        port: 0,
+      });
+      let client: ReturnType<typeof get> | undefined;
+      try {
+        await once(server, "listening");
+        const address = server.address();
+        if (!address || typeof address === "string") throw new Error("Server did not bind a port");
+        client = get(`http://127.0.0.1:${address.port}/search?q=disconnect`);
+        const disconnected = once(client, "error");
+        await arrived.promise;
+        const queued = Array.from({ length: 23 }, (_, index) => app.request(`/search?q=${index}`));
+        expect((await immediate(app.request("/search?q=queue-full"))).status).toBe(503);
+        await vi.advanceTimersByTimeAsync(100);
+        client.destroy();
+        expect(await disconnected).toMatchObject([{ code: "ECONNRESET" }]);
+        expect((await handled.promise).status).toBe(499);
+        const replacement = app.request("/search?q=replacement");
+        releaseOne();
+        for (const response of await Promise.all([...queued, replacement])) expect(response.status).toBe(200);
+        expect(search.mock.calls.map(([query]) => query)).not.toContain("disconnect");
+        expect(searchLogs()).toContainEqual(expect.objectContaining({ status: 499, waitMs: 100 }));
+      } finally {
+        client?.destroy();
+        await releaseAll();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
   });
 
   test("skips health checks and static assets, including missing assets", async () => {
@@ -390,7 +572,7 @@ describe("search by meaning", () => {
       expect(html).toContain('href="/search?q=rain" rel="nofollow"');
       expect(html).toContain('href="/search?q=cooking%20in%20the%20kitchen" rel="nofollow"');
       expect(html.match(/href="\/entry\/dictionary\/\d+"/g)).toHaveLength(20);
-      expect(html).toContain(`${modelsPath}#${model.id}`);
+      expect(html).toContain(modelPath(model.id));
       expect(html).not.toContain('aria-label="Characters"');
       for (const title of ["rain", "cooking in the kitchen"]) {
         expect(search).toHaveBeenCalledWith(title, 1, 10, Int8Array.of(127, 0, 0, 0), {}, false);
@@ -517,7 +699,8 @@ test.skipIf(!fixtureUrl || !fixtureId)("serves real pages from the fixture datas
     expect(sourceHtml).toMatch(/<h1[^>]*>Sources<\/h1>/);
     expect(sourceHtml).toContain(`id="${name.sourceId}"`);
     expect(sourceHtml).toContain("CC BY-SA 4.0");
-    expect(sourceHtml).toContain("Electronic Dictionary Research and Development Group");
+    const sourcePage = await fetch(origin + sourcePath(name.sourceId));
+    expect(await sourcePage.text()).toContain("Electronic Dictionary Research and Development Group");
 
     const character = await database.current()?.character("一");
     const grammar = await database.current()?.grammarPoint("です");

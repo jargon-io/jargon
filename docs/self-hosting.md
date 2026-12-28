@@ -61,7 +61,9 @@ After a crash or power loss, run
   every 5 seconds.
 - Page requests: `web` writes one JSON line to standard output per request,
   including requests turned away with `503`. Each `page_request` line records
-  the start time, method, path, status, duration in milliseconds and user agent.
+  the start time, method, path, status, total duration, time waiting for a page
+  slot (`waitMs`) and user agent. Both times are in milliseconds. A client that
+  disconnects while waiting is logged with status `499`.
   It omits query strings, IP addresses and cookies. Health checks, `robots.txt`
   and static assets are skipped. Set `JARGON_REQUEST_LOG: "0"` in the `web`
   service's environment to turn off page request logging.

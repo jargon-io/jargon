@@ -52,12 +52,13 @@ it("unpacks only regular top-level pack files", async () => {
   const nested = join(work.path, "nested.copy.zst");
   await mkdir(nested);
   await writeFile(join(nested, "source.copy.zst"), "nested");
+  await writeFile(join(work.path, "outside.copy.zst"), "outside");
   await writeFile(join(work.path, "extra.txt"), "extra");
   await symlink("extra.txt", join(work.path, "symlink.copy.zst"));
   await link(join(work.path, "source.copy.zst"), join(work.path, "hardlink.copy.zst"));
   execFileSync("tar", ["-cPf", archive, "-C", work.path, "manifest.json", "source.copy.zst",
     "nested.copy.zst", "extra.txt", "symlink.copy.zst", "hardlink.copy.zst",
-    "-C", nested, "../source.copy.zst"]);
+    "-C", nested, "../outside.copy.zst"]);
 
   const destination = join(work.path, "destination");
   await mkdir(destination);

@@ -1,0 +1,520 @@
+32	jmdict	24	0	{"info":["place physically distant from both speaker and listener"],"related":[["どこ",1],["ここ",1],["そこ",1]]}
+33	jmdict	24	1	\N
+41	jmdict	29	0	{"info":["someone or something distant from both speaker and listener, or situation unfamiliar to both speaker and listener"],"related":[["どの"],["この",1],["その",1]]}
+397	jmdict	253	0	{"info":["indicates starting location or time, or point of separation; as ...～...まで when setting a scope"]}
+398	jmdict	253	1	{"info":["indicates passage or transit"]}
+632	jmdict	359	0	\N
+807	jmdict	454	0	{"info":["after a person's name (or position, etc.)"],"related":[["様","さま・1",1]]}
+808	jmdict	454	1	{"info":["usu. after a noun or sometimes na-adjective"]}
+823	jmdict	462	0	{"info":["with neg. verb or adjective"]}
+989	jmdict	566	0	{"info":["after -masu stem or adj. stem"]}
+1028	jmdict	585	0	{"info":["something or someone distant from the speaker, close to the listener; actions of the listener, or ideas expressed or understood by the listener"],"related":[["この",1],["あの"],["どの"]]}
+1029	jmdict	585	1	{"info":["preceding a number"]}
+1049	jmdict	598	0	{"info":["indicating an item or person near the listener, the action of the listener, or something on their mind"],"related":[["これ",1],["あれ",1],["どれ",1]]}
+1050	jmdict	598	1	\N
+1149	jmdict	662	0	\N
+1283	jmdict	731	0	{"info":["marks hypothetical condition"]}
+1284	jmdict	731	1	\N
+1323	jmdict	743	0	{"info":["とっても is more emphatic"]}
+1324	jmdict	743	1	{"info":["before a negative form"]}
+1363	jmdict	767	0	{"related":[["こう",1],["そう",1],["ああ"]]}
+1652	jmdict	940	0	{"info":["ピッカピカ and ビカビカ are more emphatic"]}
+1653	jmdict	940	1	\N
+1815	jmdict	1023	0	\N
+1942	jmdict	1092	0	{"info":["with a conditional sentence"]}
+1956	jmdict	1103	0	\N
+2053	jmdict	1153	0	\N
+2054	jmdict	1153	1	\N
+2531	jmdict	1546	0	{"related":[["アニメーション"]]}
+2922	jmdict	1875	0	{"languageSource":[{"lang":"ita","full":true,"wasei":false,"text":"Italia"}]}
+4732	jmdict	3421	0	\N
+4733	jmdict	3421	1	{"related":[["カレーライス"]]}
+5244	jmdict	3831	0	\N
+5245	jmdict	3831	1	\N
+5279	jmdict	3860	0	\N
+5684	jmdict	4203	0	\N
+5794	jmdict	4292	0	\N
+5795	jmdict	4292	1	{"related":[["ジェットコースター"]]}
+5838	jmdict	4323	0	{"languageSource":[{"lang":"eng","full":true,"wasei":false,"text":"coffee"},{"lang":"dut","full":true,"wasei":false,"text":"koffie"}]}
+6263	jmdict	4694	0	{"related":[["コンビニエンスストア"]]}
+6396	jmdict	4807	0	\N
+6616	jmdict	5001	0	\N
+6733	jmdict	5108	0	{"languageSource":[{"lang":"por","full":true,"wasei":false,"text":"salada"},{"lang":"dut","full":true,"wasei":false,"text":"salade"}]}
+6819	jmdict	5187	0	\N
+7126	jmdict	5440	0	{"info":["also written as 襯衣"]}
+7127	jmdict	5440	1	\N
+7410	jmdict	5676	0	\N
+8764	jmdict	6743	0	\N
+9200	jmdict	7068	0	\N
+10004	jmdict	7760	0	\N
+10169	jmdict	7892	0	\N
+11978	jmdict	9391	0	{"related":[["ビルディング"]]}
+12020	jmdict	9428	0	{"languageSource":[{"lang":"ita","full":true,"wasei":false,"text":null}]}
+12021	jmdict	9428	1	{"antonym":[["フォルテ"]]}
+12042	jmdict	9448	0	{"languageSource":[{"lang":"ita","full":true,"wasei":false,"text":null}]}
+12043	jmdict	9448	1	\N
+13013	jmdict	10220	0	\N
+13014	jmdict	10220	1	\N
+13205	jmdict	10367	0	\N
+13683	jmdict	10775	0	\N
+13919	jmdict	10971	0	\N
+13920	jmdict	10971	1	\N
+14278	jmdict	11249	0	{"related":[["マイクロホン"]]}
+14344	jmdict	11299	0	\N
+14345	jmdict	11299	1	\N
+15391	jmdict	12197	0	{"languageSource":[{"lang":"chi","full":true,"wasei":false,"text":"lāmiàn"}]}
+15399	jmdict	12204	0	{"related":[["ライスカレー"]]}
+15404	jmdict	12209	0	\N
+15555	jmdict	12337	0	\N
+16222	jmdict	12878	0	\N
+16830	jmdict	13370	0	\N
+16831	jmdict	13370	1	\N
+17140	jmdict	13599	0	\N
+17141	jmdict	13599	1	\N
+17545	jmdict	13888	0	\N
+17546	jmdict	13888	1	\N
+17555	jmdict	13895	0	\N
+17556	jmdict	13895	1	\N
+17576	jmdict	13913	0	\N
+17577	jmdict	13913	1	{"info":["after -masu stem of verb"]}
+17585	jmdict	13920	0	\N
+17586	jmdict	13920	1	\N
+17591	jmdict	13922	0	\N
+17605	jmdict	13929	0	\N
+17606	jmdict	13929	1	\N
+18055	jmdict	14277	0	{"info":["壱, 弌 and 壹 are used in legal documents"]}
+18056	jmdict	14277	1	\N
+18776	jmdict	14771	0	\N
+18777	jmdict	14771	1	\N
+19335	jmdict	15142	0	{"info":["呑む refers to swallowing whole or gulping down"]}
+19336	jmdict	15142	1	\N
+19597	jmdict	15338	0	\N
+19598	jmdict	15338	1	\N
+19690	jmdict	15412	0	\N
+19691	jmdict	15412	1	{"info":["as お運びになる, お運び下さる, etc."]}
+19821	jmdict	15515	0	\N
+19829	jmdict	15523	0	\N
+19830	jmdict	15523	1	\N
+19884	jmdict	15573	0	\N
+19885	jmdict	15573	1	\N
+19897	jmdict	15580	0	\N
+19986	jmdict	15651	0	\N
+19987	jmdict	15651	1	\N
+20261	jmdict	15858	0	{"related":[["ニホンザル"]]}
+20262	jmdict	15858	1	\N
+20461	jmdict	16006	0	\N
+20462	jmdict	16006	1	\N
+20868	jmdict	16300	0	\N
+20869	jmdict	16300	1	{"related":[["黄色い声"]]}
+21100	jmdict	16491	0	\N
+21101	jmdict	16491	1	\N
+21131	jmdict	16505	0	\N
+21132	jmdict	16505	1	\N
+21269	jmdict	16595	0	{"antonym":[["上手","じょうず・1",1]]}
+21270	jmdict	16595	1	\N
+21617	jmdict	16888	0	\N
+21618	jmdict	16888	1	\N
+21695	jmdict	16940	0	\N
+21696	jmdict	16940	1	\N
+22209	jmdict	17352	0	\N
+22378	jmdict	17488	0	\N
+22379	jmdict	17488	1	\N
+22436	jmdict	17528	0	\N
+22518	jmdict	17598	0	{"related":[["お菓子","おかし"]]}
+22557	jmdict	17628	0	\N
+22558	jmdict	17628	1	\N
+22837	jmdict	17841	0	{"info":["逢う may indicate intimacy or emotion, 遭う undesirability"]}
+22838	jmdict	17841	1	{"info":["esp. 遭う when in kanji"]}
+22987	jmdict	17954	0	\N
+22988	jmdict	17954	1	\N
+23305	jmdict	18195	0	\N
+23379	jmdict	18256	0	\N
+23380	jmdict	18256	1	\N
+23395	jmdict	18257	0	\N
+23396	jmdict	18257	1	\N
+23867	jmdict	18604	0	\N
+23868	jmdict	18604	1	\N
+23959	jmdict	18669	0	\N
+23977	jmdict	18685	0	\N
+24914	jmdict	19360	0	\N
+24915	jmdict	19360	1	\N
+25095	jmdict	19481	0	\N
+25096	jmdict	19481	1	\N
+25106	jmdict	19484	0	\N
+25107	jmdict	19484	1	\N
+25116	jmdict	19489	0	\N
+25117	jmdict	19489	1	\N
+25374	jmdict	19674	0	\N
+25375	jmdict	19674	1	\N
+25423	jmdict	19713	0	\N
+25424	jmdict	19713	1	\N
+25647	jmdict	19880	0	\N
+25648	jmdict	19880	1	\N
+25758	jmdict	19948	0	\N
+25846	jmdict	20013	0	\N
+25847	jmdict	20013	1	\N
+25895	jmdict	20053	0	\N
+25896	jmdict	20053	1	\N
+26190	jmdict	20282	0	{"info":["trad. polite in ref. to someone of equal or lower status, now oft. regarded as rude or distant"]}
+26191	jmdict	20282	1	{"info":["used by wives addressing their husbands"]}
+26250	jmdict	20322	0	\N
+26251	jmdict	20322	1	\N
+26547	jmdict	20560	0	\N
+26548	jmdict	20560	1	\N
+26680	jmdict	20640	0	\N
+27194	jmdict	21048	0	\N
+27195	jmdict	21048	1	{"info":["usu. ぎゅう"],"related":[["牛肉"]]}
+27835	jmdict	21584	0	\N
+27836	jmdict	21584	1	\N
+28521	jmdict	22064	0	\N
+28522	jmdict	22064	1	\N
+28580	jmdict	22109	0	{"related":[["お金"]]}
+28581	jmdict	22109	1	\N
+29178	jmdict	22547	0	{"info":["sometimes considered male language; referring to someone of equal or lower status"]}
+29179	jmdict	22547	1	{"info":["orig. meaning"]}
+30060	jmdict	23221	0	\N
+30061	jmdict	23221	1	\N
+30165	jmdict	23275	0	\N
+30166	jmdict	23275	1	{"related":[["結局のところ"]]}
+30179	jmdict	23281	0	\N
+30606	jmdict	23621	0	\N
+30607	jmdict	23621	1	{"related":[["みっこくしゃ"]]}
+30701	jmdict	23698	0	\N
+30702	jmdict	23698	1	\N
+30711	jmdict	23705	0	\N
+30712	jmdict	23705	1	\N
+30725	jmdict	23712	0	\N
+30726	jmdict	23712	1	\N
+30950	jmdict	23849	0	\N
+30951	jmdict	23849	1	\N
+31395	jmdict	24221	0	{"related":[["言語"]]}
+31396	jmdict	24221	1	\N
+31466	jmdict	24269	0	{"info":["of things, not people"]}
+31467	jmdict	24269	1	\N
+31750	jmdict	24482	0	\N
+31973	jmdict	24658	0	{"info":["the receiver is the speaker or someone close to the speaker"]}
+31974	jmdict	24658	1	{"info":["often as くれてやる; shows mild disdain for the receiver"],"related":[["くれてやる"]]}
+32116	jmdict	24759	0	{"info":["usu. before a term with an on-yomi reading"],"related":[["御","お"]]}
+32117	jmdict	24759	1	{"info":["after a noun indicating a person"]}
+32186	jmdict	24803	0	{"related":[["ごめんなさい"]]}
+32187	jmdict	24803	1	{"related":[["ごめんください",1]]}
+32233	jmdict	24827	0	\N
+32234	jmdict	24827	1	\N
+32454	jmdict	25006	0	\N
+32455	jmdict	25006	1	\N
+33014	jmdict	25444	0	{"antonym":[["嫌い",1]]}
+33015	jmdict	25444	1	\N
+33132	jmdict	25536	0	\N
+33466	jmdict	25792	0	\N
+33467	jmdict	25792	1	\N
+33665	jmdict	25942	0	{"related":[["脈石"]]}
+33683	jmdict	25959	0	\N
+33684	jmdict	25959	1	\N
+33733	jmdict	25996	0	{"antonym":[["低い",1]]}
+33734	jmdict	25996	1	\N
+34248	jmdict	26395	0	\N
+34249	jmdict	26395	1	\N
+34446	jmdict	26534	0	{"related":[["そこ",1],["あそこ",1],["どこ",1]]}
+34447	jmdict	26534	1	\N
+34453	jmdict	26537	0	\N
+34454	jmdict	26537	1	\N
+35236	jmdict	27137	0	\N
+35237	jmdict	27137	1	{"info":["oft. as …で済む"]}
+35295	jmdict	27178	0	\N
+35296	jmdict	27178	1	{"info":["billiards slang"]}
+35402	jmdict	27265	0	{"info":["usu. of inanimate objects"],"related":[["居る","いる・1",1]]}
+35403	jmdict	27265	1	\N
+35836	jmdict	27582	0	{"related":[["お皿"]]}
+35837	jmdict	27582	1	\N
+36338	jmdict	27960	0	\N
+36425	jmdict	28037	0	\N
+36426	jmdict	28037	1	\N
+36559	jmdict	28130	0	\N
+36560	jmdict	28130	1	\N
+36661	jmdict	28188	0	\N
+36662	jmdict	28188	1	\N
+36887	jmdict	28357	0	\N
+36888	jmdict	28357	1	\N
+36908	jmdict	28365	0	\N
+37259	jmdict	28640	0	{"info":["esp. 止める, 停める"]}
+37260	jmdict	28640	1	{"info":["esp. 止める, 停める"]}
+37325	jmdict	28684	0	{"info":["slightly formal or feminine"]}
+37609	jmdict	28921	0	\N
+37610	jmdict	28921	1	\N
+37786	jmdict	29073	0	\N
+37787	jmdict	29073	1	\N
+37885	jmdict	29143	0	{"info":["刻 signifies a time of day; 秋 signifies an important time"]}
+37886	jmdict	29143	1	\N
+37900	jmdict	29151	0	\N
+37901	jmdict	29151	1	\N
+38197	jmdict	29379	0	{"related":[["公転"]]}
+38198	jmdict	29379	1	\N
+38304	jmdict	29467	0	{"info":["漆 is used in legal documents"]}
+38704	jmdict	29771	0	\N
+38705	jmdict	29771	1	\N
+38801	jmdict	29847	0	\N
+38802	jmdict	29847	1	\N
+39364	jmdict	30246	0	{"info":["occ. pronounced た when a prefix"],"related":[["お手","おて・1",1]]}
+39365	jmdict	30246	1	{"related":[["お手","おて・3",3]]}
+39461	jmdict	30305	0	\N
+39462	jmdict	30305	1	\N
+39513	jmdict	30339	0	\N
+39514	jmdict	30339	1	\N
+40110	jmdict	30783	0	\N
+40111	jmdict	30783	1	{"info":["occ. written 卒える"]}
+40207	jmdict	30855	0	\N
+40654	jmdict	31208	0	\N
+40655	jmdict	31208	1	\N
+40781	jmdict	31300	0	{"antonym":[["入る","はいる・1",1]]}
+40782	jmdict	31300	1	\N
+41160	jmdict	31573	0	\N
+41712	jmdict	31978	0	\N
+41713	jmdict	31978	1	\N
+42222	jmdict	32365	0	\N
+42223	jmdict	32365	1	\N
+42559	jmdict	32603	0	\N
+42599	jmdict	32633	0	\N
+42600	jmdict	32633	1	\N
+42673	jmdict	32649	0	{"related":[["手を上げる",1],["挙げる",9]],"antonym":[["下げる",2]]}
+42674	jmdict	32649	1	\N
+42838	jmdict	32748	0	{"antonym":[["下手","へた・1",1]]}
+42839	jmdict	32748	1	\N
+43142	jmdict	32979	0	\N
+43150	jmdict	32985	0	\N
+43305	jmdict	33096	0	\N
+43306	jmdict	33096	1	{"related":[["蒸気船"],["蒸気機関車"]]}
+43515	jmdict	33229	0	\N
+43516	jmdict	33229	1	\N
+43731	jmdict	33399	0	{"related":[["眠る",1]]}
+43732	jmdict	33399	1	\N
+44065	jmdict	33637	0	\N
+44066	jmdict	33637	1	{"info":["esp. 杜"],"related":[["鎮守の杜"]]}
+44084	jmdict	33650	0	{"antonym":[["浅い",1]]}
+44085	jmdict	33650	1	\N
+44409	jmdict	33897	0	\N
+45016	jmdict	34382	0	\N
+45147	jmdict	34466	0	{"related":[["湯","ゆ・1",1]]}
+45148	jmdict	34466	1	\N
+45711	jmdict	34888	0	\N
+45712	jmdict	34888	1	\N
+46496	jmdict	35442	0	\N
+46497	jmdict	35442	1	{"info":["mostly archaic or in ref. to fruits, vegetables and traffic lights"]}
+46506	jmdict	35449	0	\N
+46625	jmdict	35541	0	\N
+46626	jmdict	35541	1	\N
+46695	jmdict	35590	0	\N
+46696	jmdict	35590	1	\N
+47236	jmdict	35924	0	\N
+47433	jmdict	36071	0	\N
+47434	jmdict	36071	1	\N
+47683	jmdict	36262	0	\N
+47684	jmdict	36262	1	{"info":["suffix used with the names of rivers"]}
+47788	jmdict	36349	0	\N
+47789	jmdict	36349	1	\N
+47805	jmdict	36361	0	\N
+48014	jmdict	36509	0	\N
+48015	jmdict	36509	1	\N
+48440	jmdict	36853	0	\N
+50025	jmdict	38036	0	\N
+50613	jmdict	38437	0	\N
+50614	jmdict	38437	1	\N
+51676	jmdict	39193	0	{"related":[["お里が知れる"]]}
+51677	jmdict	39193	1	{"info":["usu. in the negative"],"related":[["気が知れない"],["得体の知れない"]]}
+51855	jmdict	39327	0	\N
+51856	jmdict	39327	1	\N
+51870	jmdict	39331	0	\N
+52048	jmdict	39465	0	\N
+52049	jmdict	39465	1	\N
+53533	jmdict	40507	0	{"antonym":[["高い",1]]}
+53534	jmdict	40507	1	\N
+54122	jmdict	40941	0	\N
+54123	jmdict	40941	1	\N
+54711	jmdict	41408	0	\N
+54745	jmdict	41438	0	\N
+54746	jmdict	41438	1	{"related":[["電話機"]]}
+55062	jmdict	41653	0	\N
+55263	jmdict	41807	0	\N
+56396	jmdict	42633	0	\N
+56397	jmdict	42633	1	\N
+57001	jmdict	43063	0	{"antonym":[["易しい"]]}
+57002	jmdict	43063	1	{"info":["softer than 無理"]}
+57554	jmdict	43507	0	{"antonym":[["出る",1]]}
+57555	jmdict	43507	1	\N
+57834	jmdict	43706	0	\N
+57835	jmdict	43706	1	\N
+58110	jmdict	43917	0	{"info":["orig. written 乃 or 之"]}
+58111	jmdict	43917	1	\N
+58127	jmdict	43925	0	\N
+58128	jmdict	43925	1	\N
+58495	jmdict	44200	0	\N
+58496	jmdict	44200	1	\N
+58633	jmdict	44302	0	\N
+58634	jmdict	44302	1	\N
+58786	jmdict	44410	0	\N
+58787	jmdict	44410	1	\N
+58980	jmdict	44550	0	\N
+58981	jmdict	44550	1	\N
+59845	jmdict	45182	0	{"related":[["彼女",1]]}
+59846	jmdict	45182	1	{"related":[["彼氏",1]]}
+59857	jmdict	45188	0	{"related":[["彼","かれ・1",1]]}
+59858	jmdict	45188	1	{"related":[["彼氏",1]]}
+60309	jmdict	45528	0	\N
+60310	jmdict	45528	1	\N
+61892	jmdict	46755	0	\N
+61893	jmdict	46755	1	\N
+62371	jmdict	47100	0	\N
+62372	jmdict	47100	1	\N
+63574	jmdict	48043	0	\N
+63575	jmdict	48043	1	\N
+63864	jmdict	48272	0	{"related":[["父",1]]}
+64120	jmdict	48457	0	\N
+64121	jmdict	48457	1	{"info":["often 私の方, あなたの方, etc."]}
+64395	jmdict	48679	0	\N
+64396	jmdict	48679	1	\N
+64642	jmdict	48885	0	\N
+64643	jmdict	48885	1	{"info":["when addressing a young boy"]}
+64735	jmdict	48956	0	\N
+64736	jmdict	48956	1	\N
+65408	jmdict	49428	0	\N
+65409	jmdict	49428	1	{"info":["with verb in the negative"]}
+65692	jmdict	49658	0	\N
+65693	jmdict	49658	1	\N
+65938	jmdict	49822	0	\N
+65939	jmdict	49822	1	\N
+66253	jmdict	50045	0	\N
+66254	jmdict	50045	1	\N
+66373	jmdict	50134	0	\N
+66374	jmdict	50134	1	\N
+66565	jmdict	50266	0	\N
+66566	jmdict	50266	1	{"info":["follows a verb in \\"-te\\" form"]}
+66852	jmdict	50486	0	\N
+66853	jmdict	50486	1	\N
+67104	jmdict	50684	0	\N
+67964	jmdict	51371	0	{"related":[["欲しがる"]]}
+67965	jmdict	51371	1	{"info":["after the -te form of a verb"]}
+68012	jmdict	51408	0	\N
+68013	jmdict	51408	1	{"info":["after the -te form of a verb"],"related":[["行ってくる",2]]}
+68946	jmdict	52040	0	\N
+68947	jmdict	52040	1	\N
+69112	jmdict	52166	0	\N
+69947	jmdict	52812	0	\N
+69948	jmdict	52812	1	\N
+71031	jmdict	53633	0	\N
+71032	jmdict	53633	1	\N
+71834	jmdict	54190	0	{"related":[["ある",1]]}
+71835	jmdict	54190	1	\N
+71843	jmdict	54193	0	\N
+71975	jmdict	54277	0	{"related":[["来る",1]]}
+71976	jmdict	54277	1	\N
+72039	jmdict	54316	0	\N
+72052	jmdict	54324	0	{"info":["参 is used in legal documents"]}
+72260	jmdict	54454	0	\N
+72261	jmdict	54454	1	\N
+72505	jmdict	54603	0	\N
+72610	jmdict	54664	0	\N
+72631	jmdict	54681	0	{"info":["something or someone close to the speaker (including the speaker), or ideas expressed by the speaker"],"related":[["その",1],["あの"],["どの"]]}
+72632	jmdict	54681	1	{"info":["in ref. to a stretch of time or date"]}
+72823	jmdict	54811	0	\N
+72824	jmdict	54811	1	\N
+72880	jmdict	54851	0	\N
+72881	jmdict	54851	1	\N
+73205	jmdict	55049	0	\N
+73236	jmdict	55070	0	\N
+73237	jmdict	55070	1	\N
+73384	jmdict	55174	0	\N
+73385	jmdict	55174	1	{"info":["esp. 歌う, 詠う"]}
+73655	jmdict	55317	0	\N
+73656	jmdict	55317	1	\N
+74011	jmdict	55545	0	\N
+74012	jmdict	55545	1	\N
+74293	jmdict	55723	0	\N
+74294	jmdict	55723	1	{"related":[["桜色"]]}
+74946	jmdict	56136	0	{"info":["造る usu. for large-scale building, manufacturing, etc.; 創る usu. for creating"]}
+74947	jmdict	56136	1	\N
+76281	jmdict	56916	0	{"info":["also いい (all senses)"],"related":[["いい",1]]}
+76282	jmdict	56916	1	{"related":[["いい",2]]}
+76288	jmdict	56918	0	{"info":["usu. after the -masu stem of a verb"],"related":[["様だ",1]]}
+76289	jmdict	56918	1	{"info":["usu. after the -masu stem of a verb"]}
+76299	jmdict	56923	0	{"related":[["良い",1]]}
+76300	jmdict	56923	1	\N
+77959	jmdict	58193	0	\N
+77960	jmdict	58193	1	\N
+78867	jmdict	58952	0	{"related":[["だ"]]}
+78870	jmdict	58955	0	{"info":["indicating an item near the speaker, the action of the speaker, or the current topic"],"related":[["それ",1],["あれ",1],["どれ",1]]}
+78871	jmdict	58955	1	{"info":["usu. indicating someone in one's in-group"]}
+108432	jmdict	85073	0	\N
+116704	jmdict	92691	0	\N
+116705	jmdict	92691	1	\N
+116961	jmdict	92909	0	\N
+116962	jmdict	92909	1	{"related":[["みたいだ",1]]}
+117085	jmdict	93016	0	{"info":["after the -masu stem of a verb"]}
+117086	jmdict	93016	1	{"info":["at sentence end"]}
+118279	jmdict	94050	0	{"info":["pronounced わ in modern Japanese"]}
+118280	jmdict	94050	1	\N
+118282	jmdict	94051	0	\N
+118283	jmdict	94051	1	{"info":["literary in modern Japanese; usu. written as ヶ in place names"]}
+118292	jmdict	94052	0	\N
+118293	jmdict	94052	1	{"info":["as ＡもＢも"]}
+118302	jmdict	94054	0	{"info":["used for non-exhaustive lists related to a specific time and place"]}
+118303	jmdict	94054	1	{"info":["after the dictionary form of a verb"],"related":[["や否や",1]]}
+118310	jmdict	94055	0	{"info":["at sentence end"]}
+118311	jmdict	94055	1	{"info":["at the end of a subordinate clause"]}
+118325	jmdict	94056	0	{"info":["indicates location of action"]}
+118326	jmdict	94056	1	{"info":["indicates time of action"]}
+118330	jmdict	94057	0	{"info":["indicates place or time"]}
+118331	jmdict	94057	1	{"info":["indicates direction"]}
+118355	jmdict	94058	0	{"info":["indicates direction or goal; pronounced え in modern Japanese; occ. written as 江"]}
+118356	jmdict	94059	0	\N
+118357	jmdict	94059	1	\N
+118363	jmdict	94061	0	\N
+118364	jmdict	94061	1	{"info":["often ...も...ば...も..."]}
+118373	jmdict	94063	0	{"info":["as …たり…たり, after the -masu stem of verbs"]}
+118374	jmdict	94063	1	{"info":["used adverbially"]}
+118382	jmdict	94065	0	{"info":["at sentence end; used as a request for confirmation or agreement"]}
+118383	jmdict	94065	1	\N
+118388	jmdict	94066	0	{"info":["at sentence-end; indicates certainty, emphasis, contempt, request, warning, etc."]}
+118389	jmdict	94066	1	{"info":["after a noun; used when calling out to someone"]}
+124417	jmdict	99375	0	\N
+124418	jmdict	99375	1	{"info":["usu. indicates one of several reasons"]}
+124689	jmdict	99602	0	{"info":["plain copula"],"related":[["である"],["です"]]}
+129662	jmdict	104085	0	{"info":["concerning the actions of the listener or concerning the ideas expressed or understood by the listener; with a neg. sentence, implies that something isn't as much as one might think"],"related":[["こう",1],["ああ"],["どう"]]}
+129663	jmdict	104085	1	{"info":["used to express agreement with something said"]}
+135541	jmdict	109359	0	{"info":["light imperative; used towards someone of equal or lower standing; after the -masu stem of a verb"],"related":[["なさる"]]}
+137379	jmdict	111034	0	{"info":["attaches to the -masu stem of a verb"]}
+137380	jmdict	111034	1	\N
+142556	jmdict	115589	0	{"info":["verb-negating suffix; may indicate question or invitation with rising intonation"]}
+159313	jmdict	131447	0	{"info":["after the -nai stem of a verb and for サ変 as せ～ぬ(ん)"],"related":[["ない"]]}
+171860	jmdict	143185	0	{"info":["～れる connects to -nai stem of 五段 verbs and to サ変 as さ～れる; ～られる connects to -nai stem of 一段 and カ変 verbs and to サ変 as せ～られる"],"related":[["迷惑の受身","めいわくのうけみ"]]}
+171861	jmdict	143185	1	{"info":["no imperative form, not used on 五段 in modern speech"],"related":[["可能動詞","かのうどうし"]]}
+171864	jmdict	143186	0	{"info":["～せる connects to -nai stem of 五段 verbs and to サ変 as さ～せる; ～させる connects to -nai stem of 一段 and カ変 verbs and to サ変 as せ～させる"]}
+171865	jmdict	143186	1	\N
+180826	jmdict	151238	0	{"info":["だ after certain verb forms; indicates past or completed action"]}
+180827	jmdict	151238	1	{"info":["indicates mild imperative"]}
+180828	jmdict	151239	0	{"info":["forms plain conjunction"]}
+180829	jmdict	151239	1	{"info":["indicates sequential relation"]}
+193004	jmdict	162272	0	{"info":["after the -masu stem of a verb"]}
+199143	jmdict	167859	0	{"info":["usu. before a term with a kun-yomi reading; おん is more formal"],"related":[["御","ご・1",1]]}
+254739	jmnedict	219331	0	\N
+254740	jmnedict	219332	0	\N
+254741	jmnedict	219333	0	\N
+254742	jmnedict	219334	0	\N
+254743	jmnedict	219335	0	\N
+254744	jmnedict	219336	0	\N
+254745	jmnedict	219337	0	\N
+254746	jmnedict	219338	0	\N
+254747	jmnedict	219339	0	\N
+254748	jmnedict	219340	0	\N
+254749	jmnedict	219341	0	\N
+254754	jmnedict	219346	0	\N
+254755	jmnedict	219347	0	\N
+254757	jmnedict	219349	0	\N
+254769	jmnedict	219361	0	\N
+254770	jmnedict	219362	0	\N
+254773	jmnedict	219365	0	\N
+254774	jmnedict	219366	0	\N
+254775	jmnedict	219367	0	\N
+254776	jmnedict	219368	0	\N
+254777	jmnedict	219369	0	\N
+254778	jmnedict	219370	0	\N
+254784	jmnedict	219376	0	\N
+254794	jmnedict	219386	0	\N

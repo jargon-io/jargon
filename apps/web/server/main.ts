@@ -1,0 +1,36 @@
+import { readFile } from "node:fs/promises";
+import { relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { serve } from "@hono/node-server";
+import { render } from "../src/render.tsx";
+import { createApp } from "./app.ts";
+import { openDictionary } from "./startup.ts";
+
+const url = process.env.DATABASE_URL;
+if (!url) throw new Error("Set DATABASE_URL to a database with a loaded dataset.");
+const assetRoot = fileURLToPath(new URL("../client/", import.meta.url));
+const shell = await readFile(new URL("../client/index.html", import.meta.url), "utf8");
+const database = openDictionary(url, process.env.JARGON_DATASET_ID);
+const app = createApp({
+  dictionary: database.current,
+  render: (view) => render(view, shell),
+  assetRoot: relative(process.cwd(), assetRoot),
+});
+const server = serve({
+  fetch: app.fetch,
+  hostname: process.env.HOST ?? "0.0.0.0",
+  port: Number(process.env.PORT ?? 8080),
+});
+
+function stop() {
+  server.close(() => {
+    void database.close();
+  });
+}
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, stop);
+void database.startup.catch((error: unknown) => {
+  console.error("Dictionary startup failed", error);
+  process.exitCode = 1;
+  stop();
+});

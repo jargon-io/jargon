@@ -31,7 +31,7 @@ const sentence: SentenceDetail = {
   pictures: [{ ...speech, mediaId: 2, url: "https://example.org/picture.png", mime: "image/png" }],
 };
 const tatoeba: Source = {
-  ...source, id: "tatoeba", name: "Tatoeba", url: "https://tatoeba.org",
+  ...source, id: "tatoeba", name: "Tatoeba", url: "https://tatoeba.org/en",
   license: "CC-BY-2.0-FR", licenseUrl: "https://creativecommons.org/licenses/by/2.0/fr/",
 };
 const tatoebaSentence: SentenceDetail = {

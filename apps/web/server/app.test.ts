@@ -146,7 +146,7 @@ describe("HTTP pages", () => {
     ready = true;
     const html = await (await fetch(origin + taskPath({ id: "word-senses", language: "ja" }))).text();
     expect(html).toMatch(/<a[^>]*aria-current="page"[^>]*>Model B<\/a>/);
-    expect(html).toContain("Question for senses-b");
+    expect(html).toMatch(/Question for senses-b[^]*Prompt for/);
     expect(html).toContain('href="/sentence/corpus/7"');
   });
 
@@ -237,7 +237,7 @@ describe("HTTP pages", () => {
     expect(index).not.toContain("Prompt for");
     const page = await (await fetch(origin + modelPath("senses-b"))).text();
     expect(page).toContain("<title>Word senses, Model B · Jargon</title>");
-    expect(/<pre[^>]*>(.*?)<\/pre>/s.exec(page)?.[1]?.replace(/<[^>]+>/g, "")).toBe("Prompt for Model B:\n\n{{sentence.text}}");
+    expect(/Prompt<\/h2><pre[^>]*>(.*?)<\/pre>/s.exec(page)?.[1]?.replace(/<[^>]+>/g, "")).toBe("Prompt for Model B:\n\n{{sentence.text}}");
     expect(page).toMatch(/<span style="color:var\(--code-input\)">sentence\.text</);
     expect(page).toMatch(/<span style="color:var\(--code-key\)">type</);
     expect(page).not.toContain("Prompt for Model A");

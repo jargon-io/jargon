@@ -60,7 +60,7 @@ const annotated: SentenceDetail = {
 };
 const senses = (id: string, modelName: string): SourceDetail => ({
   ...source, id, name: `${modelName}: word senses`, kind: "model", rows: [],
-  producer: { modelName, method: "senses.ts", methodVersion: "1", given: "Text", prompt: `Prompt for ${modelName}`, outputSchema: { type: "array" } },
+  producer: { modelName, method: "senses.ts", methodVersion: "1", given: "Text", ranAt: "2026-12-17", prompt: `Prompt for ${modelName}`, outputSchema: { type: "array" } },
 });
 const listed: SourceDetail[] = [
   { ...source, rows: [{ table: "sentence_token", rows: 42 }], sentences: [{ language: "es", count: 7 }] },
@@ -186,7 +186,7 @@ describe("HTTP pages", () => {
   test("lists a corpus with its languages and license, and its page has its counts and credit", async () => {
     ready = true;
     const index = await (await fetch(origin + sourcesPath)).text();
-    expect(index).toMatch(/<h2[^>]*>Corpora<\/h2>[\s\S]*<li id="dictionary"[\s\S]*7 Spanish[\s\S]*CC0 1\.0/);
+    expect(index).toMatch(/<h2[^>]*>Corpora<\/h2>[\s\S]*<tr[^>]*id="dictionary"[\s\S]*7 Spanish[\s\S]*CC0 1\.0/);
     expect(index).toMatch(/href="\/models"[^>]*>1 task</);
     expect(index).not.toContain("Dictionary attribution");
     const page = await (await fetch(origin + sourcePath("dictionary"))).text();
@@ -201,7 +201,9 @@ describe("HTTP pages", () => {
     ready = true;
     const index = await (await fetch(origin + modelsPath)).text();
     expect(index.match(/>Word senses</g)).toHaveLength(1);
-    for (const id of ["senses-a", "senses-b"]) expect(index).toMatch(new RegExp(`<a[^>]*id="${id}"[^>]*href="${modelPath(id)}"|<a[^>]*href="${modelPath(id)}"[^>]*id="${id}"`));
+    expect(index).toMatch(/<th[^>]*scope="rowgroup"[^>]*rowSpan="2"[^>]*>[^]*?>Word senses</i);
+    expect(index).toContain(">Dec 17, 2026<");
+    for (const id of ["senses-a", "senses-b"]) expect(index).toMatch(new RegExp(`<tr[^>]*id="${id}"[^>]*>[\\s\\S]*?href="${modelPath(id)}"`));
     expect(index).not.toContain("Prompt for");
     const page = await (await fetch(origin + modelPath("senses-b"))).text();
     expect(page).toContain("<title>Word senses, Model B · Jargon</title>");

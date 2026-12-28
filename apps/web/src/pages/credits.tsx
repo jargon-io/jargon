@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { licenses, modelPath, sourcePath, type Source } from "../api.ts";
 import { Link } from "../components/ui/link.tsx";
-import { languageName, modelName, modelTasks, runDate, sourceGroups, type Credit } from "../credits.ts";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table.tsx";
+import { languageName, modelName, modelTasks, runDate, shortRunDate, sourceGroups, type Credit } from "../credits.ts";
 import { cn } from "../lib/utils.ts";
 import { modelsPath, sourcesPath } from "../links.ts";
 
@@ -11,36 +12,35 @@ interface NavGroup {
   items: { href: string; label: string; current: boolean }[];
 }
 
-
-/** An index's title and introduction in the side column, its entries beside them. */
-function Index({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
+/** An index: its title, then its tables. */
+function Index({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="grid gap-8 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        <p className="text-sm leading-relaxed text-muted-foreground">{intro}</p>
-      </div>
-      <div className="flex min-w-0 flex-col gap-10">{children}</div>
+    <div className="flex flex-col gap-8">
+      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+      {children}
     </div>
   );
 }
 
-/** One line per entry: its name, and at the right what a reader compares entries by. */
-function IndexList({ label, children }: { label: string; children: ReactNode }) {
-  return <ul aria-label={label} className="border-t text-sm">{children}</ul>;
-}
-
-function IndexRow({ id, href, name, detail, children }: { id?: string; href: string; name: string; detail?: string; children: ReactNode }) {
+/** A table of an index's entries. Its columns have the same widths in every table, so a page with several lines them up. */
+function IndexTable({ label, columns, children }: { label: string; columns: [string, string, string]; children: ReactNode }) {
   return (
-    <li id={id} className="flex flex-col gap-x-6 gap-y-1 border-b py-2.5 target:bg-accent sm:flex-row sm:items-baseline sm:justify-between">
-      <span className="min-w-0">
-        <Link href={href} className="font-medium no-underline hover:underline">{name}</Link>
-        {detail && <span className="block text-muted-foreground">{detail}</span>}
-      </span>
-      <span className="text-muted-foreground sm:shrink-0 sm:max-w-1/2 sm:text-right">{children}</span>
-    </li>
+    <Table aria-label={label} className="table-fixed">
+      <TableHeader>
+        <TableRow>
+          {columns.map((column, i) => (
+            <TableHead key={column} scope="col" className={cn(cell, "font-normal text-muted-foreground", ["w-[35%] sm:w-[42%]", "w-[38%] sm:w-[33%]", "w-[27%] sm:w-[25%]"][i])}>{column}</TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+      {children}
+    </Table>
   );
 }
+
+const cell = "[overflow-wrap:anywhere] first:pl-0 last:pr-0";
+const rowHead = cn(cell, "h-auto py-2 align-top whitespace-normal");
+const entryLink = "no-underline hover:underline";
 
 /**
  * An entry's page: every other entry in the side column, the current one marked. The column scrolls by itself, so a long
@@ -68,7 +68,7 @@ function Entry({ index, groups, title, children }: {
                   <Link
                     href={item.href}
                     aria-current={item.current ? "true" : undefined}
-                    className="block rounded-md px-2 py-1 no-underline hover:bg-accent focus-visible:-outline-offset-2 aria-[current]:bg-accent aria-[current]:font-medium"
+                    className="block rounded-md px-2 py-1 no-underline hover:bg-accent focus-visible:-outline-offset-2 aria-[current]:bg-accent"
                   >
                     {item.label}
                   </Link>
@@ -118,7 +118,9 @@ const sourceNotes: Record<string, string> = {
 
 /** A corpus's languages, the one with the most sentences first: "249,021 Japanese, 238,164 English". */
 const languageList = (sentences: NonNullable<Credit["sentences"]>) =>
-  sentences.map(({ language, count }) => `${count.toLocaleString("en")} ${languageName(language)}`).join(", ");
+  sentences.map(({ language, count }) => sentenceCount(language, count)).join(", ");
+
+const sentenceCount = (language: string, count: number) => `${count.toLocaleString("en")} ${languageName(language)}`;
 
 const licenseLabel = (source: Source) => licenses[source.license]?.name ?? source.license;
 
@@ -152,7 +154,7 @@ function licenseFacts(source: Credit): [string, ReactNode][] {
 const code = "overflow-x-auto rounded-md border p-3 text-xs leading-relaxed whitespace-pre-wrap break-words";
 
 /**
- * Every task a model did in the dataset, a line each with the models that did it. With `current`, that task's page as one
+ * Every task a model did in the dataset, with the models that did it and when. With `current`, that task's page as one
  * model did it: the model, what it was given and the method that ran it, and for a language model the prompt as sent and
  * the JSON Schema its answer was held to. A record credits the source it came from, so it leads here. Other parameters
  * stay in the dataset: a tokenizer's settings say nothing of how a model reasons. A model's ID in the index is its
@@ -164,22 +166,27 @@ export function ModelsPage({ models, current }: { models: Credit[]; current?: st
   const source = task?.models.find(({ id }) => id === current);
   if (!task || !source) {
     return (
-      <Index title="Models" intro="Models did part of the work behind this data. Each task shows the model, the prompt and the method that did it.">
+      <Index title="Models">
         {tasks.length === 0 ? (
           <p className="text-sm text-muted-foreground">No model made any of this dataset.</p>
         ) : (
-          <IndexList label="Models by task">
+          <IndexTable label="Models by task" columns={["Task", "Model", "Ran"]}>
             {tasks.map((item) => (
-              <IndexRow key={item.name} href={modelPath(item.models[0]!.id)} name={item.name}>
+              <TableBody key={item.name} className="not-last:[&_tr:last-child]:border-b">
                 {item.models.map((model, i) => (
-                  <span key={model.id}>
-                    {i > 0 && ", "}
-                    <Link id={model.id} href={modelPath(model.id)} className="no-underline target:bg-accent target:text-foreground hover:underline">{modelName(model)}</Link>
-                  </span>
+                <TableRow key={model.id} id={model.id} className={cn("target:bg-accent", i < item.models.length - 1 && "border-b-0")}>
+                  {i === 0 && (
+                    <TableHead scope={item.models.length > 1 ? "rowgroup" : "row"} rowSpan={item.models.length} className={rowHead}>
+                      <Link href={modelPath(model.id)} className={entryLink}>{item.name}</Link>
+                    </TableHead>
+                  )}
+                  <TableCell className={cn(cell, "first:pl-2")}><Link href={modelPath(model.id)} className="no-underline hover:underline">{modelName(model)}</Link></TableCell>
+                  <TableCell className={cn(cell, "text-muted-foreground")}>{model.producer?.ranAt && shortRunDate(model.producer.ranAt)}</TableCell>
+                </TableRow>
                 ))}
-              </IndexRow>
+              </TableBody>
             ))}
-          </IndexList>
+          </IndexTable>
         )}
       </Index>
     );
@@ -198,7 +205,7 @@ export function ModelsPage({ models, current }: { models: Credit[]; current?: st
               key={item.id}
               href={modelPath(item.id)}
               aria-current={item.id === source.id ? "page" : undefined}
-              className="border-b-2 border-transparent py-2 text-muted-foreground no-underline hover:text-foreground aria-[current]:border-foreground aria-[current]:font-medium aria-[current]:text-foreground"
+              className="border-b-2 border-transparent py-2 text-muted-foreground no-underline hover:text-foreground aria-[current]:border-foreground aria-[current]:text-foreground"
             >
               {modelName(item)}
             </Link>
@@ -229,7 +236,7 @@ export function ModelsPage({ models, current }: { models: Credit[]; current?: st
 }
 
 /**
- * Every source no model made, a line each with its license, and a link to the models page for the rest. With `current`,
+ * Every source no model made, with its license, and a link to the models page for the rest. A corpus shows its languages. With `current`,
  * that source's page: the acknowledgement and license it asks for, what made its rows and how many it made per table.
  */
 export function SourcesPage({ sources, current }: { sources: Credit[]; current?: string }) {
@@ -238,21 +245,33 @@ export function SourcesPage({ sources, current }: { sources: Credit[]; current?:
   const tasks = modelTasks(sources.filter(({ kind }) => kind === "model")).length;
   if (!source) {
     return (
-      <Index title="Sources" intro="The data Jargon is built from, and the license of each source.">
+      <Index title="Sources">
         {groups.map((group) => (
-          <section key={group.title} className="flex flex-col gap-3">
+          <section key={group.title} className="flex flex-col gap-1">
             <h2 className="text-lg font-semibold tracking-tight">{group.title}</h2>
-            <IndexList label={group.title}>
+            <IndexTable label={group.title} columns={["Source", group.sources.some(({ sentences }) => sentences?.length) ? "Sentences" : "Version", "License"]}>
+              <TableBody>
               {group.sources.map((item) => (
-                <IndexRow key={item.id} id={item.id} href={sourcePath(item.id)} name={item.name} detail={item.sentences && languageList(item.sentences)}>{licenseLabel(item)}</IndexRow>
+                <TableRow key={item.id} id={item.id} className="target:bg-accent">
+                  <TableHead scope="row" className={rowHead}><Link href={sourcePath(item.id)} className={entryLink}>{item.name}</Link></TableHead>
+                  <TableCell className={cn(cell, "text-muted-foreground")}>
+                    {item.sentences?.length ? (
+                      <ul>{item.sentences.map(({ language, count }) => <li key={language}>{sentenceCount(language, count)}</li>)}</ul>
+                    ) : (
+                      item.version
+                    )}
+                  </TableCell>
+                  <TableCell className={cn(cell, "text-muted-foreground")}>{licenseLabel(item)}</TableCell>
+                </TableRow>
               ))}
-            </IndexList>
+              </TableBody>
+            </IndexTable>
           </section>
         ))}
         {tasks > 0 && (
-          <section className="flex flex-col gap-3">
+          <section className="flex flex-col gap-2">
             <h2 className="text-lg font-semibold tracking-tight">Made by a model</h2>
-            <p className="text-sm"><Link href={modelsPath}>{tasks === 1 ? "1 task" : `${tasks} tasks`}</Link>, each with its model, prompt and license.</p>
+            <p className="text-sm"><Link href={modelsPath}>{tasks === 1 ? "1 task" : `${tasks} tasks`}</Link></p>
           </section>
         )}
       </Index>

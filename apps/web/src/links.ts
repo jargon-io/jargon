@@ -13,6 +13,11 @@ export const grammarPath = (point: string | { slug: string }) =>
 export const sentencePath = ({ sourceId, ref }: { sourceId: string; ref: string }) =>
   sentencePattern.replace(":source", () => encodeURIComponent(sourceId)).replace(":ref", () => encodeURIComponent(ref));
 
+export function queryLinkRel(href: string, rel?: "prev" | "next"): string | undefined {
+  if (href.includes("?")) return rel ? `${rel} nofollow` : "nofollow";
+  return rel;
+}
+
 export function listHref(url: URL, changes: Record<string, string | number | undefined>): string {
   const params = new URLSearchParams(url.search);
   for (const [key, value] of Object.entries(changes)) {

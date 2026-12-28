@@ -642,27 +642,27 @@ const pagerItemClass = ([none, one, two]: PagerItem["shown"]) =>
 export function Pager({ label, page, path, param }: { label: string; page: Page; path: string; param?: string }) {
   const last = lastPage(page);
   if (last <= 1) return null;
-  const link = (target: number) => ({ href: pageHref(path, target, param), ...listLink });
-  const edge = (target: number, enabled: boolean) => (enabled ? link(target) : { "aria-disabled": true });
+  const edge = (target: number, enabled: boolean, rel: "prev" | "next") =>
+    enabled ? listLink(pageHref(path, target, param), rel) : { "aria-disabled": true, rel };
   return (
     <Pagination aria-label={label}>
       <PaginationContent>
         <PaginationItem>
-          <PaginationPrevious rel="prev" {...edge(page.page - 1, page.page > 1)} />
+          <PaginationPrevious {...edge(page.page - 1, page.page > 1, "prev")} />
         </PaginationItem>
         {pagerItems(page.page, last).map(({ page: p, shown }, i) => (
           <PaginationItem key={p === "gap" ? `gap${i}` : p} className={pagerItemClass(shown)}>
             {p === "gap" ? (
               <PaginationEllipsis />
             ) : (
-              <PaginationLink isActive={p === page.page} {...link(p)}>
+              <PaginationLink isActive={p === page.page} {...listLink(pageHref(path, p, param))}>
                 {p}
               </PaginationLink>
             )}
           </PaginationItem>
         ))}
         <PaginationItem>
-          <PaginationNext rel="next" {...edge(page.page + 1, page.page < last)} />
+          <PaginationNext {...edge(page.page + 1, page.page < last, "next")} />
         </PaginationItem>
       </PaginationContent>
     </Pagination>

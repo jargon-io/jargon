@@ -17,6 +17,8 @@ interface AppOptions {
 
 // Database requests occupy a slot until their reads and rendering finish. Assets and probes bypass the limit.
 const requestLimit = 6;
+const icons = ["/favicon.png", "/icon-192.png"];
+const robots = "User-agent: *\nDisallow: /search\nDisallow: /*?\n";
 
 export function createApp({ dictionary, semantic, render, assetRoot }: AppOptions) {
   const app = new Hono();
@@ -30,18 +32,37 @@ export function createApp({ dictionary, semantic, render, assetRoot }: AppOption
     c.header("Cache-Control", "no-store");
     return c.json({ commit: process.env.JARGON_COMMIT ?? "unknown", schemaVersion }, dictionary() ? 200 : 503);
   });
+  app.get("/robots.txt", (c) => c.text(robots));
 
   if (assetRoot !== undefined) {
     app.use("/assets/*", etag({ weak: true }), serveStatic({
       root: assetRoot,
       onFound: (_path, c) => c.header("Cache-Control", "public, max-age=31536000, immutable"),
     }));
-    for (const path of ["/favicon.png", "/icon-192.png"]) {
+    for (const path of icons) {
       app.use(path, etag({ weak: true }), serveStatic({
         root: assetRoot,
         onFound: (_path, c) => c.header("Cache-Control", "public, max-age=3600"),
       }));
     }
+  }
+
+  if (process.env.JARGON_REQUEST_LOG !== "0") {
+    app.use(async (c, next) => {
+      if (c.req.path === "/assets" || c.req.path.startsWith("/assets/") || icons.includes(c.req.path)) return next();
+      const time = new Date().toISOString();
+      const start = performance.now();
+      await next();
+      console.info(JSON.stringify({
+        event: "page_request",
+        time,
+        method: c.req.method,
+        path: new URL(c.req.url).pathname,
+        status: c.res.status,
+        durationMs: Math.round(performance.now() - start),
+        userAgent: c.req.header("User-Agent") ?? null,
+      }));
+    });
   }
 
   let active = 0;

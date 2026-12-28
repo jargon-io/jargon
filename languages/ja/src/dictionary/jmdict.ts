@@ -31,7 +31,9 @@ export async function ingestJmdict(
 
   for (const [index, word] of file.words.entries()) {
     if (index && index % 15_000 === 0) await rows.flush(db);
-    const { id, kanji, kana } = rows.entry(source, word, "word", onForm);
+    const { id, kanji, kana, forms } = rows.entry(source, word, "word", onForm);
+    const common = word.kanji.find((form) => form.common) ?? word.kana.find((form) => form.common);
+    if (common) rows.add("lexeme_frequency", source, id, "common", 1, forms.get(common.text)!);
     word.sense.forEach((sense, position) => {
       const data = Object.fromEntries(Object.entries({
         info: sense.info, related: sense.related, antonym: sense.antonym, languageSource: sense.languageSource,

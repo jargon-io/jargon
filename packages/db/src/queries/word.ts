@@ -1,4 +1,3 @@
-import { wordRating } from "../difficulty.ts";
 import { searchText } from "../search.ts";
 import { readForms } from "./bounds.ts";
 import { entryCharacters } from "./character.ts";
@@ -6,7 +5,7 @@ import type { QueryContext, Row } from "./context.ts";
 import { mentionedIn } from "./explanation-links.ts";
 import { frequencyStats } from "./frequency-stats.ts";
 import { linkedGrammar } from "./grammar.ts";
-import { byLevel, formLevel, ratingLevel, ratingZipf, shareCuts } from "./levels.ts";
+import { byLevel, formLevel, ratingLevel, shareCuts } from "./levels.ts";
 import type { Feature, ListRequest } from "./node-list.ts";
 import { listDetails, nodeList, sentenceFeatures } from "./node-list.ts";
 import { listRelation, listWeights } from "./ranking.ts";
@@ -152,7 +151,7 @@ export async function hits(ctx: QueryContext, lexemeIds: number[]): Promise<Sear
  */
 export async function readEntry(ctx: QueryContext, sourceId: string, ref: string, request: ListRequest = {}, kind?: "word" | "name"): Promise<Entry | undefined> {
   const [lexeme] = await ctx.all(
-    `SELECT l.id, l.source_id, l.source_ref, l.language, l.kind, r.rating FROM lexeme l LEFT JOIN lexeme_rating r ON r.lexeme_id = l.id
+    `SELECT l.id, l.source_id, l.source_ref, l.language, l.kind FROM lexeme l
      WHERE l.source_id = $1 AND l.source_ref = $2 AND ($3::text IS NULL OR l.kind = $3)`,
     sourceId.replaceAll("\0", ""),
     ref.replaceAll("\0", ""),
@@ -342,17 +341,9 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
   const headword = headwords.get(id)!;
   const [zipf] = frequencies.filter((frequency) => frequency.scheme === "zipf")
     .sort((a, b) => b.value - a.value || Number(a.form === undefined) - Number(b.form === undefined));
-  // Its place among the words, by the rule in `queries/levels.ts`: its Zipf value, which an estimate gives with no
-  // spelling, or the one its rating stands for. A word with neither has no JLPT level, since a listed word gets an
-  // estimate, so its rating is its uses in the sentences or the floor.
-  const rating = lexeme.rating == null ? undefined : Number(lexeme.rating);
-  const estimated = zipf?.form === undefined;
-  const frequency =
-    stats.wordCount > 0 && zipf !== undefined
-      ? { ...stats.word(zipf.value), ...(estimated ? { derived: { from: "sentences" as const } } : {}) }
-      : rating !== undefined && stats.wordCount > 0
-        ? { ...stats.word(ratingZipf(rating)), derived: rating === wordRating(undefined) ? { from: "none" as const } : { from: "sentences" as const } }
-        : undefined;
+  const frequency = stats.wordCount > 0 && zipf !== undefined
+    ? { ...stats.word(zipf.value), ...(zipf.form === undefined ? { derived: { from: "sentences" as const } } : {}) }
+    : undefined;
   // The headword's characters first, for its reading character by character, then the other forms', for their furigana.
   const headwordCharacters = forms.find((f) => f.text === headword.text)?.characters ?? [];
   const characters = await entryCharacters(ctx, [...new Set([...headwordCharacters, ...forms.flatMap((f) => f.characters)])], str(lexeme.language));

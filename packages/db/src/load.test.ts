@@ -241,6 +241,8 @@ describe.skipIf(!adminUrl)("dataset load", () => {
 
       const messages: string[] = [];
       const { schema } = await loadDataset(database.href, dir, { ...options, vectorIndexes: false, log: (line) => messages.push(line) });
+      expect(await sql`SELECT rating FROM ${sql(schema)}.lexeme_rating WHERE lexeme_id = 1`)
+        .toEqual([{ rating: wordRating(undefined) }]);
       expect(await sql`SELECT relation, nestloop FROM public.finish_settings ORDER BY relation`).toEqual([
         { relation: "character_sentence_link", nestloop: "on" },
         { relation: "lexeme_copy", nestloop: "off" },

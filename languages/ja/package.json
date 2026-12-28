@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@jargon/annotate": "workspace:*",
-    "@jargon/build": "workspace:*"
+    "@jargon/build": "workspace:*",
+    "@msgpack/msgpack": "^3.1.3"
   }
 }

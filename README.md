@@ -92,6 +92,13 @@ The build writes the dictionary pack and two sibling directories with suffixes
   SHA-256 of the checked-in main-table transcription. Its source row records
   the SHA-256 of the Agency for Cultural Affairs' PDF. Membership follows the
   main table's codepoints, including `𠮟`, `塡`, `剝` and `頰`.
+- [wordfreq](https://github.com/rspeer/wordfreq) supplies Japanese spelling
+  frequencies from release `3.2` under CC BY-SA 4.0.
+- Jonathan Waller's unofficial JLPT vocabulary lists use
+  [yomitan-jlpt-vocab](https://github.com/stephenmk/yomitan-jlpt-vocab)'s
+  JMdict mappings under CC BY-SA 4.0. Each entry keeps its easiest level.
+  The build counts list rows without a JMdict ID and IDs missing from the
+  packed dictionary.
 - `kanjivg` includes KanjiVG strokes and stroke groups under CC BY-SA 3.0.
 - `kradfile` includes the parts of JIS X 0208 kanji under CC BY-SA 4.0.
   The components from `kradfile2` carry a different license and are excluded.
@@ -99,17 +106,25 @@ The build writes the dictionary pack and two sibling directories with suffixes
 Load `ja` (CC BY-SA 4.0) for word, name, character and search pages.
 Both character source packs declare the exact `ja` content hash they use.
 
-Two offline builds on a 4-vCPU, 8 GiB VM with PostgreSQL 17 took 2 min 57 s
-and 3 min 23 s. Peak build-process RSS was 2.06 GiB.
+Each spelling's wordfreq count is shared among the JMdict entries that count it.
+An entry marked common in JMdict or listed in JLPT gets weight 10. Every
+other entry gets weight 1. An entry's frequency sums its spelling shares
+before conversion to Zipf. The loader uses that frequency or the JLPT
+level for word difficulty. An entry without either gets the default difficulty.
 
-The build verifies the SHA-256 of each pinned archive
+An offline build on a 4-vCPU, 8 GiB VM with PostgreSQL 17 took 3 min 41 s.
+Peak build-process RSS was 2.05 GiB.
+
+The build verifies the SHA-256 of each pinned file
 ([dictionary archives](languages/ja/src/dictionary/pins.ts),
+[wordfreq](languages/ja/src/dictionary/wordfreq.ts),
+[JLPT lists](languages/ja/src/dictionary/jlpt.ts),
 [KanjiVG](languages/ja/src/dictionary/kanjivg.ts) and
 [KRADFILE](languages/ja/src/dictionary/kradfile.ts)).
 If a download fails or the upstream bytes change, set `JARGON_SOURCE_MIRROR`
 to the base URL of an HTTP mirror that serves the original compressed files
 at `sha256/<digest>`. For an offline build, set `JARGON_SOURCE_DIR` to a directory
-with all five original archives under the filenames in the pins. The same
+with the eleven files under the filenames in the pins. The same
 hash checks apply to mirror and local files.
 
 ### Tatoeba sentence pack

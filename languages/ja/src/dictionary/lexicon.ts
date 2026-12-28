@@ -2,6 +2,7 @@ import { CopyRows, type Db } from "@jargon/build";
 
 const columns = {
   lexeme: ["id", "source_id", "source_ref", "language", "kind"],
+  lexeme_frequency: ["source_id", "lexeme_id", "scheme", "value", "written_form_id"],
   written_form: ["id", "source_id", "lexeme_id", "position", "text", "script"],
   written_form_tag: ["source_id", "written_form_id", "tag"],
   reading: ["id", "source_id", "lexeme_id", "position", "language", "system", "text"],
@@ -18,6 +19,7 @@ const columns = {
 interface Spelling {
   text: string;
   tags: string[];
+  common?: boolean;
 }
 
 export interface LexicalEntry {
@@ -102,7 +104,7 @@ export class LexiconRows {
       }
     });
 
-    return { id, kanji, kana };
+    return { id, kanji, kana, forms };
   }
 
   sense(source: string, lexeme: number, position: number, data: Record<string, unknown>): number {

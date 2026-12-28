@@ -770,8 +770,8 @@ export function SentenceOutline({
   const style = [
     sentenceLinkStyle(scope, words.length, grammar.length, mark),
     underlineStyle(scope, spans, words.length, grammar.length, mark),
-    // While the outline is narrowed to a selection, the narrowing marks its rows: they take no mark of their own, and a
-    // pointed-at row takes the hover its class gives it.
+    // A text selection marks rows by narrowing the outline. At rest, even a narrowed outline shows the row highlight
+    // when the reader points at or focuses its text.
     `[data-study="${scope}"][data-selected] [data-outline][data-narrowed] [data-row]{background-color:transparent !important}`,
     `[data-study="${scope}"][data-selected] [data-outline][data-narrowed] [data-row]:hover{background-color:var(--accent) !important}`,
     selectionStyle(scope),

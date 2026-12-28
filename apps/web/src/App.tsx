@@ -4,6 +4,9 @@ import { ListFrame, ResultList } from "./components/jargon/list.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Link } from "./components/ui/link.tsx";
 import { cn } from "./lib/utils.ts";
+import { CharacterPage } from "./pages/character.tsx";
+import { GrammarPage } from "./pages/grammar.tsx";
+import { SentencePage } from "./pages/sentence.tsx";
 import { EntryPage } from "./pages/entry.tsx";
 import { HomePage } from "./pages/home.tsx";
 
@@ -52,6 +55,9 @@ function SourcesFooter({ sources, width }: { sources: Source[]; width: string })
 function Body({ view }: { view: View }) {
   switch (view.kind) {
     case "entry": return <EntryPage entry={view.data} url={view.url} />;
+    case "character": return <CharacterPage character={view.data} url={view.url} />;
+    case "grammar": return <GrammarPage point={view.data} url={view.url} />;
+    case "sentence": return <SentencePage sentence={view.data} url={view.url} />;
     case "home": return <HomePage home={view.data} />;
     case "error": return <h1 className="text-2xl font-medium">{view.title}</h1>;
     case "search": return (
@@ -68,7 +74,8 @@ function Body({ view }: { view: View }) {
 }
 
 export function App({ view }: { view: View }) {
-  const width = view.kind === "entry" || view.kind === "home" ? "max-w-5xl" : "max-w-3xl";
+  const hasListFrame = view.kind === "entry" || view.kind === "character" || view.kind === "grammar" || view.kind === "sentence";
+  const width = hasListFrame || view.kind === "home" ? "max-w-5xl" : "max-w-3xl";
   const content = (
     <>
       <main className={cn("mx-auto flex flex-col gap-8 px-4 py-8 sm:py-12", width)}>
@@ -80,7 +87,7 @@ export function App({ view }: { view: View }) {
   return (
     <>
       <Header query={view.kind === "search" ? view.data.query : undefined} width={width} />
-      {view.kind === "entry" ? <ListFrame>{content}</ListFrame> : content}
+      {hasListFrame ? <ListFrame>{content}</ListFrame> : content}
     </>
   );
 }

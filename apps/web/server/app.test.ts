@@ -1,9 +1,9 @@
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { serve } from "@hono/node-server";
-import type { Entry, Source } from "@jargon/db";
+import type { Entry, SentenceDetail, SentenceSpeech, Source } from "@jargon/db";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { entryPath } from "../src/links.ts";
+import { characterPath, entryPath, grammarPath, sentencePath } from "../src/links.ts";
 import { render } from "../src/render.tsx";
 import { createApp } from "./app.ts";
 import type { PageDictionary } from "./routes.ts";
@@ -18,8 +18,22 @@ const entry: Entry = {
   headword: "Headword", language: "en", sourceId: source.id, ref: "part/whole",
   forms: [], readings: [], frequencies: [], levels: [], sources: [source],
 };
+const speech: SentenceSpeech = {
+  mediaId: 1, sourceId: source.id, page: source.url, url: "https://example.org/voice.ogg",
+  mime: "audio/ogg", license: source.license, licenseUrl: source.licenseUrl,
+};
+const sentence: SentenceDetail = {
+  sourceId: source.id, ref: "sample", language: "en", text: "Sample sentence", license: source.license,
+  tokens: [], words: [], grammar: [], characters: [], sources: [source],
+  translations: [{ sourceId: source.id, ref: "translation", language: "en", text: "A translation", license: source.license }],
+  speech: [speech],
+  pictures: [{ ...speech, mediaId: 2, url: "https://example.org/picture.png", mime: "image/png" }],
+};
 const facet = { all: 0, values: [] };
 const dictionary: PageDictionary = {
+  character: async () => undefined,
+  grammarPoint: async () => undefined,
+  sentence: async (sourceId, ref) => sourceId === sentence.sourceId && ref === sentence.ref ? sentence : undefined,
   word: async (sourceId, ref) => sourceId === entry.sourceId && ref === entry.ref ? entry : undefined,
   home: async () => ({ words: [], characters: [], sources: [] }),
   search: async (query) => ({
@@ -80,6 +94,18 @@ describe("HTTP pages", () => {
     expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*Dictionary attribution[\s\S]*<\/turbo-frame>/);
   });
 
+  test("serves sentence media with native controls and omits empty annotation sections", async () => {
+    ready = true;
+    const response = await fetch(origin + sentencePath(sentence));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("A translation");
+    expect(html).toMatch(/<audio[^>]*controls=""[^>]*>[\s\S]*voice\.ogg/);
+    expect(html).toContain('<a href="https://example.org/picture.png"');
+    expect(html).toMatch(/<form[^>]*method="dialog"/);
+    expect(html).not.toMatch(/<h2[^>]*>(Words|Grammar)<\/h2>/);
+  });
+
   test("a failed frame request shows the error as a full document", async () => {
     ready = true;
     const response = await fetch(`${origin}/entry/dictionary/missing`, {
@@ -121,6 +147,32 @@ test.skipIf(!fixtureUrl || !fixtureId)("serves real pages from the fixture datas
     const html = await search.text();
     expect(html.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1]).toBe(sample.headword);
     expect(html).toContain(`href="${path}"`);
+
+    const character = await database.current()?.character("一");
+    const grammar = await database.current()?.grammarPoint("です");
+    const sentence = await database.current()?.sentence("wikibooks-jlpt", "4567610-1");
+    if (!character || !grammar || !sentence) throw new Error("A reading page fixture record is missing");
+
+    for (const [url, heading, labelled, missing] of [
+      [characterPath(character.text), character.text, true, characterPath("𠮷")],
+      [grammarPath(grammar.slug), grammar.pattern, false, grammarPath("missing")],
+      [sentencePath(sentence), sentence.text, true, sentencePath({ sourceId: sentence.sourceId, ref: "missing" })],
+    ] as const) {
+      const response = await fetch(origin + url);
+      expect(response.status).toBe(200);
+      const body = await response.text();
+      const mainHeading = labelled ? body.match(/<h1[^>]*aria-label="([^"]+)"/)?.[1] : body.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1];
+      expect(mainHeading).toBe(heading);
+      const missingResponse = await fetch(origin + missing);
+      expect(missingResponse.status).toBe(404);
+      expect(await missingResponse.text()).toMatch(/<h1[^>]*>No such [^<]+<\/h1>/);
+    }
+
+    const response = await fetch(origin + grammarPath(grammar.slug) + "?kind=sentence", {
+      headers: { "Turbo-Frame": "node-list" },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*Related results[\s\S]*<footer[\s\S]*<\/turbo-frame>/);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await database.close();

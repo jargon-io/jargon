@@ -94,7 +94,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     expect(word?.senses?.map((sense) => sense.usage)).toEqual([undefined, undefined]);
     expect(word?.tokenized).toBeUndefined();
     expect(word?.headwordParts).toBeUndefined();
-    expect((await dictionary.word("lexicon", "two"))?.senses?.[0]?.usage).toBeUndefined();
+    expect((await dictionary.word("lexicon", "two"))?.senses?.[0]?.usage).toEqual({ sentences: 1, share: 1 });
     expect(await dictionary.word("lexicon", "missing")).toBeUndefined();
   });
 

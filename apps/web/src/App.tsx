@@ -3,11 +3,11 @@ import type { View } from "../server/routes.ts";
 import { ListFrame, ResultList } from "./components/jargon/list.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Link } from "./components/ui/link.tsx";
-import { sourcePath, sourcesPath } from "./links.ts";
-import { SourcesPage } from "./pages/sources.tsx";
 import { cn } from "./lib/utils.ts";
+import { sourcePath, sourcesPath } from "./links.ts";
 import { EntryPage } from "./pages/entry.tsx";
 import { HomePage } from "./pages/home.tsx";
+import { SourcesPage } from "./pages/sources.tsx";
 
 export function Header({ query = "", width }: { query?: string; width: string }) {
   return (
@@ -35,7 +35,7 @@ function SourcesFooter({ sources, width }: { sources: Source[]; width: string })
       <ul className="flex flex-wrap gap-x-3 gap-y-2">
         {sources.map((source) => (
           <li key={source.id} title={source.attribution}>
-            <Link href={sourcePath(source.id)}>{source.name}</Link>{" "}<Link href={source.licenseUrl}>{source.license}</Link>
+            <Link href={sourcePath(source.id)}>{source.name}</Link>{" "}{source.licenseUrl ? <Link href={source.licenseUrl}>{source.license}</Link> : source.license}
           </li>
         ))}
       </ul>

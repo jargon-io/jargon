@@ -18,10 +18,14 @@ const entry: Entry = {
   headword: "Headword", language: "en", sourceId: source.id, ref: "part/whole",
   forms: [], readings: [], frequencies: [], levels: [], sources: [source],
 };
+const name: Entry = { ...entry, headword: "Name", sourceId: "names" };
 const facet = { all: 0, values: [] };
 const dictionary: PageDictionary = {
-  name: async () => undefined,
-  sourceList: async () => ({ sources: [{ ...source, rows: [] }] }),
+  name: async (sourceId, ref) => sourceId === name.sourceId && ref === name.ref ? name : undefined,
+  sourceList: async () => ({ sources: [{
+    ...source, kind: "model", licenseUrl: "", rows: [{ table: "sentence_token", rows: 42 }],
+    producer: { modelName: "Example model", method: "Example method", methodVersion: "1", given: "Text" },
+  }] }),
   word: async (sourceId, ref) => sourceId === entry.sourceId && ref === entry.ref ? entry : undefined,
   home: async () => ({ words: [], characters: [], sources: [] }),
   search: async (query) => ({
@@ -64,6 +68,8 @@ describe("HTTP pages", () => {
     ["/", 200, /<h1[^>]*>An open language graph/],
     ["/search?q=%3Cterm%3E", 200, /<h1[^>]*>&lt;term&gt;<\/h1>/],
     ["/entry/dictionary/part%2Fwhole", 200, /<h1[^>]*aria-label="Headword"/],
+    [entryPath(name), 200, /<h1[^>]*aria-label="Name"/],
+    ["/entry/names/missing", 404, /<h1[^>]*>No such entry<\/h1>/],
     ["/entry/dictionary/missing", 404, /<h1[^>]*>No such entry<\/h1>/],
     ["/entry/dictionary/%ZZ", 404, /<h1[^>]*>No such entry<\/h1>/],
     [sourcesPath, 200, /<h1[^>]*>Sources<\/h1>/],
@@ -81,6 +87,18 @@ describe("HTTP pages", () => {
       headers: { "Turbo-Frame": "node-list" },
     });
     expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*Dictionary attribution[\s\S]*<\/turbo-frame>/);
+  });
+
+  test("lists a source with its row counts, model, and license text", async () => {
+    ready = true;
+    const response = await fetch(origin + sourcesPath);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('id="dictionary"');
+    expect(html).toContain("42 sentence token");
+    expect(html).toContain("Example model");
+    expect(html).toContain("<dd>CC0-1.0</dd>");
+    expect(html).toContain("Dictionary attribution");
   });
 
   test("a failed frame request shows the error as a full document", async () => {

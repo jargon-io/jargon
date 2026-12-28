@@ -1,5 +1,5 @@
 import type { Character } from "@jargon/db";
-import { ExplodedGlyph, PartMap } from "../components/jargon/anatomy.tsx";
+import { ExplodedGlyph, PartMap, StrokeOrder } from "../components/jargon/anatomy.tsx";
 import { FactList } from "../components/jargon/facts.tsx";
 import { RelatedList } from "../components/jargon/related-list.tsx";
 import { CharacterGrid, FrequencyPanel } from "../components/jargon/summary.tsx";
@@ -9,7 +9,7 @@ import { characterPath, listHref } from "../links.ts";
 import { listOver } from "../bounds.ts";
 
 const readingNames: Record<string, string> = { on: "On", kun: "Kun", nanori: "Names" };
-const factNames: Record<string, string> = { strokes: "Strokes", grade: "School year", "jlpt-pre2010": "JLPT (before 2010)" };
+const factNames: Record<string, string> = { strokes: "Strokes", grade: "School year", joyo: "General use", "jlpt-pre2010": "JLPT (before 2010)" };
 const languageNames: Record<string, string> = {
   de: "German", es: "Spanish", fr: "French", ja: "Japanese", ko: "Korean", nl: "Dutch", pt: "Portuguese", zh: "Chinese",
 };
@@ -43,6 +43,7 @@ export function CharacterPage({ character, url }: { character: Character; url: U
           <WellSection label="Strokes and parts">
             <ExplodedGlyph group={strokes.group} className="w-40 self-center" />
             <PartMap group={strokes.group} parts={parts} lang={language} className="self-center" />
+            {strokes.paths.length > 0 && <StrokeOrder paths={strokes.paths} />}
           </WellSection>
         )}
         {readings.length > 0 && (

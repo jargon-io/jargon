@@ -104,6 +104,8 @@ export interface CharacterPart {
 export interface CharacterStrokes {
   sourceId: string;
   group: StrokeGroup;
+  /** SVG paths in writing order, across all groups. */
+  paths: string[];
   parts: CharacterPart[];
 }
 

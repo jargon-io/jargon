@@ -155,6 +155,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     expect(await dictionary.character("猫猫")).toBeUndefined();
     expect(character?.strokes).toMatchObject({
       group: { element: "猫", parts: [{ element: "苗", strokes: ["M 1 1 L 2 2"] }] },
+      paths: ["M 1 1 L 2 2", "M 2 2 L 3 3"],
       parts: [{ text: "苗", meaning: "seedling" }],
     });
     expect(character?.variants).toMatchObject([{ text: "貓", kinds: [{ type: "fixture-variant" }] }]);
@@ -279,7 +280,9 @@ const fixture = `
   INSERT INTO character_variant VALUES ('characters', 29483, 35987, 'fixture-variant');
   INSERT INTO character_stroke_group (source_id, codepoint, language, number, parent, element) VALUES
     ('characters', 29483, 'ja', 0, NULL, '猫'), ('characters', 29483, 'ja', 1, 0, '苗');
-  INSERT INTO character_stroke VALUES ('characters', 29483, 'ja', 1, 1, 'M 1 1 L 2 2');
+  INSERT INTO character_stroke VALUES
+    ('characters', 29483, 'ja', 2, 0, 'M 2 2 L 3 3'),
+    ('characters', 29483, 'ja', 1, 1, 'M 1 1 L 2 2');
   INSERT INTO written_form_character (source_id, written_form_id, codepoint, position) VALUES
     ('lexicon', 1, 29483, 0), ('lexicon', 3, 29483, 0), ('lexicon', 5, 29483, 0),
     ('lexicon', 6, 29483, 0), ('lexicon', 7, 29483, 0);

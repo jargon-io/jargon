@@ -1,1 +1,2 @@
 /fixtures/tables/*.copy text eol=lf
+/languages/ja/joyo/2010-11-30.txt text eol=lf

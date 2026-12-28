@@ -14,9 +14,12 @@ export type Fields = { units: Unit[]; grammar: Grammar[] };
 export type GrammarBySense = Readonly<Record<string, Readonly<Record<string, string>>>>;
 export const fileRoutes = ["subagent", "api", "local"] as const;
 export type FileRoute = typeof fileRoutes[number];
-const rollingAliases = ["opus", "sonnet", "haiku", "fable", "latest", "default", "auto"]
-  .map((alias) => Array.from(alias, (letter) => `[${letter}${letter.toUpperCase()}]`).join("")).join("|");
-export const modelPattern = `^[a-zA-Z0-9][a-zA-Z0-9._-]*/(?!(?:${rollingAliases})$)[a-zA-Z0-9][a-zA-Z0-9._:+-]*$`;
+const ignoreCase = (value: string) => Array.from(value, (letter) => `[${letter}${letter.toUpperCase()}]`).join("");
+const rollingAliases = ["opus", "sonnet", "haiku", "fable", "latest", "default", "auto"].map(ignoreCase).join("|");
+const vendorPattern = "^[a-zA-Z0-9][a-zA-Z0-9._-]*/";
+const namePattern = "[a-zA-Z0-9][a-zA-Z0-9._:@+-]*$";
+export const modelPattern = `${vendorPattern}(?!(?:${rollingAliases}|.*[-:]${ignoreCase("latest")})$)${namePattern}`;
+export const qualifiedModelPattern = new RegExp(vendorPattern + namePattern, "u");
 export type Annotation = Fields & {
   text: string;
   by: { model: string; route?: FileRoute | "openrouter"; prompt: string; lexicon: string; grammarRule?: string };

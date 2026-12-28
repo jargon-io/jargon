@@ -70,13 +70,15 @@ export type GoldRow = {
 export function readGold(rows: Iterable<unknown>) {
   const gold: Gold = new Map();
   const heldOut: string[] = [];
+  let number = 0;
   for (const row of rows) {
-    if (!row || typeof row !== "object") throw new Error("Expected a gold record object");
+    number++;
+    if (!row || typeof row !== "object") throw new Error(`Expected a gold record object at row ${number}`);
     const { key, text, split, grammarAbsenceKnown, fields } = row as GoldRow;
     if (typeof text !== "string" || hash(text) !== key || gold.has(key)
         || (split !== "development" && split !== "held-out") || typeof grammarAbsenceKnown !== "boolean"
         || !fields || typeof fields !== "object") {
-      throw new Error("Invalid or duplicate gold record");
+      throw new Error(`Invalid or duplicate gold record at row ${number}`);
     }
     const positions = byField(() => new Map<string, FieldValue>());
     for (const field of fieldNames) {

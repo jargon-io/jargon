@@ -35,6 +35,9 @@ async function main() {
     throw new Error("Expected distinct sample sentences");
   }
   const prepared = prepare(input, samples);
+  if (prepared.items.length !== samples.length || prepared.items.some(({ text }, index) => text !== samples[index]?.text)) {
+    throw new Error("Prepared sentences do not match the input order");
+  }
   const items = new Map(prepared.items.map((item) => [hash(item.text), item]));
   const source = { ...prepared, inputVersion: hash(bytes), grammarBySense: particlePoints,
     texts: new Map([...items].map(([key, { text }]) => [key, text])),

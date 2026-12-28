@@ -5,7 +5,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Tiktoken } from "js-tiktoken/lite";
 import o200k from "js-tiktoken/ranks/o200k_base";
 import { auditJournal, Journal, nanosPerDollar } from "./journal.ts";
-import { checkBatch, grammarRule, hash, isFullModelId, responseFormat, type GrammarBySense, type Reference } from "./record.ts";
+import { checkBatch, grammarRule, hash, isFullModelId, qualifiedModelPattern, responseFormat,
+  type GrammarBySense, type Reference } from "./record.ts";
 
 export type Item = { text: string; hints: number };
 export type Rates = { prompt: number; completion: number; request: number };
@@ -201,6 +202,7 @@ export async function verifyRoute(run: Run, signal?: AbortSignal, send = fetch):
 }
 
 function verifyRun(run: Run): void {
+  if (!qualifiedModelPattern.test(run.model)) throw new Error("Run needs a model ID in vendor/model form");
   if (!run.items.length) throw new Error("No sentences in the run");
   if (new Set(run.items.map(({ text }) => text)).size !== run.items.length) throw new Error("Duplicate sentence text");
   if (!Number.isSafeInteger(run.batchSize) || run.batchSize < 1 || !Number.isSafeInteger(run.attempts) || run.attempts < 1) {
@@ -366,8 +368,8 @@ function checkAnswers(answer: Completion, batch: Item[], run: Run) {
   } catch {
     // A malformed completion is billed and its sentences can be retried.
   }
-  const model = isFullModelId(answer.model) ? answer.model : isFullModelId(run.model) ? run.model : undefined;
-  return checkBatch(value, batch.map(({ text }) => text), run, model, "openrouter");
+  const model = answer.model ?? run.model;
+  return checkBatch(value, batch.map(({ text }) => text), run, isFullModelId(model) ? model : undefined, "openrouter");
 }
 
 export function writeRecords(path: string, rows: Iterable<unknown>): void {

@@ -64,7 +64,7 @@ export class BatchQueue {
     this.source = source;
     this.statePath = join(directory, "queue.json");
     this.lockPath = join(directory, "queue.lock");
-    this.fingerprint = batchFingerprint(source);
+    this.fingerprint = hash(JSON.stringify([1, batchFingerprint(source)]));
   }
 
   private read(): State {
@@ -101,7 +101,9 @@ export class BatchQueue {
     const path = this.batchPath(batchId);
     const contents = JSON.stringify(makeBatch(this.source, batchId, sentences)) + "\n";
     const digest = hash(contents);
-    if (expected !== undefined && expected !== digest) throw new Error("Pinned batch prompt changed");
+    if (expected !== undefined && expected !== digest) {
+      throw new Error("Pinned batch prompt changed. Release the claim and claim the sentences again");
+    }
     writeAtomic(path, contents);
     return { batchId, path, sentences, digest };
   }
@@ -150,8 +152,14 @@ export class BatchQueue {
       }
       if (!Object.hasOwn(state.claims, batchId)) throw new Error("No active batch with that ID");
       const { sentences, digest } = state.claims[batchId]!;
-      if (hash(readFileSync(this.batchPath(batchId))) !== digest) {
-        throw new Error("Batch file changed. Resume the claim and use the restored file");
+      let batch: Buffer | undefined;
+      try {
+        batch = readFileSync(this.batchPath(batchId));
+      } catch (error) {
+        if (errorCode(error) !== "ENOENT") throw error;
+      }
+      if (!batch || hash(batch) !== digest) {
+        throw new Error("Batch file is missing or changed. Resume the claim and use the restored file");
       }
       const { records, rejected } = checkFileAnswer(this.source, batchId, sentences, answer);
       for (const record of records) state.records[record.key] = record;

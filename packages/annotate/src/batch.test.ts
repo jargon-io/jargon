@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -31,7 +31,7 @@ describe("annotation files", () => {
     expect(file.records[0]?.dropped).toEqual([{ kind: "reading", span: [0, 1] }]);
     expect(file.rejected).toEqual([{ key: keys[1], error: "Missing or duplicate answer" }]);
     expect(() => validateBatchAnswer(source, { ...batch, system: "changed" }, answer(id))).toThrow(/prompt/);
-    for (const model of [undefined, "", "opus", "example/haiku"]) {
+    for (const model of [undefined, "", "opus", "example/haiku", "example/model:latest"]) {
       expect(() => validateBatchAnswer(source, batch, { ...answer(id), model })).toThrow(/full model ID/);
     }
   });
@@ -49,7 +49,9 @@ describe("annotation files", () => {
       expect(await resumed.resume(second.batchId)).toEqual(second);
       expect(JSON.parse(readFileSync(first.path, "utf8")).sentences).toEqual(first.sentences);
       writeFileSync(first.path, "{}");
-      await expect(queue.submit(first.batchId, answer(first.batchId))).rejects.toThrow(/Batch file changed/);
+      await expect(queue.submit(first.batchId, answer(first.batchId))).rejects.toThrow(/Resume the claim/);
+      unlinkSync(first.path);
+      await expect(queue.submit(first.batchId, answer(first.batchId))).rejects.toThrow(/Resume the claim/);
       await resumed.resume(first.batchId);
       await expect(queue.submit(first.batchId, { ...answer(first.batchId), model: "" })).rejects.toThrow(/full model ID/);
       const receipt = await queue.submit(first.batchId, answer(first.batchId));

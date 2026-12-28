@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { serve } from "@hono/node-server";
 import type { Entry, Source } from "@jargon/db";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { entryPath } from "../src/links.ts";
+import { entryPath, sourcePath, sourcesPath } from "../src/links.ts";
 import { render } from "../src/render.tsx";
 import { createApp } from "./app.ts";
 import type { PageDictionary } from "./routes.ts";
@@ -18,8 +18,14 @@ const entry: Entry = {
   headword: "Headword", language: "en", sourceId: source.id, ref: "part/whole",
   forms: [], readings: [], frequencies: [], levels: [], sources: [source],
 };
+const name: Entry = { ...entry, headword: "Name", sourceId: "names" };
 const facet = { all: 0, values: [] };
 const dictionary: PageDictionary = {
+  name: async (sourceId, ref) => sourceId === name.sourceId && ref === name.ref ? name : undefined,
+  sourceList: async () => ({ sources: [{
+    ...source, kind: "model", licenseUrl: "", rows: [{ table: "sentence_token", rows: 42 }],
+    producer: { modelName: "Example model", method: "Example method", methodVersion: "1", given: "Text" },
+  }] }),
   word: async (sourceId, ref) => sourceId === entry.sourceId && ref === entry.ref ? entry : undefined,
   home: async () => ({ words: [], characters: [], sources: [] }),
   search: async (query) => ({
@@ -62,8 +68,11 @@ describe("HTTP pages", () => {
     ["/", 200, /<h1[^>]*>An open language graph/],
     ["/search?q=%3Cterm%3E", 200, /<h1[^>]*>&lt;term&gt;<\/h1>/],
     ["/entry/dictionary/part%2Fwhole", 200, /<h1[^>]*aria-label="Headword"/],
+    [entryPath(name), 200, /<h1[^>]*aria-label="Name"/],
+    ["/entry/names/missing", 404, /<h1[^>]*>No such entry<\/h1>/],
     ["/entry/dictionary/missing", 404, /<h1[^>]*>No such entry<\/h1>/],
     ["/entry/dictionary/%ZZ", 404, /<h1[^>]*>No such entry<\/h1>/],
+    [sourcesPath, 200, /<h1[^>]*>Sources<\/h1>/],
     ["/missing", 404, /<h1[^>]*>Page not found<\/h1>/],
   ])("%s answers %i with its main heading", async (path, status, heading) => {
     ready = true;
@@ -78,6 +87,18 @@ describe("HTTP pages", () => {
       headers: { "Turbo-Frame": "node-list" },
     });
     expect(await response.text()).toMatch(/<turbo-frame[^>]*id="node-list"[\s\S]*<footer[\s\S]*Dictionary attribution[\s\S]*<\/turbo-frame>/);
+  });
+
+  test("lists a source with its row counts, model, and license text", async () => {
+    ready = true;
+    const response = await fetch(origin + sourcesPath);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('id="dictionary"');
+    expect(html).toContain("42 sentence token");
+    expect(html).toContain("Example model");
+    expect(html).toContain("<dd>CC0-1.0</dd>");
+    expect(html).toContain("Dictionary attribution");
   });
 
   test("a failed frame request shows the error as a full document", async () => {
@@ -121,6 +142,28 @@ test.skipIf(!fixtureUrl || !fixtureId)("serves real pages from the fixture datas
     const html = await search.text();
     expect(html.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1]).toBe(sample.headword);
     expect(html).toContain(`href="${path}"`);
+
+    const name = await database.current()?.name("jmnedict", "5000000");
+    if (!name) throw new Error("The fixture name is missing");
+    const namePath = entryPath(name);
+    const nameSearch = await fetch(origin + `/search?q=${encodeURIComponent(name.headword)}&kind=name`);
+    expect(nameSearch.status).toBe(200);
+    expect(await nameSearch.text()).toContain(`href="${namePath}"`);
+
+    const namePage = await fetch(origin + namePath);
+    expect(namePage.status).toBe(200);
+    const nameHtml = await namePage.text();
+    expect(nameHtml.match(/<h1[^>]*aria-label="([^"]+)"/)?.[1]).toBe(name.headword);
+    expect(nameHtml).toContain(`href="${sourcePath(name.sourceId)}"`);
+    expect((await fetch(origin + entryPath({ ...name, ref: "missing" }))).status).toBe(404);
+
+    const sourceIndex = await fetch(origin + sourcesPath);
+    expect(sourceIndex.status).toBe(200);
+    const sourceHtml = await sourceIndex.text();
+    expect(sourceHtml).toMatch(/<h1[^>]*>Sources<\/h1>/);
+    expect(sourceHtml).toContain(`id="${name.sourceId}"`);
+    expect(sourceHtml).toContain("CC-BY-SA-4.0");
+    expect(sourceHtml).toContain("Electronic Dictionary Research and Development Group");
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await database.close();

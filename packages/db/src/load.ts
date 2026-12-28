@@ -1,8 +1,8 @@
 import { readdir } from "node:fs/promises";
-import { join } from "node:path";
-import { analyzeDataset, connect, copyColumns, createDatasetSchema, deferConstraints, ensureVector } from "./dataset.ts";
-import { readCopy } from "./export.ts";
+import { analyzeDataset, connect, createDatasetSchema, deferConstraints, ensureVector } from "./dataset.ts";
 import { buildSchema, datasetId, datasetSchema, datasetsKept, finishDataset, hasDataset, pruneDatasets, publishDataset, type FinishOptions, type Published } from "./finish.ts";
+import { idColumns, mergePacks } from "./load-packs.ts";
+import { copyPack, resetIdentities, type PackInput } from "./load-copy.ts";
 import { checkPackFiles, packCopySuffix, packManifestFile, readPackManifest, type PackManifest } from "./pack.ts";
 import { tables } from "./schema.ts";
 import { schemaVersion } from "./versions.ts";
@@ -18,13 +18,7 @@ function requireSchema(version: string): void {
   }
 }
 
-/**
- * Loads a directory of per-table binary COPY streams compressed with zstd.
- * A pack declares the schema version in its manifest. For bare COPY files, pass the version explicitly.
- * Each file uses its table's writable column order. Omitted tables start empty.
- */
-export async function loadDataset(url: string, directory: string, options: LoadOptions = {}): Promise<Published> {
-  if (options.schemaVersion !== undefined) requireSchema(options.schemaVersion);
+async function readInput(directory: string): Promise<PackInput> {
   const files = new Set<string>();
   let manifest: PackManifest | undefined;
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -38,9 +32,63 @@ export async function loadDataset(url: string, directory: string, options: LoadO
     }
     files.add(table);
   }
-  if (!manifest && options.schemaVersion === undefined) throw new Error("A schema version is required for bare COPY files");
   if (files.size === 0) throw new Error(`No dataset COPY files in ${directory}`);
   if (manifest) await checkPackFiles(directory, manifest, files);
+  return { directory, files, manifest };
+}
+
+function orderPacks(inputs: PackInput[], version: string | undefined): PackInput[] {
+  const byId = new Map<string, PackInput>();
+  const sourceOwners = new Map<string, string>();
+  for (const input of inputs) {
+    const { manifest } = input;
+    if (!manifest) {
+      if (inputs.length > 1) throw new Error(`A pack manifest is required for ${input.directory} when loading multiple packs`);
+      if (version === undefined) throw new Error("A schema version is required for bare COPY files");
+      return inputs;
+    }
+    if (byId.has(manifest.id)) throw new Error(`Duplicate pack ID ${manifest.id}`);
+    byId.set(manifest.id, input);
+    for (const { id } of manifest.sources) {
+      const owner = sourceOwners.get(id);
+      if (owner !== undefined) throw new Error(`Duplicate source ${id} in packs ${owner} and ${manifest.id}`);
+      sourceOwners.set(id, manifest.id);
+    }
+  }
+
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const ordered: PackInput[] = [];
+  function visit(id: string) {
+    if (visited.has(id)) return;
+    if (visiting.has(id)) throw new Error(`Pack dependency cycle at ${id}`);
+    visiting.add(id);
+    const input = byId.get(id)!;
+    const dependencies = new Map(input.manifest!.dependencies.map((dependency) => [dependency.id, dependency.contentHash]));
+    if (dependencies.size !== input.manifest!.dependencies.length) throw new Error(`Pack ${id} lists a dependency twice`);
+    for (const requiredId of [...dependencies.keys()].sort()) {
+      const required = byId.get(requiredId)?.manifest;
+      const expectedHash = dependencies.get(requiredId)!;
+      if (!required) throw new Error(`Pack ${id} requires missing pack ${requiredId} (${expectedHash})`);
+      if (expectedHash !== required.contentHash) {
+        throw new Error(`Pack ${id} requires ${requiredId} with content hash ${expectedHash}, found ${required.contentHash}`);
+      }
+      visit(requiredId);
+    }
+    visiting.delete(id);
+    visited.add(id);
+    ordered.push(input);
+  }
+  for (const id of [...byId.keys()].sort()) visit(id);
+  return ordered;
+}
+
+/** Loads one or more packs as a single dataset. Bare COPY files require an explicit schema version. */
+export async function loadDataset(url: string, directories: string | readonly string[], options: LoadOptions = {}): Promise<Published> {
+  if (options.schemaVersion !== undefined) requireSchema(options.schemaVersion);
+  const paths = typeof directories === "string" ? [directories] : directories;
+  if (paths.length === 0) throw new Error("At least one pack directory is required");
+  const packs = orderPacks(await Promise.all(paths.map(readInput)), options.schemaVersion);
 
   const { keep = datasetsKept, workers = 0, vectorIndexes = true } = options;
   if (keep !== false && (!Number.isSafeInteger(keep) || keep < 1)) throw new Error("keep must be a positive integer");
@@ -56,21 +104,10 @@ export async function loadDataset(url: string, directory: string, options: LoadO
                      set_config('max_parallel_maintenance_workers', ${String(workers)}, true),
                      set_config('idle_in_transaction_session_timeout', '0', true)`;
       await createDatasetSchema(db, buildSchema);
+      const ids = packs.length > 1 ? await idColumns(db) : [];
       const restore = await deferConstraints(db);
-      for (const table of tables) {
-        if (!files.has(table)) continue;
-        const columns = await copyColumns(db, table);
-        options.log?.(`load: ${table}`);
-        const file = table + packCopySuffix;
-        await readCopy(db, table, columns.map(({ sqlName }) => sqlName), join(directory, file), manifest?.files[file]);
-        if (manifest) {
-          const [count] = await db<{ rows: number }[]>`SELECT count(*) AS rows FROM ${db(table)}`;
-          if (count?.rows !== manifest.rowCounts[table]) throw new Error(`Pack row count differs from the manifest for ${table}`);
-        }
-        for (const { name } of columns.filter(({ identity }) => identity)) {
-          await db`SELECT setval(pg_get_serial_sequence(${table}, ${name}), max(${db(name)})) FROM ${db(table)}`;
-        }
-      }
+      const loaded = packs.length === 1 ? await copyPack(db, packs[0]!, options.log) : await mergePacks(db, packs, ids, options.log);
+      await resetIdentities(db, loaded);
       await restore();
       const id = await datasetId(db, vectorIndexes);
       if (await hasDataset(db, id)) {

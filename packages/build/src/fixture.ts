@@ -3,7 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { schemaVersion } from "@jargon/db";
-import { copyColumns, tables } from "@jargon/db/build";
+import { copyColumns, isPackDependency, tables } from "@jargon/db/build";
 import { buildPack, type PackManifest, type PackMetadata } from "./pack.ts";
 
 async function readMetadata(directory: string): Promise<PackMetadata> {
@@ -19,8 +19,8 @@ async function readMetadata(directory: string): Promise<PackMetadata> {
     throw new Error(`${path} must declare the input schema version ${schemaVersion}`);
   }
   const dependencies = "dependencies" in metadata ? metadata.dependencies : [];
-  if (!Array.isArray(dependencies) || !dependencies.every((item: unknown) => typeof item === "string")) {
-    throw new Error(`${path} dependencies must be an array of strings`);
+  if (!Array.isArray(dependencies) || !dependencies.every(isPackDependency)) {
+    throw new Error(`${path} dependencies must each specify an ID and a SHA-256 content hash`);
   }
   return { id: metadata.id, version: metadata.version, license: metadata.license, dependencies };
 }

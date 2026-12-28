@@ -5,12 +5,18 @@ import { schemaVersion } from "./versions.ts";
 
 export const packManifestFile = "manifest.json";
 export const packCopySuffix = ".copy.zst";
+const digestPattern = /^[0-9a-f]{64}$/;
+
+export interface PackDependency {
+  id: string;
+  contentHash: string;
+}
 
 export interface PackMetadata {
   id: string;
   version: string;
   license: string;
-  dependencies: readonly string[];
+  dependencies: readonly PackDependency[];
 }
 
 export interface PackSource {
@@ -37,6 +43,12 @@ export function packContentHash(manifest: Omit<PackManifest, "contentHash">): st
   return createHash("sha256").update(JSON.stringify(manifest)).digest("hex");
 }
 
+export function isPackDependency(value: unknown): value is PackDependency {
+  return typeof value === "object" && value !== null && "id" in value && "contentHash" in value &&
+    typeof value.id === "string" && value.id.length > 0 &&
+    typeof value.contentHash === "string" && digestPattern.test(value.contentHash);
+}
+
 export async function readPackManifest(directory: string): Promise<PackManifest> {
   const manifest = JSON.parse(await readFile(join(directory, packManifestFile), "utf8")) as PackManifest | null;
   if (typeof manifest?.schemaVersion !== "string") throw new Error("Pack manifest requires a schemaVersion");
@@ -44,13 +56,17 @@ export async function readPackManifest(directory: string): Promise<PackManifest>
     throw new Error(`Dataset schema ${manifest.schemaVersion} differs from the required schema ${schemaVersion}`);
   }
   const { contentHash, ...content } = manifest;
-  if (typeof manifest.id !== "string" || typeof manifest.version !== "string" || typeof manifest.license !== "string" ||
+  if (typeof manifest.id !== "string" || !manifest.id || typeof manifest.version !== "string" || typeof manifest.license !== "string" ||
       !Array.isArray(manifest.dependencies) || !Array.isArray(manifest.sources) ||
+      !manifest.sources.every((source) => typeof source?.id === "string" && source.id.length > 0) ||
       !manifest.files || typeof manifest.files !== "object" ||
       !manifest.rowCounts || typeof manifest.rowCounts !== "object" ||
       !Number.isSafeInteger(manifest.size) || manifest.size < 1 ||
       contentHash !== packContentHash(content)) {
     throw new Error("Invalid pack manifest or content hash");
+  }
+  if (!manifest.dependencies.every(isPackDependency)) {
+    throw new Error(`Pack ${manifest.id} dependencies must each specify an ID and a SHA-256 content hash`);
   }
   return manifest;
 }
@@ -65,7 +81,7 @@ export async function checkPackFiles(directory: string, manifest: PackManifest, 
     const file = table + packCopySuffix;
     const digest = manifest.files[file];
     const rows = manifest.rowCounts[table];
-    if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest) ||
+    if (typeof digest !== "string" || !digestPattern.test(digest) ||
         rows === undefined || !Number.isSafeInteger(rows) || rows < 1) {
       throw new Error(`Invalid pack manifest entry for ${file}`);
     }

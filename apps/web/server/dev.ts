@@ -12,9 +12,10 @@ const vite = await createVite({
   appType: "custom",
   server: { middlewareMode: true, hmr: { server } },
 });
-const database = openDictionary(url, process.env.JARGON_DATASET_ID);
+const database = openDictionary(url, process.env.JARGON_DATASET_ID, process.env.OPENROUTER_API_KEY);
 const app = createApp({
   dictionary: database.current,
+  semantic: database.semantic,
   async render(view) {
     const shell = await readFile(new URL("../index.html", import.meta.url), "utf8");
     const html = await vite.transformIndexHtml(view.url.pathname + view.url.search, shell);

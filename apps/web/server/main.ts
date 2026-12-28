@@ -10,12 +10,13 @@ const url = process.env.DATABASE_URL;
 if (!url) throw new Error("Set DATABASE_URL to a database with a loaded dataset.");
 const assetRoot = fileURLToPath(new URL("../client/", import.meta.url));
 const shell = await readFile(new URL("../client/index.html", import.meta.url), "utf8");
-const open = () => openDictionary(url, process.env.JARGON_DATASET_ID);
+const open = () => openDictionary(url, process.env.JARGON_DATASET_ID, process.env.OPENROUTER_API_KEY);
 let database = open();
 let retry: NodeJS.Timeout | undefined;
 let stopping = false;
 const app = createApp({
   dictionary: () => database.current(),
+  semantic: () => database.semantic(),
   render: (view) => render(view, shell),
   assetRoot: relative(process.cwd(), assetRoot),
 });

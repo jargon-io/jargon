@@ -2,6 +2,7 @@ import type { Character, Dictionary, Entry, GrammarPoint, Home, ListRequest, Mod
 import { boundCharacter, boundEntry, boundSentence } from "../src/bounds.ts";
 import { levelQuery } from "../src/levels.ts";
 import { characterPattern, entryPattern, grammarPattern, modelsPath, sentencePattern, sourcesPath } from "../src/links.ts";
+import type { SemanticSearch } from "./semantic-search.ts";
 
 export type View =
   | { kind: "entry"; data: Entry; title: string; url: URL }
@@ -19,7 +20,7 @@ export type PageDictionary = Pick<Dictionary, "home" | "search" | "word" | "name
 interface Page {
   paths: readonly string[];
   missing?: string;
-  load(dictionary: PageDictionary, params: Record<string, string>, url: URL): Promise<View | undefined>;
+  load(dictionary: PageDictionary, params: Record<string, string>, url: URL, semantic?: SemanticSearch): Promise<View | undefined>;
 }
 
 const homeLanguage = "ja";
@@ -49,13 +50,16 @@ export function warmDictionary(dictionary: PageDictionary) {
 export const pages: Page[] = [
   {
     paths: ["/", "/search"],
-    async load(dictionary, _params, url) {
+    async load(dictionary, _params, url, semantic) {
       const query = value(url, "q")?.trim();
       if (!query) {
-        return { kind: "home", data: await dictionary.home(homeLanguage, homeCharacterScheme), title: "Jargon", url };
+        const home = await dictionary.home(homeLanguage, homeCharacterScheme);
+        const data = semantic ? await semantic.homeWithThemes(home) : home;
+        return { kind: "home", data, title: "Jargon", url };
       }
       const { page, kind, level, reading } = listRequest(url);
-      const data = await dictionary.search(query, page, undefined, undefined, { kind, level, reading });
+      const vector = await semantic?.queryVector(query);
+      const data = await dictionary.search(query, page, undefined, vector, { kind, level, reading });
       return { kind: "search", data, title: query, url };
     },
   },

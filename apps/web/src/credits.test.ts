@@ -1,6 +1,6 @@
 import type { Source } from "@jargon/db";
 import { expect, test } from "vitest";
-import { modelTasks, runDate, sourceGroups, type Credit } from "./credits.ts";
+import { modelTasks, runDate, shortRunDate, sourceGroups, type Credit } from "./credits.ts";
 
 const source = (id: string, name: string, more: Partial<Credit> = {}): Credit => ({
   id, name, version: "1", url: "https://example.org", license: "CC0-1.0", licenseUrl: "", attribution: "", kind: "source", ...more,
@@ -33,3 +33,9 @@ test.each([
   ["2026-12-05/2026-12-17", "December 5, 2026 to December 17, 2026"],
   ["winter 2026", "winter 2026"],
 ])("reads %s as %s", (ranAt, text) => { expect(runDate(ranAt)).toBe(text); });
+
+test.each([
+  ["2026-12-22T21:08:00-06:00", "Dec 22, 2026"],
+  ["2026-12-05/2026-12-17", "Dec 17, 2026"],
+  ["winter 2026", "winter 2026"],
+])("shortens %s to %s", (ranAt, text) => { expect(shortRunDate(ranAt)).toBe(text); });

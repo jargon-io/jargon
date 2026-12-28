@@ -186,7 +186,7 @@ describe("HTTP pages", () => {
   test("lists a corpus with its languages and license, and its page has its counts and credit", async () => {
     ready = true;
     const index = await (await fetch(origin + sourcesPath)).text();
-    expect(index).toMatch(/<h2[^>]*>Corpora<\/h2>[\s\S]*<li id="dictionary"[\s\S]*7 Spanish[\s\S]*CC0 1\.0/);
+    expect(index).toMatch(/<h2[^>]*>Corpora<\/h2>[\s\S]*<tr[^>]*id="dictionary"[\s\S]*7 Spanish[\s\S]*CC0 1\.0/);
     expect(index).toMatch(/href="\/models"[^>]*>1 task</);
     expect(index).not.toContain("Dictionary attribution");
     const page = await (await fetch(origin + sourcePath("dictionary"))).text();
@@ -201,7 +201,7 @@ describe("HTTP pages", () => {
     ready = true;
     const index = await (await fetch(origin + modelsPath)).text();
     expect(index.match(/>Word senses</g)).toHaveLength(1);
-    for (const id of ["senses-a", "senses-b"]) expect(index).toMatch(new RegExp(`<a[^>]*id="${id}"[^>]*href="${modelPath(id)}"|<a[^>]*href="${modelPath(id)}"[^>]*id="${id}"`));
+    for (const id of ["senses-a", "senses-b"]) expect(index).toMatch(new RegExp(`<tr[^>]*id="${id}"[^>]*>[\\s\\S]*?href="${modelPath(id)}"`));
     expect(index).not.toContain("Prompt for");
     const page = await (await fetch(origin + modelPath("senses-b"))).text();
     expect(page).toContain("<title>Word senses, Model B · Jargon</title>");

@@ -45,11 +45,19 @@ export function modelTasks(sources: Credit[]): { name: string; models: Credit[] 
 }
 
 const longDate = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" });
+const shortDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+
+/** The days a run's record states, its first and last for a range. None when it states other text. */
+function runDays(ranAt: string): Date[] {
+  const days = ranAt.split("/").map((part) => new Date(/^\d{4}-\d{2}-\d{2}(?=T|$)/.exec(part)?.[0] ?? NaN));
+  return days.some((day) => Number.isNaN(day.getTime())) ? [] : days;
+}
 
 /** When a model did a task, by the day its record states: a date, a time or a range of either. Other text stays as it is. */
-export function runDate(ranAt: string): string {
-  const days = ranAt.split("/").map((part) => /^\d{4}-\d{2}-\d{2}(?=T|$)/.exec(part)?.[0]);
-  const dates = days.map((day) => new Date(day ?? NaN));
-  if (dates.some((date) => Number.isNaN(date.getTime()))) return ranAt;
-  return dates.map((date) => longDate.format(date)).join(" to ");
+export const runDate = (ranAt: string) => runDays(ranAt).map((day) => longDate.format(day)).join(" to ") || ranAt;
+
+/** The last day a model worked on a task, short enough for a table's column. */
+export function shortRunDate(ranAt: string): string {
+  const last = runDays(ranAt).at(-1);
+  return last ? shortDate.format(last) : ranAt;
 }

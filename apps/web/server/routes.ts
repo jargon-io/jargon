@@ -61,7 +61,7 @@ export const pages: Page[] = [
   },
   {
     paths: [entryPattern],
-    missing: "No such entry",
+    missing: "No such entry.",
     async load(dictionary, { source, ref }, url) {
       if (!source || !ref || source.includes("\0") || ref.includes("\0")) return;
       const request = listRequest(url);
@@ -77,7 +77,7 @@ export const pages: Page[] = [
   },
   {
     paths: [characterPattern],
-    missing: "No such character",
+    missing: "No such character.",
     async load(dictionary, { text }, url) {
       if (!text || [...text].length !== 1 || text === "\0") return;
       const character = await dictionary.character(text, listRequest(url));
@@ -88,7 +88,7 @@ export const pages: Page[] = [
   },
   {
     paths: [grammarPattern],
-    missing: "No such grammar point",
+    missing: "No such grammar point.",
     async load(dictionary, { slug }, url) {
       if (!slug || slug.includes("\0")) return;
       const data = await dictionary.grammarPoint(slug, listRequest(url));
@@ -97,7 +97,7 @@ export const pages: Page[] = [
   },
   {
     paths: [sentencePattern],
-    missing: "No such sentence",
+    missing: "No such sentence.",
     async load(dictionary, { source, ref }, url) {
       if (!source || !ref || source.includes("\0") || ref.includes("\0")) return;
       const sentence = await dictionary.sentence(source, ref, listRequest(url));

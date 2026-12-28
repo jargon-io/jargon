@@ -107,12 +107,12 @@ describe("HTTP pages", () => {
     ["/search?q=%3Cterm%3E", 200, /0 results for “<span[^>]*>&lt;term&gt;<\/span>”/],
     ["/entry/dictionary/part%2Fwhole", 200, /<h1[^>]*aria-label="Headword"/],
     [entryPath(name), 200, /<h1[^>]*aria-label="Name"/],
-    ["/entry/names/missing", 404, /<h1[^>]*>No such entry<\/h1>/],
-    ["/entry/dictionary/missing", 404, /<h1[^>]*>No such entry<\/h1>/],
-    ["/entry/dictionary/%ZZ", 404, /<h1[^>]*>No such entry<\/h1>/],
+    ["/entry/names/missing", 404, /<h1[^>]*>No such entry\.<\/h1>/],
+    ["/entry/dictionary/missing", 404, /<h1[^>]*>No such entry\.<\/h1>/],
+    ["/entry/dictionary/%ZZ", 404, /<h1[^>]*>No such entry\.<\/h1>/],
     [sourcesPath, 200, /<h1[^>]*>Sources<\/h1>/],
     [modelsPath, 200, /<h2[^>]*>Dictionary<\/h2>/],
-    ["/missing", 404, /<h1[^>]*>Page not found<\/h1>/],
+    ["/missing", 404, /<h1[^>]*>No such page\.<\/h1>/],
   ])("%s answers %i with its main heading", async (path, status, heading) => {
     ready = true;
     const response = await fetch(origin + path);

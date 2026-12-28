@@ -51,7 +51,7 @@ export function createApp({ dictionary, render, assetRoot }: AppOptions) {
         try {
           decodeURI(url.pathname);
         } catch {
-          return c.html(await render({ kind: "error", title: page.missing ?? "Page not found", url }), 404);
+          return c.html(await render({ kind: "error", title: page.missing ?? "No such page.", url }), 404);
         }
 
         const db = dictionary();
@@ -64,7 +64,7 @@ export function createApp({ dictionary, render, assetRoot }: AppOptions) {
         try {
           const view = await page.load(db, c.req.param(), url);
           if (view) return c.html(await render(view));
-          return c.html(await render({ kind: "error", title: page.missing ?? "Page not found", url }), 404);
+          return c.html(await render({ kind: "error", title: page.missing ?? "No such page.", url }), 404);
         } finally {
           active--;
         }
@@ -83,6 +83,6 @@ export function createApp({ dictionary, render, assetRoot }: AppOptions) {
       return c.text(title, 500);
     }
   });
-  app.notFound(async (c) => c.html(await render({ kind: "error", title: "Page not found", url: new URL(c.req.url) }), 404));
+  app.notFound(async (c) => c.html(await render({ kind: "error", title: "No such page.", url: new URL(c.req.url) }), 404));
   return app;
 }

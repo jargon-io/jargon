@@ -3,7 +3,7 @@ import type { View } from "../server/routes.ts";
 import { App } from "./App.tsx";
 
 export function render(view: View, shell: string): string {
-  const title = view.kind === "home" ? "Jargon" : `${view.title} · Jargon`;
+  const title = view.kind === "home" || view.kind === "error" ? "Jargon" : `${view.title} · Jargon`;
   const head = renderToStaticMarkup(<>
     <title>{title}</title>
     {view.kind === "error" && <meta name="turbo-visit-control" content="reload" />}

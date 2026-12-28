@@ -12,6 +12,7 @@ test("marks a prompt's speakers, inputs and quoted code, and leaves its prose", 
   expect(kinds("System:\nPick 1 of 2 senses in `batch.txt`.\n\nUser:\nWord: {{written_form.text}} <ref>", "prompt"))
     .toEqual([["heading", "System:"], ["string", "`batch.txt`"], ["heading", "User:"], ["input", "{{written_form.text}}"], ["tag", "<ref>"]]);
   expect(kinds("User: the reader's word isn't a heading", "prompt")).toEqual([]);
+  expect(kinds('a 5" pipe, the reader\'s "word" here', "prompt")).toEqual([["string", '"word"']]);
 });
 
 test.each(["json", "prompt"] as const)("keeps every character of the text as %s", (language) => {

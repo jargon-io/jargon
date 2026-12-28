@@ -16,13 +16,14 @@ const json: Rules = [
 ];
 
 // A prompt is prose, so only what stands apart from it takes a colour: who speaks, what is filled in, quoted code and
-// markup, and the JSON it shows. A number in a sentence stays text.
+// markup, and the JSON it shows. A number in a sentence stays text, and so
+// does a quote mark against a letter or a digit, such as an inch mark.
 const prompt: Rules = [
   ["heading", /^(?:System|User|Assistant|Tool):[ \t]*$|^#{1,6} .*$/],
   ["input", /\{\{[^{}\n]*\}\}/],
   ["string", /`[^`\n]+`/],
-  ["key", /"(?:[^"\\\n]|\\.)*"(?=\s*:)/],
-  ["string", /"(?:[^"\\\n]|\\.)*"/],
+  ["key", /(?<![A-Za-z0-9\\])"(?:[^"\\\n]|\\.)*"(?![A-Za-z0-9])(?=\s*:)/],
+  ["string", /(?<![A-Za-z0-9\\])"(?:[^"\\\n]|\\.)*"(?![A-Za-z0-9])/],
   ["tag", /<\/?[A-Za-z][^<>\n]*>/],
 ];
 

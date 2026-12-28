@@ -60,7 +60,7 @@ const annotated: SentenceDetail = {
 };
 const senses = (id: string, modelName: string): SourceDetail => ({
   ...source, id, name: `${modelName}: word senses`, kind: "model", rows: [],
-  producer: { modelName, method: "senses.ts", methodVersion: "1", given: "Text", ranAt: "2026-12-17", prompt: `Prompt for ${modelName}`, outputSchema: { type: "array" } },
+  producer: { modelName, method: "senses.ts", methodVersion: "1", given: "Text", ranAt: "2026-12-17", prompt: `Prompt for ${modelName}: {{sentence.text}}`, outputSchema: { type: "array" } },
 });
 const listed: SourceDetail[] = [
   { ...source, rows: [{ table: "sentence_token", rows: 42 }], sentences: [{ language: "es", count: 7 }] },
@@ -208,6 +208,8 @@ describe("HTTP pages", () => {
     const page = await (await fetch(origin + modelPath("senses-b"))).text();
     expect(page).toContain("<title>Word senses, Model B · Jargon</title>");
     expect(page).toContain("Prompt for Model B");
+    expect(page).toMatch(/<span class="text-code-input">\{\{sentence\.text\}\}</);
+    expect(page).toMatch(/<span class="text-code-key">(?:"|&quot;)type/);
     expect(page).not.toContain("Prompt for Model A");
     const tabs = page.match(/<nav aria-label="Models that did this task"[\s\S]*?<\/nav>/)?.[0];
     expect(tabs?.match(/<a[^>]*aria-current="page"[^>]*>([^<]*)/)?.[1]).toBe("Model B");

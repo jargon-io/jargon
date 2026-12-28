@@ -3,6 +3,7 @@ import { licenses, modelPath, sourcePath, type Source } from "../api.ts";
 import { Link } from "../components/ui/link.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table.tsx";
 import { languageName, modelName, modelTasks, runDate, shortRunDate, sourceGroups, type Credit } from "../credits.ts";
+import { highlight, type CodeKind } from "../highlight.ts";
 import { cn } from "../lib/utils.ts";
 import { modelsPath, sourcesPath } from "../links.ts";
 
@@ -151,7 +152,24 @@ function licenseFacts(source: Credit): [string, ReactNode][] {
   ];
 }
 
-const code = "overflow-x-auto rounded-md border p-3 text-xs leading-relaxed whitespace-pre-wrap break-words";
+const codeColors: Record<CodeKind, string> = {
+  heading: "font-semibold text-code-heading",
+  input: "text-code-input",
+  key: "text-code-key",
+  literal: "text-code-literal",
+  punctuation: "text-code-punctuation",
+  string: "text-code-string",
+  tag: "text-code-tag",
+};
+
+/** A prompt or JSON, coloured by what each part is. */
+function Code({ text, language, className }: { text: string; language: "json" | "prompt"; className?: string }) {
+  return (
+    <pre className={cn("overflow-x-auto rounded-md border p-3 text-xs leading-relaxed whitespace-pre-wrap break-words", className)}>
+      {highlight(text, language).map((run, i) => (run.kind ? <span key={i} className={codeColors[run.kind]}>{run.text}</span> : run.text))}
+    </pre>
+  );
+}
 
 /**
  * Every task a model did in the dataset, with the models that did it and when. With `current`, that task's page as one
@@ -218,13 +236,13 @@ export function ModelsPage({ models, current }: { models: Credit[]; current?: st
       {p?.prompt && (
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-semibold tracking-tight">Prompt</h2>
-          <pre className={code}>{p.prompt}</pre>
+          <Code text={p.prompt} language="prompt" />
         </section>
       )}
       {p?.outputSchema && (
         <details className="flex flex-col gap-3">
           <summary className="w-fit text-lg font-semibold tracking-tight">Output schema</summary>
-          <pre className={cn(code, "mt-3")}>{JSON.stringify(p.outputSchema, null, 2)}</pre>
+          <Code text={JSON.stringify(p.outputSchema, null, 2)} language="json" className="mt-3" />
         </details>
       )}
       <section className="flex flex-col gap-3">

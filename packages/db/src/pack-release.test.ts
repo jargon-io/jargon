@@ -9,6 +9,8 @@ import { schemaVersion } from "./versions.ts";
 
 const tag = `packs-${"a".repeat(64)}`;
 const releasesUrl = "https://api.github.com/repos/jargon-io/jargon/releases";
+// Keeps tar on macOS from adding a "._" file beside each entry.
+const tarOptions = { env: { ...process.env, COPYFILE_DISABLE: "1" } };
 
 async function fixture(directory: string, version = schemaVersion) {
   const contents: Omit<PackManifest, "contentHash"> = {
@@ -19,7 +21,7 @@ async function fixture(directory: string, version = schemaVersion) {
   const archive = join(directory, "pack.tar");
   await writeFile(join(directory, "manifest.json"), JSON.stringify(manifest));
   await writeFile(join(directory, "source.copy.zst"), "x");
-  execFileSync("tar", ["-cf", archive, "-C", directory, "manifest.json", "source.copy.zst"]);
+  execFileSync("tar", ["-cf", archive, "-C", directory, "manifest.json", "source.copy.zst"], tarOptions);
   return { manifest, archive };
 }
 
@@ -58,7 +60,7 @@ it("unpacks only regular top-level pack files", async () => {
   await link(join(work.path, "source.copy.zst"), join(work.path, "hardlink.copy.zst"));
   execFileSync("tar", ["-cPf", archive, "-C", work.path, "manifest.json", "source.copy.zst",
     "nested.copy.zst", "extra.txt", "symlink.copy.zst", "hardlink.copy.zst",
-    "-C", nested, "../outside.copy.zst"]);
+    "-C", nested, "../outside.copy.zst"], tarOptions);
 
   const destination = join(work.path, "destination");
   await mkdir(destination);

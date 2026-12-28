@@ -1,0 +1,109 @@
+name: Release packs
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pack-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: jargon_release
+        options: >-
+          --health-cmd "pg_isready -U postgres -d jargon_release"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+          --shm-size=1g
+        ports:
+          - 5432/tcp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Fetch the pinned Tatoeba snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r tag filename < <(node --input-type=module -e '
+            import { pin, release } from "./corpora/tatoeba/src/pin.ts";
+            console.log("tatoeba-" + release, pin.filename);
+          ')
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$filename" --dir "$RUNNER_TEMP/tatoeba-source"
+      - name: Build packs from pinned sources
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/jargon_build
+        run: |
+          docker exec "$POSTGRES_CONTAINER" createdb -U postgres jargon_build
+          pnpm pack:ja "$RUNNER_TEMP/ja"
+          JARGON_SOURCE_DIR="$RUNNER_TEMP/tatoeba-source" pnpm pack:tatoeba "$RUNNER_TEMP/tatoeba"
+          node scripts/stage-pack-release.ts "$RUNNER_TEMP/pack-release" \
+            "$RUNNER_TEMP/ja" "$RUNNER_TEMP/ja-kanjivg" "$RUNNER_TEMP/ja-kradfile" "$RUNNER_TEMP/tatoeba"
+      - name: Load released packs into an empty database and check the image
+        env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/jargon_release
+        run: |
+          docker build --platform linux/amd64 --build-arg "JARGON_COMMIT=$GITHUB_SHA" --tag jargon:pack-check .
+          bash scripts/check-pack-release.sh jargon:pack-check "$RUNNER_TEMP/pack-release"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pack-release
+          path: |
+            ${{ runner.temp }}/pack-release/assets/*.tar
+            ${{ runner.temp }}/pack-release/tag
+            ${{ runner.temp }}/pack-release/title
+            ${{ runner.temp }}/pack-release/notes.md
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pack-release
+      - name: Publish a release when the content changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(cat tag)
+          title=$(cat title)
+          assets=(assets/*.tar)
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq --slurp --compact-output --arg tag "$tag" 'add | map(select(.tag_name == $tag)) | first // empty')
+          if [[ -z "$existing" ]]; then
+            gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --latest=false
+          elif [[ $(jq -r '.draft' <<< "$existing") == true ]]; then
+            gh release upload "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false \
+              --title "$title" --notes-file notes.md --latest=false
+          else
+            diff -u <(printf '%s\n' "${assets[@]##*/}" | sort) \
+              <(jq -r '.assets[] | select(.state == "uploaded") | .name' <<< "$existing" | sort)
+            printf 'Pack content unchanged. `%s` is already published.\n' "$tag" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

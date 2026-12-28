@@ -17,7 +17,7 @@ CREATE TABLE source (
   language     text COLLATE "C",
   -- The corpus its rows belong to, by the ID of the source that holds it: a corpus's own row names itself. Null for none,
   -- or for work that covers every corpus.
-  corpus       text COLLATE "C"
+  corpus       text COLLATE "C" REFERENCES source(id)
 );
 
 CREATE TABLE producer (

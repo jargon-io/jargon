@@ -29,6 +29,10 @@ test.skipIf(!url)("pinned samples produce a repeatable pack", async () => {
     expect(first.schemaVersion).toBe(schemaVersion);
     expect(first.contentHash).toMatch(/^[a-f0-9]{64}$/);
     expect(second).toEqual(first);
+    const stated = (id: string) => first.sources.find((source) => source.id === id);
+    expect(stated("xm3600")).toMatchObject({ language: null, corpus: "xm3600" });
+    expect(stated("machine-translation")).toMatchObject({ language: "ja", corpus: null, producer: { task: "translations", readerLanguage: "en", provider: "Anthropic" } });
+    expect(stated("unidic")?.producer).toMatchObject({ task: "sentence-tokens", harness: "Lindera 7.3.0" });
 
     const { contentHash: originalHash, ...contents } = first;
     expect(packContentHash(contents)).toBe(originalHash);

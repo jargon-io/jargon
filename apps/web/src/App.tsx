@@ -336,7 +336,7 @@ function Body({ view }: { view: View }) {
   if (view.kind === "home") return <HomePage home={view.data} />;
   if (view.kind === "sentence") return <SentencePage sentence={view.data} url={view.url} />;
   if (view.kind === "sources") return <SourcesPage sources={view.data.sources} current={view.current} />;
-  if (view.kind === "models") return <ModelsPage models={view.data.models} current={view.current} />;
+  if (view.kind === "models") return <ModelsPage models={view.data.models} current={view.current} examples={view.examples} />;
   return view.kind === "search" ? <SearchPage data={view.data} /> : <EntryPage entry={view.data} url={view.url} />;
 }
 

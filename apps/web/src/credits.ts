@@ -8,9 +8,19 @@ const languages = new Intl.DisplayNames("en", { type: "language" });
 /** A language's English name by its BCP 47 tag, or the tag when it has none. */
 export const languageName = (tag: string) => languages.of(tag) ?? tag;
 
+function groupBy<T, K>(items: T[], key: (item: T) => K): Map<K, T[]> {
+  const groups = new Map<K, T[]>();
+  for (const item of items) {
+    const group = groups.get(key(item));
+    if (group) group.push(item);
+    else groups.set(key(item), [item]);
+  }
+  return groups;
+}
+
 /** Items under a heading for each studied language, in name order, then those that cover several. */
 function byLanguage<T extends { language?: string }>(items: T[]): { title: string; items: T[] }[] {
-  const groups = Map.groupBy(items, (item) => item.language);
+  const groups = groupBy(items, (item) => item.language);
   const title = (language: string | undefined) => (language === undefined ? "Every language" : languageName(language));
   return [...groups]
     .sort(([a], [b]) => Number(a === undefined) - Number(b === undefined) || title(a).localeCompare(title(b), "en"))
@@ -39,7 +49,8 @@ export interface Task {
   id: string;
   name: string;
   language?: string;
-  readerLanguage?: string;
+  /** The languages its recipes write for a reader. */
+  readerLanguages: string[];
   models: Credit[];
 }
 
@@ -47,25 +58,32 @@ const rowCount = (source: Credit) => (source.rows ?? []).reduce((sum, { rows }) 
 
 /** The tasks models did, in name order, under each language. */
 export function modelTasks(sources: Credit[]): { title: string; items: Task[] }[] {
-  const tasks = Map.groupBy(sources, (source) => `${source.language ?? ""} ${source.producer?.task ?? source.id}`);
+  const tasks = groupBy(sources, (source) => `${source.language ?? ""} ${source.producer?.task ?? source.id}`);
   return byLanguage(
     [...tasks.values()]
       .map((models): Task => {
         const [first] = models.sort((a, b) => rowCount(b) - rowCount(a) || a.id.localeCompare(b.id));
-        const { language, producer } = first!;
-        return { id: producer?.task ?? first!.id, name: taskName(first!), language, readerLanguage: producer?.readerLanguage, models };
+        const readerLanguages = [...new Set(models.flatMap(({ producer }) => producer?.readerLanguage ?? []))].sort();
+        return { id: first!.producer?.task ?? first!.id, name: taskName(first!), language: first!.language, readerLanguages, models };
       })
       .sort((a, b) => a.name.localeCompare(b.name, "en")),
   );
 }
 
-/** What tells a task's recipes apart: the model, with its prompt's version where a model did the task twice, or what ran it. */
+/** What tells one model's recipes for a task apart, the most telling first. */
+const recipeParts: ((source: Credit) => string | undefined)[] = [
+  ({ producer }) => producer?.methodVersion,
+  ({ producer }) => producer?.harness ?? producer?.provider,
+  ({ producer }) => producer?.readerLanguage && languageName(producer.readerLanguage),
+  ({ corpus }) => corpus?.name,
+];
+
+/** A recipe among those that did its task: its model, with each part that differs where a model did the task twice. */
 export function recipeName(source: Credit, models: Credit[]): string {
   const same = models.filter((other) => modelName(other) === modelName(source));
-  if (same.length === 1) return modelName(source);
-  const version = source.producer?.methodVersion;
-  const versions = same.filter((other) => other.producer?.methodVersion === version);
-  return `${modelName(source)}, ${versions.length === 1 ? version : (source.producer?.harness ?? source.id)}`;
+  const differing = recipeParts.filter((part) => new Set(same.map(part)).size > 1);
+  const label = (item: Credit) => [modelName(item), ...differing.map((part) => part(item)).filter(Boolean)].join(", ");
+  return same.some((other) => other !== source && label(other) === label(source)) ? `${label(source)}, ${source.id}` : label(source);
 }
 
 const longDate = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" });

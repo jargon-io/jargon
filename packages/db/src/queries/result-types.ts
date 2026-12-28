@@ -12,7 +12,7 @@ export interface ProducerExample {
   /** An ISO 8601 date or time. */
   capturedAt: string;
   /** The page of a record it made. */
-  subject?: { kind: string; source: string; ref: string } | null;
+  subject?: { kind: string; source: string; ref: string };
 }
 
 /** How a rule or a model made its rows. */
@@ -43,7 +43,6 @@ export interface Producer {
   parameters?: Record<string, unknown>;
   /** The JSON Schema the model's answer was held to. */
   outputSchema?: Record<string, unknown>;
-  examples?: ProducerExample[];
 }
 
 /** A dataset source, with what its license asks a screen to show. */

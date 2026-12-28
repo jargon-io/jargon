@@ -76,7 +76,7 @@ export function checkFileAnswer(source: BatchSource, batchId: string, sentences:
   }
   const { model, route } = answer;
   if (!isFullModelId(model)) {
-    throw new Error("Answer needs a full model ID in vendor/model form");
+    throw new Error("Answer needs a full model ID in namespace/model form");
   }
   if (!fileRoutes.includes(route as FileRoute)) throw new Error("Invalid answer route");
   if (!Array.isArray(answer.annotations)) throw new Error("Expected an annotations array");

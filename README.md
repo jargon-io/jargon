@@ -40,9 +40,11 @@ pnpm --filter @jargon/ja annotate:batch check --input input.json \
   --batch batch.json --answer answer.json
 ```
 
-Send the checked `answer.json` to the person who supplied the batch for import.
-The check runs locally with the two files and the pinned input. See the
-[file format and queue commands](languages/ja/ANNOTATION.md#work-from-files)
+The check runs locally with the two files and the pinned input. Use
+`--gold-only` if the batch came from a gold-only queue. Send `answer.json`
+to the person who supplied the batch for import. If the check reports both
+accepted and rejected sentences, the accepted ones can still be imported.
+See the [file format and queue commands](languages/ja/ANNOTATION.md#work-from-files)
 for schemas, result details and retries.
 
 ## Development

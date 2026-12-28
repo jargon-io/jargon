@@ -44,8 +44,11 @@ it("reserves before sending, journals a rejected reply, and skips a completed re
     const batch = makeBatch({ ...run, texts: new Map([[key, run.items[0]!.text]]),
       prompt: () => run.prompt(run.items) }, "00000000-0000-0000-0000-000000000001", [key]);
     const request = JSON.parse(String(send.mock.calls[0]?.[1]?.body));
-    expect(request.messages).toEqual([{ role: "system", content: batch.system }, { role: "user", content: batch.user }]);
-    expect(request.response_format.json_schema.schema.properties.annotations).toEqual(batch.answerSchema.properties.annotations);
+    expect({ system: batch.system, user: batch.user }).toEqual({ system: "Annotate.", user: "a" });
+    expect(request.messages).toEqual([{ role: "system", content: "Annotate." }, { role: "user", content: "a" }]);
+    expect(request.response_format).toEqual({ type: "json_schema", json_schema: { name: "sentence_annotations", strict: true,
+      schema: { type: "object", required: ["annotations"], additionalProperties: false,
+        properties: { annotations: batch.answerSchema.properties.annotations } } } });
     expect(auditRun(run, options.journal).calls.map(({ rejected }) => rejected)).toEqual([1, 0]);
     expect(await annotate(run, paid, send)).toMatchObject({ records: 1, spentUsd: 0.0002 });
     expect(new URL(String(send.mock.calls[2]?.[0])).pathname).toBe("/api/v1/generation");

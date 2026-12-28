@@ -59,9 +59,12 @@ the queue is scoped to the gold rows.
 
 Run `check --input INPUT --batch BATCH_FILE --answer ANSWER_FILE` on its own to
 validate before sending the answer file back for import. Use the pinned input
-that came with the batch. The check needs no queue, credentials or network. It
-prints accepted keys, dropped fields and rejection reasons, and exits with
-status `1` if any sentence was rejected. Import applies the same validation.
+that came with the batch. Add `--gold-only` for a batch from a gold-only queue.
+The check needs no queue, credentials or network. It prints accepted keys,
+dropped fields and rejection reasons. An omitted sentence counts as rejected.
+The check exits with status `1` if any sentence was rejected. Return a partial
+answer for import if it contains accepted sentences. Import applies the same
+validation and releases rejected sentences for another claim.
 
 If a queue process is killed while writing, remove the empty `queue.lock`
 directory after confirming the process has exited. `status` shows which
@@ -70,11 +73,11 @@ with exported annotation records.
 
 ## Estimate and run
 
-The built-in OpenRouter runner uses the same messages, output schema and
-annotation validation as the file workflow. Its records use the `openrouter`
-route and the full model ID from the completion. It falls back to the configured
-full ID when the completion omits the model. A reported alias or malformed ID
-rejects the reply.
+The built-in OpenRouter `annotator` run uses the same message text, output
+schema and annotation validation as the file workflow. Its records use the
+`openrouter` route and the full model ID from the completion. It falls back to
+the configured full ID when the completion omits the model. A reported alias
+or malformed ID rejects the reply.
 
 Run from the workspace root. Estimate all six runs with no API key. Add `--run <name>` to estimate one run.
 

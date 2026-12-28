@@ -1,13 +1,11 @@
-import { execFile } from "node:child_process";
-import { createWriteStream } from "node:fs";
-import { lstat, mkdir, unlink } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
-import { promisify } from "node:util";
+import { extract } from "tar-stream";
 import { packCopySuffix, packManifestFile, readPackManifest } from "./pack.ts";
 
-const tar = promisify(execFile);
 const releasesUrl = "https://api.github.com/repos/jargon-io/jargon/releases";
 const packTag = /^packs-[0-9a-f]{64}$/;
 const packAsset = /^([A-Za-z0-9][A-Za-z0-9._-]*)-([0-9a-f]{64})\.tar$/;
@@ -35,14 +33,17 @@ export async function unpackPack(archive: string, directory: string, assetName: 
   if (!match) throw new Error(`Invalid pack asset name ${assetName}`);
   const [, id, hash] = match;
   await mkdir(directory);
-  await tar("tar", [
-    "--extract", "--file", archive, "--directory", directory, "--keep-old-files",
-    "--no-same-owner", "--no-same-permissions", "--no-recursion", "--anchored",
-    "--wildcards", "--no-wildcards-match-slash", "--", packManifestFile, `*${packCopySuffix}`,
-  ]);
-  if (!(await lstat(join(directory, packManifestFile))).isFile()) {
-    throw new Error(`Pack ${id} manifest must be a regular file`);
-  }
+  const reader = extract();
+  reader.on("entry", ({ name, type }, entry, next) => {
+    const topLevel = !/[/\\:]/.test(name) && !name.includes("\0");
+    if (type !== "file" || !topLevel || (name !== packManifestFile && !name.endsWith(packCopySuffix))) {
+      entry.on("end", next);
+      entry.resume();
+      return;
+    }
+    void pipeline(entry, createWriteStream(join(directory, name), { flags: "wx" })).then(() => next(), next);
+  });
+  await pipeline(createReadStream(archive), reader);
   const manifest = await readPackManifest(directory);
   if (manifest.id !== id || manifest.contentHash !== hash) {
     throw new Error(`Pack ${manifest.id} has content hash ${manifest.contentHash}, expected ${id} with content hash ${hash}`);

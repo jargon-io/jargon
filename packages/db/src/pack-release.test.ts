@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtempDisposable, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { downloadPacks, packAssetName } from "./pack-release.ts";
+import { downloadPacks, packAssetName, unpackPack } from "./pack-release.ts";
 import { packContentHash, type PackManifest } from "./pack.ts";
 import { schemaVersion } from "./versions.ts";
 
@@ -44,6 +44,28 @@ it("downloads only the selected assets from a published pack release", async () 
     `${releasesUrl}?per_page=100&page=1`, `${releasesUrl}/assets/1`,
   ]);
   expect(new Headers(request.mock.calls[1]![1]?.headers).get("accept")).toBe("application/octet-stream");
+});
+
+it("unpacks only regular top-level pack files", async () => {
+  await using work = await mkdtempDisposable(join(tmpdir(), "pack-release-test-"));
+  const { manifest, archive } = await fixture(work.path);
+  const nested = join(work.path, "nested.copy.zst");
+  await mkdir(nested);
+  await writeFile(join(nested, "source.copy.zst"), "nested");
+  await writeFile(join(work.path, "extra.txt"), "extra");
+  await symlink("extra.txt", join(work.path, "symlink.copy.zst"));
+  await link(join(work.path, "source.copy.zst"), join(work.path, "hardlink.copy.zst"));
+  execFileSync("tar", ["-cPf", archive, "-C", work.path, "manifest.json", "source.copy.zst",
+    "nested.copy.zst", "extra.txt", "symlink.copy.zst", "hardlink.copy.zst",
+    "-C", nested, "../source.copy.zst"]);
+
+  const destination = join(work.path, "destination");
+  await mkdir(destination);
+  const directory = join(destination, "unpacked");
+  await expect(unpackPack(archive, directory, packAssetName("ja", manifest.contentHash))).resolves.toEqual(manifest);
+  expect(await readdir(destination)).toEqual(["unpacked"]);
+  expect((await readdir(directory)).sort()).toEqual(["manifest.json", "source.copy.zst"]);
+  expect(await readFile(join(directory, "source.copy.zst"), "utf8")).toBe("x");
 });
 
 it.each(["schema", "hash"])("refuses a downloaded pack with a mismatched %s", async (mismatch) => {

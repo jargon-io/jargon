@@ -84,6 +84,9 @@ asset per pack and lists its version, content hash, license, source credits, siz
 dependencies and schema. A run with the same pack content leaves the existing
 release in place.
 
+The workflow stages reproducible archives with `scripts/stage-pack-release.ts`,
+which requires GNU tar.
+
 ### Japanese dictionary pack
 
 Set `DATABASE_URL` to a local Postgres database with pgvector 0.7 or newer.

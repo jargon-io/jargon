@@ -87,6 +87,7 @@ function readSenses(db: Db) {
 
 export async function readEmbeddingInputs(url: string, lexicon: string | undefined, corpus: string) {
   const [words, sentences] = await Promise.all([lexicon && readPackManifest(lexicon), readPackManifest(corpus)]);
+  // An opt-in supplement can be empty after a snapshot review.
   if (words && (words.id === sentences.id || !words.files[`sense${packCopySuffix}`] || !sentences.files[`sentence${packCopySuffix}`])) {
     throw new Error("Expected distinct lexicon and sentence packs");
   }

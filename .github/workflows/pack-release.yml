@@ -88,7 +88,7 @@ jobs:
           JARGON_SOURCE_DIR="$RUNNER_TEMP/speech-source" pnpm pack:speech "$RUNNER_TEMP/speech-explicit" "$RUNNER_TEMP/tatoeba-explicit"
           pnpm pack:embeddings "$RUNNER_TEMP/embeddings" "$RUNNER_TEMP/ja" "$RUNNER_TEMP/tatoeba" \
             "$EMBEDDINGS_FILE" --distribution "$EMBEDDINGS_DISTRIBUTION"
-          pnpm pack:embeddings "$RUNNER_TEMP/embeddings-explicit" "$RUNNER_TEMP/ja" "$RUNNER_TEMP/tatoeba-explicit" \
+          pnpm pack:embeddings "$RUNNER_TEMP/embeddings-explicit" "$RUNNER_TEMP/tatoeba-explicit" \
             "$EMBEDDINGS_FILE" --distribution "$EMBEDDINGS_DISTRIBUTION" --supplement "$RUNNER_TEMP/embeddings"
           node scripts/stage-pack-release.ts "$RUNNER_TEMP/pack-release" \
             "$RUNNER_TEMP/ja" "$RUNNER_TEMP/ja-kanjivg" "$RUNNER_TEMP/ja-kradfile" \

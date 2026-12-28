@@ -54,16 +54,20 @@ async function copyVectors(
 }
 
 export async function buildEmbeddingsPack(
-  url: string, output: string, lexicon: string, corpus: string, file: string, distribution = modelUrl, supplement?: string,
+  url: string, output: string, lexicon: string | undefined, corpus: string, file: string, distribution = modelUrl, supplement?: string,
 ) {
+  if (!supplement && !lexicon) throw new Error("Expected a lexicon pack for the base embeddings");
   const inputs = await readEmbeddingInputs(url, supplement ? undefined : lexicon, corpus);
   const sourceId = supplement ? "embeddings-explicit" : baseId;
   if (supplement) {
     const base = await readPackManifest(supplement);
     if (base.id !== baseId) throw new Error("Expected the base embeddings pack");
-    const [sentences] = inputs.dependencies;
-    if (sentences!.id === base.id || base.dependencies.some(({ id }) => id === sentences!.id)) {
-      throw new Error("Expected a sentence pack outside the base embeddings dependencies");
+    // The base builder records its lexicon first and its sentence pack second.
+    const [, baseCorpus] = base.dependencies;
+    if (!baseCorpus || inputs.corpus.id === base.id || !inputs.corpus.dependencies.some(
+      ({ id, contentHash }) => id === baseCorpus.id && contentHash === baseCorpus.contentHash,
+    )) {
+      throw new Error("The supplement must depend on the sentence pack used by the base embeddings");
     }
     inputs.dependencies.push({ id: base.id, contentHash: base.contentHash });
   }

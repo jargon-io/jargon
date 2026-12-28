@@ -4,9 +4,12 @@ import { buildEmbeddingsPack } from "./pack.ts";
 const { positionals, values } = parseArgs({
   allowPositionals: true, options: { distribution: { type: "string" }, supplement: { type: "string" } },
 });
-const [output, lexicon, corpus, vectors, ...extra] = positionals;
-if (!output || !lexicon || !corpus || !vectors || extra.length) {
-  throw new Error("usage: pnpm pack:embeddings <new pack directory> <lexicon pack> <sentence pack> <vectors.gz> [--distribution URL] [--supplement <base embeddings pack>]");
+const [output, ...inputs] = positionals;
+const lexicon = values.supplement ? undefined : inputs.shift();
+const [corpus, vectors, ...extra] = inputs;
+if (!output || (!values.supplement && !lexicon) || !corpus || !vectors || extra.length) {
+  throw new Error("usage: pnpm pack:embeddings <output> <lexicon> <sentence pack> <vectors.gz> [--distribution URL]\n" +
+    "       pnpm pack:embeddings <output> <optional sentence pack> <vectors.gz> --supplement <base embeddings pack> [--distribution URL]");
 }
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error("DATABASE_URL is required");

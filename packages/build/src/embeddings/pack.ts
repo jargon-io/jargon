@@ -68,8 +68,8 @@ export async function buildEmbeddingsPack(
     await insertSource(db, [
       sourceId, `Search by meaning · ${model.name}`, "Jargon", made, modelUrl, distribution, sha256, license, licenseUrl,
       `Word sense and sentence embeddings made with Google's ${model.name} (${model.id}) on ${made}.`,
-    ], {
-      kind: "model", model: model.id, modelName: model.name, provider: "OpenRouter",
+    ], { language: null, corpus: null }, {
+      kind: "model", task: "search-by-meaning", model: model.id, modelName: model.name, provider: "OpenRouter",
       method: "Text embeddings for search", methodVersion: "1", ranAt: made,
       given: "The word sense's headword, reading and glosses, or the sentence's own text.",
       parameters: { dimensions: model.dimensions, input: model.documentPrefix + "{{text}}" },

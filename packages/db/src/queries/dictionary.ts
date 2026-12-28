@@ -13,7 +13,7 @@ import type { ListRequest } from "./node-list.ts";
 import { searchDataset } from "./search.ts";
 import { searchRelated } from "./semantic-search.ts";
 import { readSentence } from "./sentence.ts";
-import { readModelList, readSourceList, readSources, selectSources } from "./source.ts";
+import { readExamples, readModelList, readSourceList, readSources, selectSources } from "./source.ts";
 import type { NodeListFilter } from "./types.ts";
 import { readEntry, readHeadwords } from "./word.ts";
 
@@ -135,6 +135,11 @@ export class Dictionary {
 
   sourceList() {
     return readSourceList(this.context);
+  }
+
+  /** The exchanges kept with a model, as sent and received. */
+  examples(sourceId: string) {
+    return readExamples(this.context, sourceId);
   }
 
   modelList() {

@@ -6,15 +6,30 @@ import type { GrammarExplanation } from "./page-types.ts";
 /** What made a source's rows: a source that states them, a rule in Jargon's code that derives them, or a model. */
 export type SourceKind = "source" | "rule" | "model";
 
+/** An exchange with a model, as sent and received. */
+export interface ProducerExample {
+  messages: { role: string; content: string }[];
+  /** An ISO 8601 date or time. */
+  capturedAt: string;
+  /** The page of a record it made. */
+  subject?: { kind: string; source: string; ref: string };
+}
+
 /** How a rule or a model made its rows. */
 export interface Producer {
+  /** What was done, whatever did it: `word-senses`. */
+  task: string;
+  /** The language of the text it writes for a reader. */
+  readerLanguage?: string;
   /** The model's ID where it's published or served. None for a rule. */
   model?: string;
   /** The model's short name, as a page's footer shows it. */
   modelName?: string;
   modelVersion?: string;
-  /** What ran the model: a service or a program. None for a rule. */
+  /** The service that served the model. */
   provider?: string;
+  /** The program that ran the model. */
+  harness?: string;
   /** The code or prompt that made the rows: a path in Jargon's repo. */
   method: string;
   methodVersion: string;
@@ -41,6 +56,10 @@ export interface Source {
   attribution: string;
   /** What made the source's rows. */
   kind: SourceKind;
+  /** The studied language its rows describe. None for several. */
+  language?: string;
+  /** The corpus its rows belong to, as the source that holds it. A corpus names itself. */
+  corpus?: { id: string; name: string };
   /** How a rule or a model made the rows. */
   producer?: Producer;
 }

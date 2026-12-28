@@ -26,7 +26,7 @@ describe.skipIf(!adminUrl)("compose a dataset from packs", () => {
   const build = (id: string, dependencies: PackMetadata["dependencies"], ingest: (db: Db) => Promise<void>) =>
     buildPack(url, dir(id), { id, version: "1", license, dependencies }, ingest);
   const requirePack = ({ id, contentHash }: PackManifest) => ({ id, contentHash });
-  const source = (db: Db, id: string) => insertSource(db, [id, id, "Fixture", "1", "", "", "", license, "", ""]);
+  const source = (db: Db, id: string) => insertSource(db, [id, id, "Fixture", "1", "", "", "", license, "", ""], { language: null, corpus: null });
   const options = { keep: false, vectorIndexes: false } as const;
   const load = (...ids: string[]) => loadDataset(url, ids.map(dir), options);
 

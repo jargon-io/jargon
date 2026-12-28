@@ -46,7 +46,7 @@ export async function sourceRowCounts(db: Db): Promise<{ source_id: string; tabl
     ),
   );
   // A source's \`producer\` row describes it, as its \`source\` row does: neither is a row it made.
-  const counted = [...tables, ...ratingTables].filter((t) => present.has(t) && t !== "producer");
+  const counted = [...tables, ...ratingTables].filter((t) => present.has(t) && !t.startsWith("producer"));
   const rows = await db.unsafe<{ source_id: string; table_name: string; rows: number }[]>(
     counted.map((t) => `SELECT source_id, '${t}' AS table_name, count(*)::integer AS rows FROM ${t} GROUP BY source_id`).join(" UNION ALL ") +
       " ORDER BY source_id, table_name",
@@ -297,8 +297,9 @@ async function listedTranslations(db: Db): Promise<void> {
 // Rate lexemes by frequency and level, grammar points by level, and sentences by linked tokens.
 async function rate(db: Db): Promise<void> {
   const r = ratings;
-  await insertSource(db, [r.id, r.name, r.publisher, String(finishVersion()), r.url, "packages/db/src/difficulty.ts", "", r.license, r.licenseUrl, r.attribution], {
+  await insertSource(db, [r.id, r.name, r.publisher, String(finishVersion()), r.url, "packages/db/src/difficulty.ts", "", r.license, r.licenseUrl, r.attribution], { language: null, corpus: null }, {
     kind: "rule",
+    task: "difficulty-ratings",
     method: "packages/db/src/difficulty.ts, run by finishDataset in packages/db/src/finish.ts",
     methodVersion: String(finishVersion()),
     given: "a lexeme's Zipf frequency and levels, a grammar point's levels, and a sentence's linked words, matched grammar points and name kanji",

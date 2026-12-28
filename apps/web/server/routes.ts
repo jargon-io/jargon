@@ -1,8 +1,8 @@
-import type { Character, Dictionary, Entry, GrammarPoint, Home, ListRequest, ModelList, NodeListFilter, SearchResponse, SentenceDetail, SourceList } from "@jargon/db";
+import type { Character, Dictionary, Entry, GrammarPoint, Home, ListRequest, ModelList, NodeListFilter, ProducerExample, SearchResponse, SentenceDetail, SourceList } from "@jargon/db";
 import { boundCharacter, boundEntry, boundSentence } from "../src/bounds.ts";
-import { modelName, taskName } from "../src/credits.ts";
+import { modelName, modelTasks, taskName } from "../src/credits.ts";
 import { levelQuery } from "../src/levels.ts";
-import { characterPattern, entryPattern, grammarPattern, modelPattern, modelsPath, sentencePattern, sourcePattern, sourcesPath } from "../src/links.ts";
+import { characterPattern, entryPattern, grammarPattern, modelPattern, modelsPath, sentencePattern, sourcePattern, sourcesPath, taskPattern } from "../src/links.ts";
 import type { SemanticSearch } from "./semantic-search.ts";
 
 export type View =
@@ -12,11 +12,11 @@ export type View =
   | { kind: "sentence"; data: SentenceDetail; title: string; url: URL }
   | { kind: "home"; data: Home; title: string; url: URL }
   | { kind: "search"; data: SearchResponse; title: string; url: URL }
-  | { kind: "models"; data: ModelList; current?: string; title: string; url: URL }
+  | { kind: "models"; data: ModelList; current?: string; examples?: ProducerExample[]; title: string; url: URL }
   | { kind: "sources"; data: SourceList; current?: string; title: string; url: URL }
   | { kind: "error"; title: string; url: URL };
 
-export type PageDictionary = Pick<Dictionary, "home" | "search" | "word" | "name" | "sourceList" | "modelList" | "character" | "grammarPoint" | "sentence">;
+export type PageDictionary = Pick<Dictionary, "home" | "search" | "word" | "name" | "sourceList" | "modelList" | "examples" | "character" | "grammarPoint" | "sentence">;
 
 interface Page {
   paths: readonly string[];
@@ -124,6 +124,17 @@ export const pages: Page[] = [
     },
   },
   {
+    paths: [taskPattern],
+    missing: "No such task.",
+    async load(dictionary, { language, task }, url) {
+      const data = await dictionary.modelList();
+      const found = modelTasks(data.models).flatMap(({ items }) => items).find((item) => item.id === task && (item.language ?? "mul") === language);
+      if (!found) return;
+      const current = found.models[0]!.id;
+      return { kind: "models", data, current, examples: await dictionary.examples(current), title: found.name, url };
+    },
+  },
+  {
     // A record credits its source without knowing what made it, so a model's task answers at its source's path too.
     paths: [modelPattern, sourcePattern],
     missing: "No such source.",
@@ -133,7 +144,7 @@ export const pages: Page[] = [
       if (!source) return;
       if (source.kind === "model") {
         const models = data.sources.filter((item) => item.kind === "model");
-        return { kind: "models", data: { models }, current: source.id, title: `${taskName(source)}, ${modelName(source)}`, url };
+        return { kind: "models", data: { models }, current: source.id, examples: await dictionary.examples(source.id), title: `${taskName(source)}, ${modelName(source)}`, url };
       }
       if (url.pathname.startsWith(`${modelsPath}/`)) return;
       return { kind: "sources", data, current: source.id, title: source.name, url };

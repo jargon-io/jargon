@@ -30,21 +30,25 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
       await sql.begin(async (db) => {
         await createDatasetSchema(db, buildSchema);
         for (const id of ["lexicon", "examples", "patterns", "characters", "counts", "records"]) {
-          await insertSource(db, [id, id, "Fixture", "1", "", "", "", "CC0-1.0", "", ""]);
+          await insertSource(db, [id, id, "Fixture", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null });
         }
-        await insertSource(db, ["helper", "Helper", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], {
-          kind: "rule", method: "fixture", methodVersion: "1", given: "fixture rows",
+        await insertSource(db, ["helper", "Helper", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null }, {
+          kind: "rule", task: "fixture-task", method: "fixture", methodVersion: "1", given: "fixture rows",
         });
         for (const id of ["match-rule", "span-rule", "sense-rule"]) {
-          await insertSource(db, [id, id, "Fixture", "1", "", "", "", "CC0-1.0", "", ""], {
-            kind: "rule", method: "fixture", methodVersion: "1", given: "fixture rows",
+          await insertSource(db, [id, id, "Fixture", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null }, {
+            kind: "rule", task: "fixture-task", method: "fixture", methodVersion: "1", given: "fixture rows",
           });
         }
-        await insertSource(db, ["vectors", "Vectors", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], {
-          kind: "model", model: "test/embedding", modelName: "Fixture embeddings", provider: "Fixture",
+        await insertSource(db, ["vectors", "Vectors", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], { language: "ja", corpus: "examples" }, {
+          kind: "model", task: "fixture-task", model: "test/embedding", modelName: "Fixture embeddings", provider: "Fixture",
           method: "fixture", methodVersion: "1", given: "fixture rows",
           ranAt: "2026-01-01T00:00:00Z", prompt: "Fixture input", parameters: { dimensions: 768 },
-          outputSchema: { type: "array" },
+          outputSchema: { type: "array" }, harness: "Fixture runner", readerLanguage: "en",
+          examples: [
+            { messages: [{ role: "user", content: "First" }, { role: "assistant", content: "1" }], capturedAt: "2026-01-01", subject: { kind: "sentence", source: "examples", ref: "a" } },
+            { messages: [{ role: "user", content: "Second" }], capturedAt: "2026-01-02" },
+          ],
         });
         await db.unsafe(fixture);
         await finishDataset(db, {});
@@ -231,6 +235,19 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
       sentence: { ref: "a", grammar: [], tokens: [{ text: "猫" }, { text: "が" }, { text: "いる" }, { text: "。" }] },
     });
     expect(await dictionary.grammarPoint("missing")).toBeUndefined();
+  });
+
+  test("keeps a model's scope, recipe and examples, and leaves the examples out of lists", async () => {
+    expect(dictionary.source("vectors")).toMatchObject({
+      language: "ja", corpus: { id: "examples", name: "examples" },
+      producer: { task: "fixture-task", readerLanguage: "en", provider: "Fixture", harness: "Fixture runner" },
+    });
+    expect(await dictionary.examples("vectors")).toEqual([
+      { messages: [{ role: "user", content: "First" }, { role: "assistant", content: "1" }], capturedAt: "2026-01-01", subject: { kind: "sentence", source: "examples", ref: "a" } },
+      { messages: [{ role: "user", content: "Second" }], capturedAt: "2026-01-02" },
+    ]);
+    expect(await dictionary.examples("lexicon")).toEqual([]);
+    expect(JSON.stringify(dictionary.sources())).not.toContain("Second");
   });
 
   test("lists sources and model input metadata with per-table counts", async () => {

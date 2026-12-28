@@ -15,6 +15,25 @@ Jargon's data ships as packs. Each pack is a directory of tables with a
 [Host Jargon](self-hosting.md) covers loading the released packs.
 [The fixture](../fixtures/README.md) is a small sample for development.
 
+## Declare sources
+
+Every row names the source it came from. `insertSource` writes a source, and
+each states what it covers:
+
+| Field | Value |
+| --- | --- |
+| `language` | The studied language its rows describe, as a BCP 47 tag, or `null` for several. |
+| `corpus` | The ID of the source that holds its corpus, or `null` for none. A corpus names itself. |
+
+A source made by a rule or a model also states its `task`, an ID such as
+`word-senses`. The same task has the same ID in every language, whatever does it.
+A new model, prompt or harness for a task is a new source. Rows it redoes name
+the new source, and the rest keep the old one.
+
+- `readerLanguage` is the language of the text it writes for a reader.
+- `provider` is the service that served the model. `harness` is the program that ran it.
+- `examples` holds real exchanges with the model. Never write one by hand.
+
 ## Load built packs
 
 Run these commands from the repository root. Pass the pack directories to `dataset:load`, or set `JARGON_PACKS` to a

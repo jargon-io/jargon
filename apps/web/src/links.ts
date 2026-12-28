@@ -31,6 +31,10 @@ export function listHref(url: URL, changes: Record<string, string | number | und
 export const sourcesPath = "/sources";
 export const modelsPath = "/models";
 export const modelPattern = `${modelsPath}/:id`;
+export const taskPattern = `${modelsPath}/:language/:task`;
+/** A task in a language, whatever model did it. One that covers several languages has BCP 47's tag for that, `mul`. */
+export const taskPath = ({ id, language = "mul" }: { id: string; language?: string }) =>
+  taskPattern.replace(":language", () => encodeURIComponent(language)).replace(":task", () => encodeURIComponent(id));
 export const sourcePattern = `${sourcesPath}/:id`;
 export const modelPath = (id: string) => modelPattern.replace(":id", () => encodeURIComponent(id));
 export const modelAnchor = (id: string) => `${modelsPath}#${encodeURIComponent(id)}`;

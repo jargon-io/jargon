@@ -31,7 +31,7 @@ test.each(views)("links to GitHub after Models in the $kind page footer", (view)
 test("the footer links a model with several tasks to the index, and one with a single task to its page", () => {
   const made = (id: string, modelName: string): Source => ({
     id, name: id, version: "1", url: "https://example.org", license: "CC0-1.0", licenseUrl: "", attribution: "", kind: "model",
-    producer: { modelName, method: "m", methodVersion: "1", given: "g" },
+    producer: { task: "word-senses", modelName, method: "m", methodVersion: "1", given: "g" },
   });
   const html = renderToStaticMarkup(<SourcesFooter sources={[made("links", "Model A"), made("senses", "Model A"), made("vectors", "Model B")]} />);
   expect(html.match(/href="([^"]*)"[^>]*>Model A</)?.[1]).toBe("/models#links");

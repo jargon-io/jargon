@@ -12,7 +12,12 @@ CREATE TABLE source (
   license_url  text COLLATE "C" NOT NULL,
   attribution  text COLLATE "C" NOT NULL,
   -- What made its rows: a source that states them, a rule (code in this repo) that derives them, or a model.
-  kind         text COLLATE "C" NOT NULL CHECK (kind IN ('source', 'rule', 'model'))
+  kind         text COLLATE "C" NOT NULL CHECK (kind IN ('source', 'rule', 'model')),
+  -- The studied language its rows describe, as a BCP 47 tag. Null for several.
+  language     text COLLATE "C",
+  -- The corpus its rows belong to, by the ID of the source that holds it: a corpus's own row names itself. Null for none,
+  -- or for work that covers every corpus.
+  corpus       text COLLATE "C" REFERENCES source(id)
 );
 
 CREATE TABLE producer (
@@ -28,8 +33,26 @@ CREATE TABLE producer (
   prompt         text COLLATE "C",
   parameters     jsonb,
   output_schema  jsonb,
-  CHECK ((model IS NULL) = (provider IS NULL) AND (model IS NULL) = (model_name IS NULL)),
+  -- What was done, whatever did it: \`word-senses\`. The same in every language and for every model.
+  task            text COLLATE "C" NOT NULL,
+  -- The language of the text it writes for a reader, as a BCP 47 tag. Null when it writes none.
+  reader_language text COLLATE "C",
+  -- What ran the model: a program such as an agent or a tokenizer. \`provider\` is the service that served it.
+  harness         text COLLATE "C",
+  CHECK ((model IS NULL) = (provider IS NULL AND harness IS NULL) AND (model IS NULL) = (model_name IS NULL)),
   CHECK (model IS NOT NULL OR (prompt IS NULL AND parameters IS NULL AND output_schema IS NULL))
+);
+
+-- Real exchanges with a model, as sent and received.
+CREATE TABLE producer_example (
+  source_id   text COLLATE "C" NOT NULL REFERENCES producer(source_id),
+  position    smallint NOT NULL,
+  -- The messages in order, each \`{"role", "content"}\`.
+  messages    jsonb NOT NULL CHECK (jsonb_typeof(messages) = 'array'),
+  captured_at text COLLATE "C" NOT NULL,
+  -- The page of a record the exchange made: \`{"kind", "source", "ref"}\`. Null when it made none a page shows.
+  subject     jsonb,
+  PRIMARY KEY (source_id, position)
 );
 
 CREATE TABLE derivation (

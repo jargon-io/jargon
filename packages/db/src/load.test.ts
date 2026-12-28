@@ -38,10 +38,10 @@ describe.skipIf(!adminUrl)("dataset load", () => {
       await seed.begin(async (source) => {
         await createDatasetSchema(source, "fixture");
         for (const id of ["lexicon", "sentences", "counts-renamed"]) {
-          await insertSource(source, [id, id, "Fixture", "1", "", "", "", "CC0-1.0", "", ""]);
+          await insertSource(source, [id, id, "Fixture", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null });
         }
-        await insertSource(source, ["shares-renamed", "Shares", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], {
-          kind: "rule", method: "fixture", methodVersion: "1", given: "counts",
+        await insertSource(source, ["shares-renamed", "Shares", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null }, {
+          kind: "rule", task: "fixture-task", method: "fixture", methodVersion: "1", given: "counts",
         });
         await source.unsafe(`
           INSERT INTO lexeme (id, source_id, source_ref, language, kind) VALUES (8, 'lexicon', 'a', 'ja', 'word');
@@ -205,7 +205,7 @@ describe.skipIf(!adminUrl)("dataset load", () => {
     try {
       await sql.begin(async (source) => {
         await createDatasetSchema(source, "clustered_tokens");
-        await insertSource(source, ["clustered", "Clustered tokens", "Fixture", "1", "", "", "", "CC0-1.0", "", ""]);
+        await insertSource(source, ["clustered", "Clustered tokens", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null });
         await source.unsafe(`
           INSERT INTO lexeme (id, source_id, source_ref, language, kind)
             VALUES (1, 'clustered', 'word', 'ja', 'word');

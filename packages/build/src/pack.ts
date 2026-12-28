@@ -45,9 +45,10 @@ export async function writePack(db: Db, directory: string, metadata: PackMetadat
   await mkdir(directory);
   try {
     const sourceRows = await db<(Omit<PackSource, "producer"> & { producer: PackSource["producer"] | null })[]>`
-      SELECT s.id, s.name, s.version, s.url, s.license, s.license_url AS "licenseUrl", s.attribution,
+      SELECT s.id, s.name, s.version, s.url, s.license, s.license_url AS "licenseUrl", s.attribution, s.language, s.corpus,
         CASE WHEN p.model IS NOT NULL THEN jsonb_build_object(
-          'model', p.model, 'modelName', p.model_name, 'provider', p.provider, 'parameters', p.parameters
+          'task', p.task, 'readerLanguage', p.reader_language, 'model', p.model, 'modelName', p.model_name,
+          'provider', p.provider, 'harness', p.harness, 'parameters', p.parameters
         ) END AS producer
       FROM source s LEFT JOIN producer p ON p.source_id = s.id ORDER BY s.id`;
     const sources = sourceRows.map(({ producer, ...source }) => producer ? { ...source, producer } : source);

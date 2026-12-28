@@ -27,7 +27,7 @@ test.skipIf(!url)("writes stroke order, JIS X 0208 parts and general-use members
   const temp = await mkdtemp(join(tmpdir(), "jargon-ja-characters-"));
   try {
     await buildPack(url!, join(temp, "sample"), { id: "sample", version: "1", license: "CC0-1.0", dependencies: [] }, async (db) => {
-      await insertSource(db, ["sample", "Sample characters", "Sample", "1", "", "", "", "CC0-1.0", "", ""]);
+      await insertSource(db, ["sample", "Sample characters", "Sample", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null });
       const known = new Set<number>();
       for (const text of ["学", "學", "休", "話", "丂"]) {
         const codepoint = text.codePointAt(0)!;

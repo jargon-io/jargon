@@ -34,7 +34,7 @@ export async function ingestTatoeba(db: Db, snapshot: Buffer): Promise<void> {
     sourceId, "Tatoeba", "Tatoeba Association", release, "https://tatoeba.org",
     "https://tatoeba.org/en/downloads", pin.sha256, license, "https://creativecommons.org/licenses/by/2.0/fr/",
     "Sentences and translations are from Tatoeba (https://tatoeba.org). Each sentence carries its contributor and license where applicable.",
-  ]);
+  ], { language: null, corpus: sourceId });
 
   const rows = new CopyRows();
   const english = new Set<number>();

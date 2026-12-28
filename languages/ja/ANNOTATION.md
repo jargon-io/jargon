@@ -59,8 +59,8 @@ the queue is scoped to the gold rows.
 
 Run `check --input INPUT --batch BATCH_FILE --answer ANSWER_FILE` on its own to
 validate before sending the answer file back for import. Use the pinned input
-that came with the batch. Add `--gold-only` for a batch from a gold-only queue.
-The check needs no queue, credentials or network. It prints accepted keys,
+that came with the batch. The check reads the sentence keys from the batch.
+It needs no queue, credentials or network. It prints accepted keys,
 dropped fields and rejection reasons. An omitted sentence counts as rejected.
 The check exits with status `1` if any sentence was rejected. Return a partial
 answer for import if it contains accepted sentences. Import applies the same

@@ -23,6 +23,17 @@ function read(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
+function batchSamples(input: Input, batch: unknown) {
+  if (typeof batch !== "object" || batch === null || !("sentences" in batch) || !Array.isArray(batch.sentences)) {
+    throw new Error("Batch metadata does not match the pinned input");
+  }
+  const keys = new Set<unknown>(batch.sentences);
+  const samples = input.samples.filter(({ text }) => keys.has(hash(text)));
+  // A batch containing a text that repeats in the input can only come from
+  // the gold queue, since claims require distinct texts in their scope.
+  return new Set(samples.map(({ text }) => text)).size === samples.length ? samples : samples.filter(({ gold }) => gold);
+}
+
 async function main() {
   if (command === "schema") return { batch: batchSchema, answer: answerSchema, output: annotationOutputSchema };
   if (!command || !["claim", "resume", "release", "check", "import", "status", "records"].includes(command)) {
@@ -30,8 +41,10 @@ async function main() {
   }
   const bytes = readFileSync(required("input"));
   const input = JSON.parse(bytes.toString()) as Input;
-  const samples = input.samples.filter(({ gold }) => !values["gold-only"] || gold);
-  if (!samples.length || new Set(samples.map(({ text }) => text)).size !== samples.length) {
+  const batch = command === "check" ? read(required("batch")) : undefined;
+  const samples = command === "check" ? batchSamples(input, batch)
+    : input.samples.filter(({ gold }) => !values["gold-only"] || gold);
+  if ((command !== "check" && !samples.length) || new Set(samples.map(({ text }) => text)).size !== samples.length) {
     throw new Error("Expected distinct sample sentences");
   }
   const prepared = prepare(input, samples);
@@ -45,7 +58,7 @@ async function main() {
   };
 
   if (command === "check") {
-    const result = validateBatchAnswer(source, read(required("batch")), read(required("answer")));
+    const result = validateBatchAnswer(source, batch, read(required("answer")));
     if (result.rejected.length) process.exitCode = 1;
     return { accepted: result.records.map(({ key }) => key), rejected: result.rejected,
       repaired: result.records.filter(({ dropped }) => dropped?.length).map(({ key, dropped }) => ({ key, dropped })) };

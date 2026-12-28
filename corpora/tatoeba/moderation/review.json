@@ -3,6 +3,7 @@
   "model": "gemini-4-hydrogen",
   "provider": "Google",
   "date": "2026-12-28",
+  "given": "241 Tatoeba candidates (89 Japanese sentences and 152 English translations).",
   "explicit": [
     74319,
     75265,

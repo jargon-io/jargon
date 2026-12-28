@@ -83,7 +83,7 @@ export async function ingestTatoeba(
       method: "Contextual classification",
       methodVersion: "1",
       ranAt: review.date,
-      given: "Japanese sentences and English translations.",
+      given: review.given,
     });
     await db`INSERT INTO tag (source_id, code, description)
       VALUES (${classification}, ${explicitTag}, 'Sexually explicit sentence')`;

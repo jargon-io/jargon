@@ -26,16 +26,21 @@ function readAnnotations(file: string, baseline = false, keys?: ReadonlySet<stri
   type Candidate = { key: string; annotation: Annotation; dropped?: ScoredFields["dropped"] };
   type Baseline = ScoredFields & { key: string; text: string };
   for (const row of rows<Candidate | Baseline>(file)) {
-    if (!row || typeof row.key !== "string") throw new Error("Expected a keyed annotation record");
+    if (!row || typeof row.key !== "string") throw new Error(`${file}: expected a keyed annotation record`);
     const { key } = row;
-    if (seen.has(key)) throw new Error(`Duplicate annotation ${key}`);
+    if (seen.has(key)) throw new Error(`${file}: duplicate annotation ${key}`);
     seen.add(key);
     if (keys && !keys.has(key)) continue;
     const fields = baseline ? row as Baseline : (row as Candidate).annotation;
     if (!fields || typeof fields.text !== "string" || hash(fields.text) !== key) {
-      throw new Error(`Annotation key does not match its text: ${key}`);
+      throw new Error(`${file}: annotation key does not match its text (${key})`);
     }
-    answers.set(key, normalizeReadings(fields.text, { ...validate(fields, fields.text), dropped: row.dropped }));
+    try {
+      answers.set(key, normalizeReadings(fields.text, { ...validate(fields, fields.text), dropped: row.dropped }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`${file}: invalid annotation ${key}: ${message}`, { cause: error });
+    }
   }
   return answers;
 }

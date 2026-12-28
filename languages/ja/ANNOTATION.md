@@ -158,13 +158,16 @@ pnpm --silent --filter @jargon/ja annotate:score \
 ```
 
 The scorer builds per-field gold from `gold-1.jsonl`, `gold-2.jsonl` and
-`gold-3.jsonl`. The release's `gold.jsonl` contains the single unanimous
-record. The command reports coverage and scores for all 90 gold sentences
-and the held-out 45. Annotations outside the gold set are skipped.
+`gold-3.jsonl` and reports coverage and scores for all 90 gold sentences
+and the held-out 45. Annotations outside the gold set are skipped. Use
+`--gold-runs` for this release. Its `gold.jsonl` contains one unanimous record
+from the first scoring run.
 
-For a separately frozen per-field `gold.jsonl`, pass `--gold` with the file
-path instead. Add `--baseline` to read flat baseline JSONL records.
+Use `--gold` with a per-field gold file produced by `annotate --report`.
 
 ```sh
-pnpm --silent --filter @jargon/ja annotate:score --gold /path/to/gold.jsonl --records /path/to/records.jsonl
+pnpm --silent --filter @jargon/ja annotate:score \
+  --gold /path/to/per-field-gold.jsonl --records /path/to/records.jsonl
 ```
+
+With either gold source, add `--baseline` when `--records` is a flat baseline JSONL file.

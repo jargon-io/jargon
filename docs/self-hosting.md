@@ -40,11 +40,14 @@ After a crash or power loss, run
 - Search by meaning: add `embeddings` to `JARGON_PACKS` on `load` alongside
   `ja` and `tatoeba`, set `OPENROUTER_API_KEY` on `web`, then
   [reload the dataset](#update). The default Compose setup serves text search.
-  The pack adds a 241 MiB download. Allow about 2 GiB of Postgres storage.
-  Building the vector indexes took 5 min 35 s in the release check, with two
-  parallel workers. The default setup uses none, so expect it to take longer. To
-  use two, set `JARGON_INDEX_WORKERS: "2"` on `load` and raise `db`'s
-  `shm_size` to `2g`.
+  The pack adds a 241 MiB download. On a VM with 4 vCPUs (AMD Ryzen 7 4800U)
+  and 8 GiB RAM, the four default packs loaded in 5 min 42 s and used 1.63 GiB
+  of database space. Adding `embeddings` took the full load to 39 min 44 s
+  and 3.45 GiB. The benchmark used unpacked packs and fresh databases.
+  Both vector indexes built with the defaults of 1 GiB of database shared
+  memory, 1 GiB of index-build memory, and no parallel workers. To use two
+  parallel workers as in the release workflow, set `JARGON_INDEX_WORKERS: "2"`
+  on `load` and raise `db`'s `shm_size` to `2g`.
   Each new query sent to OpenRouter is a paid call.
   [Pack details](packs.md#search-by-meaning)
 - Image version: each build is also tagged

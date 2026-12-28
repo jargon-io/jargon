@@ -233,6 +233,7 @@ describe("crawler rules and request logs", () => {
       path: "/search",
       status: 200,
       durationMs: expect.any(Number),
+      waitMs: 0,
       userAgent: 'ExampleBot/1.0 "crawler"',
     });
   });
@@ -246,24 +247,145 @@ describe("crawler rules and request logs", () => {
     });
   });
 
-  test("logs a request turned away while all six page slots are occupied", async () => {
-    let release!: () => void;
-    const pending = new Promise<void>((resolve) => { release = resolve; });
-    const home = vi.fn<PageDictionary["home"]>(async (...args) => {
-      await pending;
-      return dictionary.home(...args);
-    });
-    const app = createApp({ dictionary: () => ({ ...dictionary, home }), render: () => "" });
-    const requests = Array.from({ length: 6 }, () => app.request("/"));
-    try {
-      await vi.waitFor(() => expect(home).toHaveBeenCalledTimes(6));
-      expect((await app.request("/search?q=over-limit")).status).toBe(503);
-      expect(console.info).toHaveBeenCalledTimes(1);
-      expect(JSON.parse(String(vi.mocked(console.info).mock.calls[0]?.[0]))).toMatchObject({ path: "/search", status: 503 });
-    } finally {
-      release();
-      await Promise.all(requests);
+  describe("page request queue", () => {
+    function deferred<T>() {
+      let resolve!: (value: T | PromiseLike<T>) => void;
+      const promise = new Promise<T>((done) => { resolve = done; });
+      return { promise, resolve };
     }
+
+    function saturate() {
+      const slots = Array.from({ length: 6 }, () => deferred<void>());
+      const blocked = slots.values();
+      const home = vi.fn<PageDictionary["home"]>(async (...args) => {
+        await blocked.next().value?.promise;
+        return dictionary.home(...args);
+      });
+      const search = vi.fn(dictionary.search);
+      const app = createApp({ dictionary: () => ({ ...dictionary, home, search }), render: (view) => view.title });
+      const requests = slots.map(() => app.request("/"));
+      return {
+        app,
+        home,
+        search,
+        releaseOne: slots[0]!.resolve,
+        async releaseAll() {
+          for (const slot of slots) slot.resolve();
+          await Promise.all(requests);
+        },
+      };
+    }
+
+    function searchLogs() {
+      return vi.mocked(console.info).mock.calls
+        .map(([line]) => JSON.parse(String(line)))
+        .filter((line) => line.path === "/search");
+    }
+
+    test("hands a slot to waiting requests in arrival order and logs the wait", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const { app, home, search, releaseOne, releaseAll } = saturate();
+      const first = app.request("/search?q=first");
+      const second = app.request("/search?q=second");
+      try {
+        await vi.advanceTimersByTimeAsync(100);
+        expect(home).toHaveBeenCalledTimes(6);
+        expect(search).not.toHaveBeenCalled();
+        releaseOne();
+        const newcomer = app.request("/search?q=newcomer");
+        for (const response of await Promise.all([first, second, newcomer])) {
+          expect(response.status).toBe(200);
+        }
+        expect(search.mock.calls.map(([query]) => query)).toEqual(["first", "second", "newcomer"]);
+        expect(searchLogs().map(({ waitMs }) => waitMs)).toEqual([100, 100, 0]);
+        expect(searchLogs()[0].durationMs).toBeGreaterThanOrEqual(100);
+      } finally {
+        await releaseAll();
+        vi.useRealTimers();
+      }
+    });
+
+    test("returns the busy page when the two-second wait expires", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const { app, search, releaseAll } = saturate();
+      try {
+        const reply = vi.fn();
+        const queued = Promise.resolve(app.request("/search?q=timeout")).then((response) => {
+          reply();
+          return response;
+        });
+        await vi.advanceTimersByTimeAsync(1999);
+        expect(reply).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        const response = await queued;
+        expect(response.status).toBe(503);
+        expect(response.headers.get("Retry-After")).toBe("5");
+        expect(await response.text()).toBe("Try again in a few seconds");
+        expect(search).not.toHaveBeenCalled();
+        expect(searchLogs()).toMatchObject([{ status: 503, durationMs: 2000, waitMs: 2000 }]);
+      } finally {
+        await releaseAll();
+        vi.useRealTimers();
+      }
+    });
+
+    test("rejects requests immediately when all 24 waiting places are occupied", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const { app, search, releaseAll } = saturate();
+      const queued = Promise.all(Array.from({ length: 24 }, (_, index) => app.request(`/search?q=${index}`)));
+      try {
+        const response = await app.request("/search?q=overflow");
+        expect(response.status).toBe(503);
+        expect(response.headers.get("Retry-After")).toBe("5");
+        expect(await response.text()).toBe("Try again in a few seconds");
+        expect(searchLogs()).toMatchObject([{ status: 503, waitMs: 0 }]);
+        expect(search).not.toHaveBeenCalled();
+      } finally {
+        await releaseAll();
+        await queued;
+        vi.useRealTimers();
+      }
+      for (const response of await queued) expect(response.status).toBe(200);
+    });
+
+    test("removes a disconnected HTTP client from the queue without serving it", async () => {
+      const { app, search, releaseOne, releaseAll } = saturate();
+      const arrived = deferred<void>();
+      const handled = deferred<Response>();
+      const server = serve({
+        fetch(request) {
+          const result = app.fetch(request);
+          arrived.resolve();
+          handled.resolve(result);
+          return result;
+        },
+        hostname: "127.0.0.1",
+        port: 0,
+      });
+      const controller = new AbortController();
+      try {
+        await once(server, "listening");
+        const address = server.address();
+        if (!address || typeof address === "string") throw new Error("Server did not bind a port");
+        const disconnected = fetch(`http://127.0.0.1:${address.port}/search?q=disconnect`, { signal: controller.signal });
+        const rejected = expect(disconnected).rejects.toMatchObject({ name: "AbortError" });
+        await arrived.promise;
+        const queued = Array.from({ length: 23 }, (_, index) => app.request(`/search?q=${index}`));
+        expect((await app.request("/search?q=queue-full")).status).toBe(503);
+        controller.abort();
+        await rejected;
+        expect((await handled.promise).status).toBe(499);
+        const replacement = app.request("/search?q=replacement");
+        releaseOne();
+        for (const response of await Promise.all([...queued, replacement])) expect(response.status).toBe(200);
+        expect(search.mock.calls.map(([query]) => query)).not.toContain("disconnect");
+        expect(searchLogs()).toContainEqual(expect.objectContaining({ status: 499, waitMs: expect.any(Number) }));
+      } finally {
+        controller.abort();
+        await releaseAll();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
   });
 
   test("skips health checks and static assets, including missing assets", async () => {

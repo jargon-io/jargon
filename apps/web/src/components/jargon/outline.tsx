@@ -772,8 +772,8 @@ export function SentenceOutline({
     underlineStyle(scope, spans, words.length, grammar.length, mark),
     // While the outline is narrowed to a selection, the narrowing marks its rows: they take no mark of their own, and a
     // pointed-at row takes the hover its class gives it.
-    `[data-study="${scope}"] [data-outline][data-narrowed] [data-row]{background-color:transparent !important}`,
-    `[data-study="${scope}"] [data-outline][data-narrowed] [data-row]:hover{background-color:var(--accent) !important}`,
+    `[data-study="${scope}"][data-selected] [data-outline][data-narrowed] [data-row]{background-color:transparent !important}`,
+    `[data-study="${scope}"][data-selected] [data-outline][data-narrowed] [data-row]:hover{background-color:var(--accent) !important}`,
     selectionStyle(scope),
   ].join("\n");
   const focus = only ?? outlineFocus(rows, tokens.length, beyond);

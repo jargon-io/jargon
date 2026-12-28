@@ -4,36 +4,38 @@ import { mediaBaseUrl, pinnedSpeechName, slowSpeechName, slowSpeechRates } from 
 import { entryCharacters } from "./character.ts";
 import type { QueryContext, Row } from "./context.ts";
 import { crowding, levelStarts } from "./distribution.ts";
+import { grammarSummaries, listedPoint, pointUses } from "./grammar.ts";
 import type { Level } from "./levels.ts";
 import { memoBy, readerMemo } from "./memo.ts";
 import type { ListRequest } from "./node-list.ts";
 import { readTokens, shownToken } from "./read-token.ts";
 import { sentenceRelatedList, similar } from "./sentence-relations.ts";
-import { orderedSentenceTokens } from "./sentence-sql.ts";
+import { orderedSentenceTokens, sentenceGrammarLinks, sentenceWordLinks } from "./sentence-sql.ts";
 import { groupBy, str } from "./shared.ts";
 import { selectSources } from "./source.ts";
 import type { Distribution, EntrySentence, Sentence, SentenceDetail, SentenceGrammar, SentencePicture, SentenceSpeech, SentenceToken, SentenceWord } from "./types.ts";
 import { sentenceLabels, sentenceSources } from "./usage.ts";
 import { firstSenseGloss, leadSense, partsOfSpeech, readHeadwords } from "./word.ts";
 
-// Collect each linked lexeme's token positions in sentence order.
+// Collect the runs of each lexeme in each sense, in sentence order.
 function wordUses(rows: Row[]): { lexemeId: number; row: Row; positions: number[]; runs: { position: number; length: number }[] }[] {
-  const words = new Map<number, { lexemeId: number; row: Row; positions: number[] }>();
+  const words = new Map<string, { lexemeId: number; row: Row; positions: Set<number>; runs: { position: number; length: number }[] }>();
   for (const row of rows) {
     const lexemeId = Number(row.lexeme_id);
-    let word = words.get(lexemeId);
-    if (!word) {
-      word = { lexemeId, row, positions: [] };
-      words.set(lexemeId, word);
-    }
-    word.positions.push(Number(row.position));
+    const key = `${lexemeId}:${row.sense_id ?? ""}`;
+    const word = words.get(key) ?? { lexemeId, row, positions: new Set<number>(), runs: [] };
+    const position = Number(row.position);
+    const length = Number(row.length);
+    word.runs.push({ position, length });
+    for (let p = position; p < position + length; p++) word.positions.add(p);
+    words.set(key, word);
   }
-  const uses = [...words.values()];
-  for (const word of uses) word.positions.sort((a, b) => a - b);
-  return uses.sort((a, b) => a.positions[0]! - b.positions[0]!).map((word) => ({
-    ...word,
-    runs: word.positions.map((position) => ({ position, length: 1 })),
-  }));
+  return [...words.values()]
+    .map(({ positions, runs, ...word }) => ({
+      ...word, positions: [...positions].sort((a, b) => a - b),
+      runs: runs.sort((a, b) => a.position - b.position || b.length - a.length),
+    }))
+    .sort((a, b) => a.positions[0]! - b.positions[0]!);
 }
 
 /** The sources of the tokens, chosen translations and media for these sentences. */
@@ -42,6 +44,9 @@ export async function modelSources(ctx: QueryContext, sentenceIds: number[]): Pr
   return (
     await ctx.all(
       `SELECT source_id FROM sentence_token WHERE sentence_id = ANY($1::int[])
+       UNION SELECT source_id FROM sentence_span WHERE sentence_id = ANY($1::int[])
+       UNION SELECT source_id FROM sentence_sense WHERE sentence_id = ANY($1::int[])
+       UNION SELECT source_id FROM grammar_point_match WHERE sentence_id = ANY($1::int[])
        UNION SELECT source_id FROM translation_choice WHERE sentence_id = ANY($1::int[])
        UNION SELECT unnest(ARRAY[m.source_id, l.source_id]) FROM sentence_media l JOIN media m ON m.id = l.media_id
        WHERE l.sentence_id = ANY($1::int[]) AND l.role = 'speech' AND m.file_url ~ '^https?://' ORDER BY source_id`,
@@ -68,14 +73,15 @@ function slowUrls(m: Row, url: string): SentenceSpeech["slowUrls"] {
 }
 
 // Sentences with their translations and their tokens, in the order asked: a token `marks` picks is marked, every other linked token links to its entry.
-// With `uses`, each includes its word uses for list colouring.
+// With `uses`, each includes its words and grammar points for list colouring.
 export async function linkedSentences(ctx: QueryContext,
   sentenceIds: number[],
   marks: (sentenceId: number, position: number, lexemeId: number | undefined, text: string) => boolean,
   uses = true,
+  point?: number,
 ): Promise<EntrySentence[]> {
   if (sentenceIds.length === 0) return [];
-  const [rows, tokens, translated, words, speech, labels] = await Promise.all([
+  const [rows, tokens, translated, words, matches, speech, labels] = await Promise.all([
     ctx.all(
       `SELECT s.*, r.rating, r.level, src.kind, p.model_name FROM sentence s JOIN source src ON src.id = s.source_id LEFT JOIN producer p ON p.source_id = s.source_id
        LEFT JOIN sentence_rating r ON r.sentence_id = s.id WHERE s.id = ANY($1::int[])`,
@@ -89,17 +95,16 @@ export async function linkedSentences(ctx: QueryContext,
     translations(ctx, sentenceIds),
     uses
       ? ctx.all(
-          `WITH uses AS MATERIALIZED (
-             SELECT sentence_id, token_index AS position, 1 AS length, lexeme_id
-             FROM (${orderedSentenceTokens}) t WHERE lexeme_id IS NOT NULL
-           ), words AS (
+          `WITH uses AS MATERIALIZED (${sentenceWordLinks}), words AS (
              SELECT l.lexeme_id, r.rating, ${partsOfSpeech(leadSense("l.lexeme_id"))} AS pos
              FROM (SELECT DISTINCT lexeme_id FROM uses) l LEFT JOIN lexeme_rating r ON r.lexeme_id = l.lexeme_id
            )
-           SELECT u.*, w.rating, w.pos FROM uses u JOIN words w USING (lexeme_id)`,
+           SELECT u.*, w.rating, coalesce(${partsOfSpeech("u.sense_id")}, w.pos) AS pos
+           FROM uses u JOIN words w USING (lexeme_id) ORDER BY u.sentence_id, u.position, u.length DESC`,
           sentenceIds,
         )
       : [],
+    uses ? ctx.all(sentenceGrammarLinks, sentenceIds) : [],
     // The recordings that speak each, a person's before a model's.
     ctx.all(
       `SELECT l.sentence_id, m.sha256, m.file_url, m.mime, m.duration_ms, m.peaks, m.id AS media_id, m.source_id, m.url AS page, m.author, m.author_url, m.title, m.changed, m.license, m.license_url,
@@ -116,6 +121,7 @@ export async function linkedSentences(ctx: QueryContext,
   const shownAt = new Map(tokens.map((t, i) => [`${Number(t.sentence_id)}:${Number(t.position)}`, shown[i]]));
   const tokensOf = groupBy(tokens, "sentence_id");
   const wordsOf = groupBy(words, "sentence_id");
+  const matchesOf = groupBy(matches, "sentence_id");
   const speechOf = groupBy(speech, "sentence_id");
   return sentenceIds.map((id) => {
     const row = byId.get(id)!;
@@ -143,14 +149,27 @@ export async function linkedSentences(ctx: QueryContext,
       }];
     });
     const labelled = labels.get(id);
+    const grammar = pointUses(matchesOf.get(id) ?? [], "grammar_point_id");
+    const marked = new Set(grammar.find(({ row }) => Number(row.grammar_point_id) === point)?.positions);
+    const sentenceTokens = tokensOf.get(id) ?? [];
+    const wordRuns = wordUses(wordsOf.get(id) ?? []);
+    for (const { lexemeId, runs } of wordRuns) {
+      for (const { position, length } of runs) {
+        if (length === 1) continue;
+        for (let index = position; index < position + length; index++) {
+          const token = sentenceTokens[index];
+          if (token && marks(id, Number(token.position), lexemeId, str(token.surface))) marked.add(index);
+        }
+      }
+    }
     const sentence: EntrySentence = {
       ...rowSentence(row),
       ...(labelled ? { labels: labelled.labels } : {}),
       ...(spoken.length ? { speech: spoken } : {}),
-      tokens: (tokensOf.get(id) ?? []).map((t) => {
+      tokens: sentenceTokens.map((t, index) => {
         const reading = shownAt.get(`${id}:${Number(t.position)}`);
         const token = { text: str(t.surface), ...(reading === undefined ? {} : { reading }), ...(t.pos == null ? {} : { pos: str(t.pos) }) };
-        if (marks(id, Number(t.position), t.lexeme_id == null ? undefined : Number(t.lexeme_id), token.text)) return { ...token, marked: true };
+        if (marked.has(index) || marks(id, Number(t.position), t.lexeme_id == null ? undefined : Number(t.lexeme_id), token.text)) return { ...token, marked: true };
         if (t.lexeme_id == null) return token;
         return { ...token, entry: { sourceId: str(t.source_id), ref: str(t.source_ref) } };
       }),
@@ -158,13 +177,13 @@ export async function linkedSentences(ctx: QueryContext,
       ...(row.rating == null ? {} : { rating: Math.round(Number(row.rating)), level: Number(row.level) }),
       ...(uses
         ? {
-            words: wordUses(wordsOf.get(id) ?? []).map(({ row: w, positions, runs }) => ({
+            words: wordRuns.map(({ row: w, positions, runs }) => ({
               pos: ((w.pos as string[] | null) ?? []).map(str),
               rating: w.rating == null ? wordRating(undefined) : Math.round(Number(w.rating)),
               positions,
               runs,
             })),
-            grammar: [],
+            grammar: grammar.map(({ positions }) => ({ positions })),
           }
         : {}),
     };
@@ -209,9 +228,11 @@ export async function readSentence(ctx: QueryContext, sourceId: string, ref: str
   const nearby = withList ? similar(ctx, id, language, str(row.text)) : undefined;
   // A page that fails before its list reads them leaves them unread, and no rejection unhandled.
   nearby?.catch(() => {});
-  const [[linked], links, rating, characters, characterSources, creditedModels, inflected, mediaRows] = await Promise.all([
+  const [[linked], links, matches, summaries, rating, characters, characterSources, creditedModels, inflected, mediaRows] = await Promise.all([
     linkedSentences(ctx, [id], () => false, false),
     wordLinks(ctx, { sentence: id }),
+    ctx.all(sentenceGrammarLinks, [id]),
+    grammarSummaries(ctx),
     ctx.all("SELECT rating, rank, level FROM sentence_rating WHERE sentence_id = $1", id),
     entryCharacters(ctx, kanji, language),
     ctx.all(
@@ -253,9 +274,16 @@ export async function readSentence(ctx: QueryContext, sourceId: string, ref: str
     ];
   });
 
-  const { tokens, words, grammar } = await outline(ctx, language, linked.tokens, links, inflected);
+  const { tokens, words } = await outline(ctx, language, linked.tokens, links, inflected);
+  const grammar = pointUses(matches, "grammar_point_id").flatMap(({ row, positions }): SentenceGrammar[] => {
+    const point = summaries.get(Number(row.grammar_point_id));
+    if (!point) return [];
+    const { slug, pattern, summary, rating } = listedPoint(point, true);
+    return [{ slug, pattern, positions, ...(summary === undefined ? {} : { summary }), ...(rating === undefined ? {} : { rating }) }];
+  });
   const listSources: string[] = [];
-  const list = nearby && (await sentenceRelatedList(ctx, id, { words, characters, links, similar: nearby }, request, listSources));
+  const pointIds = [...new Set(matches.map((m) => Number(m.grammar_point_id)))];
+  const list = nearby && (await sentenceRelatedList(ctx, id, { words, characters, links, pointIds, similar: nearby }, request, listSources));
 
   const [rated] = rating;
   const ratings = rated ? await ratedSentences(ctx, language) : undefined;
@@ -263,6 +291,7 @@ export async function readSentence(ctx: QueryContext, sourceId: string, ref: str
   const sentenceSource = linked.sourceId;
   const others = [
     ...words.map((w) => w.sourceId),
+    ...pointIds.flatMap((id) => summaries.get(id)?.sourceIds ?? []),
     ...characterSources.map((c) => str(c.source_id)),
     ...sentenceSources(ctx, linked),
     ...mediaRows.flatMap((m) => [str(m.source_id), str(m.linked_by)]),
@@ -296,20 +325,21 @@ export async function readSentence(ctx: QueryContext, sourceId: string, ref: str
 /** The lexemes linked by the sentence's tokens, with provenance and rating. */
 async function wordLinks(ctx: QueryContext, { sentence }: { sentence: number }): Promise<Row[]> {
   return ctx.all(
-    `SELECT t.token_index AS position, 1 AS length, l.id AS lexeme_id, l.source_id, l.source_ref, r.rating
-     FROM (${orderedSentenceTokens}) t JOIN lexeme l ON l.id = t.lexeme_id
-     LEFT JOIN lexeme_rating r ON r.lexeme_id = l.id ORDER BY t.token_index`,
+    `SELECT t.*, l.source_id, l.source_ref, r.rating, src.kind AS sense_by
+     FROM (${sentenceWordLinks}) t JOIN lexeme l ON l.id = t.lexeme_id
+     LEFT JOIN lexeme_rating r ON r.lexeme_id = l.id
+     LEFT JOIN source src ON src.id = t.sense_source ORDER BY t.position, t.length DESC`,
     [sentence],
   );
 }
 
 /** The sentence's tokens, lexeme links and inflections. */
-export async function outline(ctx: QueryContext,
+async function outline(ctx: QueryContext,
   language: string,
   linkedTokens: SentenceToken[],
   useRows: Row[],
   inflected: Row[],
-): Promise<{ tokens: SentenceToken[]; words: SentenceWord[]; grammar: SentenceGrammar[] }> {
+): Promise<{ tokens: SentenceToken[]; words: SentenceWord[] }> {
   const uses = wordUses(useRows);
   const lexemeIds = [...new Set(uses.map((u) => u.lexemeId))];
   const [headwords, senseRows] = await Promise.all([
@@ -317,7 +347,7 @@ export async function outline(ctx: QueryContext,
     ctx.all(
       `WITH lead AS MATERIALIZED (SELECT ids.value AS lexeme_id, ${leadSense("ids.value")} AS id FROM unnest($1::int[]) AS ids(value))
        SELECT s.lexeme_id, s.id, ${firstSenseGloss("s.id")} AS gloss, ${partsOfSpeech("s.id")} AS pos, s.id = lead.id AS lead
-       FROM sense s JOIN lead ON lead.lexeme_id = s.lexeme_id WHERE s.lexeme_id = ANY($1::int[]) ORDER BY s.lexeme_id, s.position`,
+       FROM sense s JOIN lead ON lead.lexeme_id = s.lexeme_id WHERE s.lexeme_id = ANY($1::int[]) ORDER BY s.lexeme_id, s.position, s.id`,
       lexemeIds,
     ),
   ]);
@@ -325,16 +355,17 @@ export async function outline(ctx: QueryContext,
   const words = uses.map(({ lexemeId, row: w, positions, runs }): SentenceWord => {
     const headword = headwords.get(lexemeId) ?? { text: "" };
     const senses = sensesOf.get(lexemeId) ?? [];
-    const sense = senses.length === 1 ? senses[0] : undefined;
+    const index = w.sense_id == null ? -1 : senses.findIndex((s) => Number(s.id) === Number(w.sense_id));
+    const sense = index >= 0 ? senses[index] : senses.length === 1 ? senses[0] : undefined;
     return {
       sourceId: str(w.source_id),
       ref: str(w.source_ref),
       headword: headword.text,
       ...(headword.reading === undefined ? {} : { reading: headword.reading }),
       ...(sense?.gloss == null ? {} : { gloss: str(sense.gloss) }),
-      // Use the leading sense for parts of speech while contextual senses are unavailable.
       pos: ((((sense ?? senses.find((s) => s.lead))?.pos) as string[] | null | undefined) ?? []).map(str),
       senses: senses.length,
+      ...(index >= 0 ? { sense: { index, by: w.sense_by === "model" ? "model" : "rule" } } : {}),
       ...(sense ? {} : { glosses: senses.flatMap((s) => (s.gloss == null ? [] : [str(s.gloss)])) }),
       rating: w.rating == null ? wordRating(undefined) : Math.round(Number(w.rating)),
       positions,
@@ -356,7 +387,7 @@ export async function outline(ctx: QueryContext,
     return named ? { ...token, inflection: { word: word.headword, ...named } } : token;
   });
 
-  return { tokens, words, grammar: [] };
+  return { tokens, words };
 }
 
 // How many sentences of a language have a rating, and their curve: how many are about as hard as the sentence at each

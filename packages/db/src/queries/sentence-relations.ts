@@ -1,4 +1,5 @@
 import type { QueryContext, Row } from "./context.ts";
+import { grammarSummaries } from "./grammar.ts";
 import type { Level } from "./levels.ts";
 import { ratingLevel } from "./levels.ts";
 import type { Feature, ListRequest } from "./node-list.ts";
@@ -53,32 +54,53 @@ export async function similar(ctx: QueryContext, id: number, language: string, t
   };
 }
 
-/** The sentence's related examples and its component words and characters. */
+/** The sentence's related examples and its component words, grammar points and characters. */
 export async function sentenceRelatedList(ctx: QueryContext,
   id: number,
-  parts: { words: SentenceWord[]; characters: EntryCharacter[]; links: Row[]; similar: Promise<SimilarSentences> },
+  parts: { words: SentenceWord[]; characters: EntryCharacter[]; links: Row[]; pointIds: number[]; similar: Promise<SimilarSentences> },
   request: ListRequest,
   sources: string[],
 ): Promise<NodeList> {
   const { words, characters, links } = parts;
   const lexemeOf = new Map(links.map((r) => [`${str(r.source_id)}/${str(r.source_ref)}`, Number(r.lexeme_id)]));
-  const listedWords = words.flatMap((word) => {
+  const byLexeme = new Map<number, { word: SentenceWord; content: boolean }>();
+  for (const word of words) {
     const lexeme = lexemeOf.get(`${word.sourceId}/${word.ref}`);
-    return lexeme === undefined ? [] : [{ lexeme, word, content: !word.pos.some((pos) => functionPos.has(pos)) }];
-  });
-  const [similar, kinds] = await Promise.all([
+    if (lexeme === undefined) continue;
+    const content = !word.pos.some((pos) => functionPos.has(pos));
+    if (!byLexeme.has(lexeme) || content) byLexeme.set(lexeme, { word, content });
+  }
+  const listedWords = [...byLexeme].map(([lexeme, part]) => ({ lexeme, ...part }));
+  const [similar, kinds, summaries] = await Promise.all([
     parts.similar,
     ctx.all("SELECT id, kind FROM lexeme WHERE id = ANY($1::int[])", listedWords.map((word) => word.lexeme)),
+    grammarSummaries(ctx),
   ]);
   const kindOf = new Map(kinds.map((r) => [Number(r.id), str(r.kind)]));
   const wordTie = partTies(listedWords.filter((word) => word.content), (word) => word.word.rating);
   const headwords = new Set(words.map((w) => w.headword));
   const kanji = characters.filter((c) => !headwords.has(c.text));
   const characterTie = partTies(kanji, (c) => c.rating);
+  const points = parts.pointIds.flatMap((point) => {
+    const summary = summaries.get(point);
+    return summary ? [{ point, ...summary }] : [];
+  });
+  const grammarTie = partTies(points, (p) => p.rating);
   const features: Feature[] = [
     ...listedWords.map((part, i): Feature => ({
       ...wordFeature({ lexeme_id: part.lexeme, kind: kindOf.get(part.lexeme), rating: part.word.rating }, "part", i),
       tie: part.content ? partShare * wordTie(part) : listRelation.functionWord,
+      part: true,
+    })),
+    ...points.map(({ point, rating, summary }, i): Feature => ({
+      kind: "grammar",
+      key: `grammar/${summary.slug}`,
+      id: point,
+      relation: "part",
+      ...rated(rating, ratingLevel),
+      tie: partShare * grammarTie(points[i]!),
+      readings: [],
+      place: i,
       part: true,
     })),
     ...kanji.map((c, i): Feature => ({

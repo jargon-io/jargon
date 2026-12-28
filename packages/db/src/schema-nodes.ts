@@ -387,6 +387,28 @@ CREATE TABLE sentence_token (
   PRIMARY KEY (sentence_id, position)
 );
 
+-- A lexeme spelled by several consecutive tokens. The tokens keep their own links.
+CREATE TABLE sentence_span (
+  source_id   text COLLATE "C" NOT NULL REFERENCES source(id),
+  sentence_id integer NOT NULL REFERENCES sentence(id),
+  position    integer NOT NULL,
+  length      integer NOT NULL CHECK (length >= 2),
+  lexeme_id   integer NOT NULL REFERENCES lexeme(id),
+  PRIMARY KEY (sentence_id, position, length),
+  FOREIGN KEY (sentence_id, position) REFERENCES sentence_token(sentence_id, position)
+);
+
+-- The sense chosen for a token or span, with the source of the choice.
+CREATE TABLE sentence_sense (
+  source_id   text COLLATE "C" NOT NULL REFERENCES source(id),
+  sentence_id integer NOT NULL REFERENCES sentence(id),
+  position    integer NOT NULL,
+  length      integer NOT NULL CHECK (length >= 1),
+  sense_id    integer NOT NULL REFERENCES sense(id),
+  PRIMARY KEY (sentence_id, position, length),
+  FOREIGN KEY (sentence_id, position) REFERENCES sentence_token(sentence_id, position)
+);
+
 CREATE TABLE sentence_tag (
   source_id   text COLLATE "C" NOT NULL REFERENCES source(id),
   sentence_id integer NOT NULL REFERENCES sentence(id),

@@ -81,6 +81,11 @@ function enhance(study: HTMLElement): () => void {
   // A press on the narrowed outline clears the selection before its click lands: the outline holds still until the
   // press ends, so the row pressed doesn't move out from under it. The pointer pressing, while one is.
   let pressing: number | undefined;
+  const tappedRow = (target: EventTarget | null) => {
+    const row = target instanceof Element ? target.closest<HTMLAnchorElement>("a[data-row]") : null;
+    return row && list?.contains(row) ? row : undefined;
+  };
+  let touchRow: HTMLAnchorElement | undefined;
   // One range, whatever the browser selected: a selection elsewhere on the page, or none, shows every row.
   const onSelection = () => {
     const selection = doc.getSelection();
@@ -107,11 +112,19 @@ function enhance(study: HTMLElement): () => void {
     const chunk = target instanceof Element ? target.closest<HTMLElement>("[data-u][tabindex]") : null;
     return chunk && headline.contains(chunk) ? chunk : undefined;
   };
+  const showAround = (token: HTMLElement | null) => {
+    if (!token || !headline.contains(token)) return;
+    const round = outlineFocusAt(items, tokens.length, Number(token.dataset.pos));
+    if (!round) return;
+    focus = new Set(round);
+    onSelection();
+  };
   const onDown = (event: Event) => {
     byPointer = true;
-    if (pressing === undefined && list?.contains(event.target as Node)) pressing = (event as PointerEvent).pointerId;
+    const { isPrimary, pointerId, pointerType } = event as PointerEvent;
+    if (pressing === undefined && list?.contains(event.target as Node)) pressing = pointerId;
+    if (isPrimary) touchRow = pointerType === "touch" ? tappedRow(event.target) : undefined;
     const chunk = chunkAt(event.target);
-    const { isPrimary, pointerId } = event as PointerEvent;
     if (chunk && isPrimary) {
       refocusable();
       chunk.removeAttribute("tabindex");
@@ -131,10 +144,22 @@ function enhance(study: HTMLElement): () => void {
     if (chunk) chunk.focus({ preventScroll: true, focusVisible: false });
     // A click on a token, with nothing selected, moves the outline's part to it.
     const token = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-pos]") : null;
-    const round = token && headline.contains(token) ? outlineFocusAt(items, tokens.length, Number(token.dataset.pos)) : undefined;
-    if (!round) return;
-    focus = new Set(round);
-    onSelection();
+    showAround(token);
+  };
+  // The first tap marks the row and its text. A second tap on that row follows its link.
+  let tapped: HTMLAnchorElement | undefined;
+  const onTap = (event: MouseEvent) => {
+    const row = tappedRow(event.target);
+    // Some browsers dispatch an ordinary MouseEvent for the click that follows a touch.
+    const touch = event.detail > 0 && row === touchRow;
+    touchRow = undefined;
+    if (!touch || !row || tapped === row) {
+      tapped = undefined;
+      return;
+    }
+    event.preventDefault();
+    tapped = row;
+    row.focus({ preventScroll: true, focusVisible: false });
   };
   // A name in the colour key picks every token of its role or band, as the part the outline shows. A click anywhere
   // else, or on the name again, puts back the part that stood before, unless that click moved the part itself.
@@ -147,6 +172,7 @@ function enhance(study: HTMLElement): () => void {
     onSelection();
   };
   const onPick = (event: Event) => {
+    if (event.defaultPrevented) return;
     const button = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-key]") : null;
     if (!button || !study.contains(button) || button === keyed?.button) return unkey();
     const [kind, name] = (button.dataset.key ?? "").split(":");
@@ -163,7 +189,9 @@ function enhance(study: HTMLElement): () => void {
   const onKey = () => (byPointer = false);
   const onFocusIn = (event: Event) => {
     const target = event.target as Element;
-    if (!byPointer && list?.contains(target)) clearHead(target);
+    if (byPointer) return;
+    if (list?.contains(target)) clearHead(target);
+    else if (!keyed && doc.getSelection()?.isCollapsed !== false) showAround(chunkAt(target)?.querySelector<HTMLElement>("[data-pos]") ?? null);
   };
   doc.addEventListener("selectionchange", onSelection);
   study.addEventListener("pointerdown", onDown);
@@ -173,6 +201,7 @@ function enhance(study: HTMLElement): () => void {
   doc.addEventListener("keydown", onKey);
   study.addEventListener("focusin", onFocusIn);
   headline.addEventListener("click", onClick);
+  doc.addEventListener("click", onTap, true);
   doc.addEventListener("click", onPick);
   onSelection();
 
@@ -204,6 +233,7 @@ function enhance(study: HTMLElement): () => void {
     doc.removeEventListener("keydown", onKey);
     study.removeEventListener("focusin", onFocusIn);
     headline.removeEventListener("click", onClick);
+    doc.removeEventListener("click", onTap, true);
     doc.removeEventListener("click", onPick);
     keyed?.button.setAttribute("aria-pressed", "false");
     refocusable();

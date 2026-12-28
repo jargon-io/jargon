@@ -152,9 +152,10 @@ describe("HTTP pages", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain("Chosen meaning");
-    expect(html).toContain("Sense 2");
+    expect(html).toContain('aria-label="Words and grammar"');
+    expect(html).toContain('data-row="w0"');
+    expect(html).toContain('data-row="g0"');
     expect(html).toContain(`href="${grammarPath("sample-pattern")}"`);
-    expect(html.match(/data-positions="0,1"/g)).toHaveLength(3);
   });
 
   test("links each Tatoeba credit to its sentence and the Sources footer to its source record", async () => {

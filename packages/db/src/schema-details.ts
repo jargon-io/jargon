@@ -80,6 +80,19 @@ CREATE TABLE grammar_point_sentence (
   PRIMARY KEY (grammar_point_id, sentence_id)
 );
 
+-- One run of tokens that spells a grammar point. A split pattern can have several runs.
+CREATE TABLE grammar_point_match (
+  source_id        text COLLATE "C" NOT NULL REFERENCES source(id),
+  grammar_point_id integer NOT NULL REFERENCES grammar_point(id),
+  sentence_id      integer NOT NULL REFERENCES sentence(id),
+  position         integer NOT NULL,
+  length           integer NOT NULL CHECK (length >= 1),
+  PRIMARY KEY (grammar_point_id, sentence_id, position),
+  FOREIGN KEY (sentence_id, position) REFERENCES sentence_token(sentence_id, position)
+);
+
+CREATE INDEX grammar_point_match_by_sentence ON grammar_point_match(sentence_id);
+
 CREATE TABLE grammar_point_word (
   source_id        text COLLATE "C" NOT NULL REFERENCES source(id),
   grammar_point_id integer NOT NULL REFERENCES grammar_point(id),

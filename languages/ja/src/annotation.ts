@@ -28,6 +28,7 @@ export type Sample = {
 };
 export type Input = {
   dataset: string;
+  lexiconContentHash?: string;
   counts: { corpus: string; available: number; sampled: number; gold: number }[];
   sources: { id: string; url: string; license: string; attribution: string }[];
   samples: Sample[];
@@ -108,6 +109,9 @@ Check the whole point list against each sentence. Return every occurrence of a l
 Example: ミナは駅でパンを買っている。 The linked particles は, で and を also get grammar occurrences: {"point":"は","spans":[[2,3]]}, {"point":"で","spans":[[4,5]]}, {"point":"を","spans":[[7,8]]}. The progressive ending adds {"point":"ている","spans":[[10,13]]}.`;
 
 export function prepare(input: Input, items: Sample[]) {
+  if (input.lexiconContentHash !== undefined && !/^[0-9a-f]{64}$/u.test(input.lexiconContentHash)) {
+    throw new Error("Invalid dictionary pack content hash");
+  }
   const index = indexLexicon(input.lexicon);
   const reference: Reference = {
     entries: new Map(input.lexicon.map((word) => [word.entry, { senses: word.senses.length, readings: word.readings }])),
@@ -143,7 +147,7 @@ export function prepare(input: Input, items: Sample[]) {
   return {
     items: items.map(({ text, tokens }) => ({ text, hints: tokens.length })),
     prompt, system: system + grammarInstructions,
-    promptVersion, reference, lexiconVersion: `ja@${hash(JSON.stringify(input.lexicon))}`,
+    promptVersion, reference, lexiconVersion: `ja@${input.lexiconContentHash ?? hash(JSON.stringify(input.lexicon))}`,
     comparisonPrompt: { system, promptVersion: "annotate-3" },
   };
 }

@@ -66,7 +66,7 @@ async function main() {
   const texts = new Map(Array.from(samples, ([key, sample]) => [key, sample.text]));
   if (texts.size !== input.samples.length || !input.samples.length) throw new Error("Expected distinct sample sentences");
   const goldSamples = input.samples.filter(({ gold }) => gold);
-  if (!goldSamples.length) throw new Error("Expected a gold sample");
+  if (!goldSamples.length && values.run !== "annotator") throw new Error("Expected a gold sample");
   const limit = values.limit === undefined ? undefined : Number(values.limit);
   if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > samples.size)) {
     throw new Error("--limit must be a positive integer no greater than the sample size");

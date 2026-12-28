@@ -172,3 +172,46 @@ pnpm --silent --filter @jargon/ja annotate:score \
 ```
 
 With either gold source, add `--baseline` when `--records` is a flat baseline JSONL file.
+
+## Build a Tatoeba annotation pack
+
+`annotate:sample` reads the `ja` and `tatoeba` pack directories. It selects
+distinct visible Japanese texts with at least one visible English translation.
+It walks words in descending dictionary frequency. For each uncovered word,
+it picks the sentence with the largest weighted gain in uncovered words
+matched by exact written form. A tie goes to the shorter sentence and then
+the lower Tatoeba ID. If the coverage pass exhausts the written-form matches,
+it fills the sample in the same length and ID order. These matches only
+guide selection. The annotation supplies the links.
+
+Set `DATABASE_URL` and use absolute paths. `POINTS.json` lists the grammar
+points by `slug`, `pattern` and `summary`. An optional `--hints` file supplies
+analyzer tokens as JSONL rows with `sourceRef`, `text` and `tokens`.
+The sampler reuses hints only for the same source reference and exact text.
+Other sentences use Japanese word boundaries from `Intl.Segmenter`.
+The output keeps the selected sentence and translation credits and pins both
+pack hashes. A sample without gold rows can run with `--run annotator`.
+
+```sh
+pnpm --filter @jargon/ja annotate:sample /packs/ja /packs/tatoeba /data/input.json \
+  --grammar /data/points.json --hints /data/tokens.jsonl --size 7000
+```
+
+Keep the resulting JSONL records and their input. The records name the full
+model, prompt version and dictionary content hash. Build the dependent pack
+from those records without calling a model. The optional `--distribution`
+gives the download URL of the record file. Pass the saved sampler output
+as `--input` to use analyzer readings for exact token spans where the
+model's dictionary reading differs from the inflected surface.
+
+```sh
+pnpm --filter @jargon/ja annotate:pack /packs/tatoeba-annotations /packs/ja \
+  /packs/tatoeba /data/annotator.jsonl --input /data/input.json
+JARGON_PACKS=ja,tatoeba,tatoeba-annotations pnpm --filter @jargon/db dataset:load /packs
+```
+
+The builder uses the records' code-point spans as token boundaries and keeps
+readings where the text matches a dictionary form or an analyzer token. It resolves entries and one-based sense numbers against
+`ja`, and skips and counts records for missing sentences or entries. The
+JSONL retains grammar occurrences for a pack with grammar points. The output
+prints record and coverage counts.

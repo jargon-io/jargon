@@ -16,9 +16,13 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 75
     permissions:
       contents: read
+    env:
+      EMBEDDINGS_TAG: embeddings-2026-12-17
+      EMBEDDINGS_FILE: embeddings-2026-12-17.bin.gz
+      EMBEDDINGS_SHA256: 3b631735e89e2a0c8b0f935231abdebe4b6a07ad4e910a12b096c31207d362ea
     services:
       postgres:
         image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
@@ -31,7 +35,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-          --shm-size=1g
+          --shm-size=2g
         ports:
           - 5432/tcp
     steps:
@@ -62,6 +66,12 @@ jobs:
             console.log(tag, pin.filename);
           ')
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$filename" --dir "$RUNNER_TEMP/speech-source"
+      - name: Fetch the pinned embedding vectors
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$EMBEDDINGS_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$EMBEDDINGS_FILE" --dir "$RUNNER_TEMP"
+          echo "$EMBEDDINGS_SHA256  $RUNNER_TEMP/$EMBEDDINGS_FILE" | sha256sum -c -
       - name: Build packs from pinned sources
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
@@ -71,12 +81,16 @@ jobs:
           pnpm pack:ja "$RUNNER_TEMP/ja"
           JARGON_SOURCE_DIR="$RUNNER_TEMP/tatoeba-source" pnpm pack:tatoeba "$RUNNER_TEMP/tatoeba"
           JARGON_SOURCE_DIR="$RUNNER_TEMP/speech-source" pnpm pack:speech "$RUNNER_TEMP/speech" "$RUNNER_TEMP/tatoeba"
+          pnpm pack:embeddings "$RUNNER_TEMP/embeddings" "$RUNNER_TEMP/ja" "$RUNNER_TEMP/tatoeba" \
+            "$RUNNER_TEMP/$EMBEDDINGS_FILE" --distribution "https://github.com/$GITHUB_REPOSITORY/releases/download/$EMBEDDINGS_TAG/$EMBEDDINGS_FILE"
           node scripts/stage-pack-release.ts "$RUNNER_TEMP/pack-release" \
-            "$RUNNER_TEMP/ja" "$RUNNER_TEMP/ja-kanjivg" "$RUNNER_TEMP/ja-kradfile" "$RUNNER_TEMP/tatoeba" "$RUNNER_TEMP/speech"
+            "$RUNNER_TEMP/ja" "$RUNNER_TEMP/ja-kanjivg" "$RUNNER_TEMP/ja-kradfile" "$RUNNER_TEMP/tatoeba" "$RUNNER_TEMP/speech" "$RUNNER_TEMP/embeddings"
       - name: Load released packs into an empty database and check the image
         env:
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/jargon_release
-          JARGON_PACKS: ja,kanjivg,kradfile,tatoeba,speech
+          JARGON_PACKS: ja,kanjivg,kradfile,tatoeba,speech,embeddings
+          JARGON_INDEX_MEMORY: 1GB
+          JARGON_INDEX_WORKERS: 2
         run: |
           docker build --platform linux/amd64 --build-arg "JARGON_COMMIT=$GITHUB_SHA" --tag jargon:pack-check .
           bash scripts/check-pack-release.sh jargon:pack-check "$RUNNER_TEMP/pack-release"

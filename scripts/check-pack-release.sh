@@ -7,6 +7,7 @@ pack_names=${JARGON_PACKS:-ja,kanjivg,kradfile,tatoeba}
 : "${DATABASE_URL:?Set DATABASE_URL to an empty Postgres database}"
 
 docker run --rm --network host -e DATABASE_URL -e "JARGON_PACKS=$pack_names" \
+  -e JARGON_INDEX_MEMORY -e JARGON_INDEX_WORKERS \
   --mount "type=bind,source=$packs,target=/packs,readonly" "$image" dataset:load /packs
 web=$(docker run -d --network host -e DATABASE_URL -e PORT=18080 "$image")
 trap 'status=$?; if ((status)); then docker logs "$web" >&2; fi; docker rm -f "$web" >/dev/null' EXIT
@@ -22,6 +23,16 @@ for path in '/entry/jmdict/1000320' '/character/%E4%B8%80' '/sentence/tatoeba/12
   printf '%s %s\n' "$status" "$path"
   [[ $status == 200 ]]
 done
+
+if [[ ",${pack_names//[[:space:]]/}," == *,embeddings,* ]]; then
+  sources=$(curl --fail --silent --show-error --max-time 10 "$origin/sources")
+  for credit in 'Gemini Embedding 2' 'creativecommons.org/licenses/by-sa/4.0/'; do
+    if [[ "$sources" != *"$credit"* ]]; then
+      printf 'Embedding credit missing from %s\n' "$origin/sources" >&2
+      exit 1
+    fi
+  done
+fi
 
 if [[ ",${pack_names//[[:space:]]/}," == *,speech,* ]]; then
   sample="$(dirname -- "${BASH_SOURCE[0]}")/../corpora/speech/samples/recordings.jsonl"

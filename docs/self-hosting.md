@@ -37,10 +37,10 @@ After a crash or power loss, run
 - Your own Postgres: set `DATABASE_URL` on `load` and `web`, then remove the
   `db` service and `load`'s `depends_on`. Your Postgres needs pgvector
   0.7 or newer and a user who can create schemas and install the extension.
-- Search by meaning: set the optional `OPENROUTER_API_KEY` on `web` when
-  your dataset has a semantic index. Each new query sent to OpenRouter is a
-  paid call. The released packs have no semantic index yet, so search
-  matches text and the home page shows first-year kanji.
+- Search by meaning: add `embeddings` to `JARGON_PACKS` on `load` alongside
+  `ja` and `tatoeba`, set `OPENROUTER_API_KEY` on `web`, then
+  [reload the dataset](#update). The default Compose setup serves text search.
+  Each new query sent to OpenRouter is a paid call.
 - Image version: each build is also tagged
   `main-<short-sha>-<commit-unix-timestamp>`.
   `docker run --rm <image> dataset:load --schema-version` prints the schema

@@ -10,6 +10,7 @@ Jargon's data ships as packs. Each pack is a directory of tables with a
 | `kradfile` | Kanji parts | [Japanese](../languages/ja/README.md) |
 | `tatoeba` | Japanese sentences with English translations | [Tatoeba](../corpora/tatoeba/README.md) |
 | `speech` (optional) | Japanese sentence recordings by ElevenLabs voices | [Speech](#sentence-recordings) |
+| `embeddings` (optional) | Vectors for word senses and visible Japanese sentences | [Search by meaning](#search-by-meaning) |
 
 [Host Jargon](self-hosting.md) covers loading the released packs.
 [The fixture](../fixtures/README.md) is a small sample for development.
@@ -78,3 +79,44 @@ pack. The build checks one pinned [recordings manifest][speech-source]
 against its SHA-256. Use `JARGON_SOURCE_DIR` to read the asset from disk.
 
 [speech-source]: https://github.com/jargon-io/jargon/releases/tag/speech-kazuha-ryu-v4-speaker-2-peaks-2026-12-10
+
+## Search by meaning
+
+`embeddings` depends on the exact `ja` and `tatoeba` packs named in its
+manifest. Add it to `JARGON_PACKS` when loading a release or a local pack directory.
+Set `OPENROUTER_API_KEY` on the web service to embed queries.
+
+```sh
+JARGON_PACKS=ja,kanjivg,kradfile,tatoeba,embeddings pnpm --filter @jargon/db dataset:load --release
+```
+
+The pack indexes 254,738 word senses and 247,498 visible Japanese sentences.
+English translations and hidden sentences are outside the search index.
+For the December 5, 2026 Tatoeba snapshot, the build uses a pinned list of
+1,523 hidden sentence references because the snapshot lacks visibility metadata.
+
+The vectors were made with `google/gemini-embedding-2` from December 5 through
+December 17, 2026 and are available under [CC BY-SA 4.0][embeddings-license].
+To build the pack, download the [vectors file][embeddings-vectors], set
+`DATABASE_URL` and run this command with the built dependency packs.
+
+```sh
+pnpm pack:embeddings ./packs/embeddings ./packs/ja ./packs/tatoeba ./embeddings-2026-12-17.bin.gz
+```
+
+The build joins the hashes of exact texts to the vectors file without calling
+the model. Partial coverage is supported. To count distinct eligible texts
+without vectors and estimate their cost, run the following command.
+
+```sh
+pnpm embed:missing ./packs/ja ./packs/tatoeba ./embeddings-2026-12-17.bin.gz
+```
+
+The estimate uses input bytes as a proxy for tokens and prints the price and
+the conservative allowance used for the budget check. To embed those texts,
+set `OPENROUTER_API_KEY` and append a new output filename and `--budget USD`
+with an approved dollar amount. If a request fails after earlier batches
+succeed, use the saved output file as input to continue.
+
+[embeddings-license]: https://creativecommons.org/licenses/by-sa/4.0/
+[embeddings-vectors]: https://github.com/jargon-io/jargon/releases/tag/embeddings-2026-12-17

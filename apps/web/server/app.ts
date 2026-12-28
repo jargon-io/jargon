@@ -3,6 +3,7 @@ import { compress } from "hono/compress";
 import { etag } from "hono/etag";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { schemaVersion } from "@jargon/db";
+import { createPageSlots } from "./page-slots.ts";
 import { pages, type PageDictionary, type View } from "./routes.ts";
 import type { SemanticSearch } from "./semantic-search.ts";
 
@@ -15,13 +16,11 @@ interface AppOptions {
   assetRoot?: string;
 }
 
-// Database requests occupy a slot until their reads and rendering finish. Assets and probes bypass the limit.
-const requestLimit = 6;
 const icons = ["/favicon.png", "/icon-192.png"];
 const robots = "User-agent: *\nDisallow: /search\nDisallow: /*?\n";
 
 export function createApp({ dictionary, semantic, render, assetRoot }: AppOptions) {
-  const app = new Hono();
+  const app = new Hono<{ Variables: { waitMs?: number } }>();
   app.use(compress());
   app.get("/livez", (c) => c.text("OK", 200, { "Cache-Control": "no-store" }));
   app.get("/readyz", (c) => {
@@ -60,12 +59,13 @@ export function createApp({ dictionary, semantic, render, assetRoot }: AppOption
         path: new URL(c.req.url).pathname,
         status: c.res.status,
         durationMs: Math.round(performance.now() - start),
+        waitMs: c.get("waitMs") ?? 0,
         userAgent: c.req.header("User-Agent") ?? null,
       }));
     });
   }
 
-  let active = 0;
+  const slots = createPageSlots();
   for (const page of pages) {
     for (const path of page.paths) {
       app.get(path, async (c) => {
@@ -77,19 +77,26 @@ export function createApp({ dictionary, semantic, render, assetRoot }: AppOption
           return c.html(await render({ kind: "error", title: page.missing ?? "No such page.", url }), 404);
         }
 
-        const db = dictionary();
-        if (!db || active >= requestLimit) {
+        async function unavailable(title: string) {
           c.header("Retry-After", "5");
-          return c.html(await render({ kind: "error", title: db ? "Try again in a few seconds" : "Jargon is starting", url }), 503);
+          return c.html(await render({ kind: "error", title, url }), 503);
         }
 
-        active++;
+        const db = dictionary();
+        if (!db) return unavailable("Jargon is starting");
+
+        const signal = c.req.raw.signal;
+        const { acquired, waitMs } = await slots.acquire(signal);
+        c.set("waitMs", waitMs);
         try {
+          if (signal.aborted) return new Response(null, { status: 499 });
+          if (!acquired) return unavailable("Try again in a few seconds");
+
           const view = await page.load(db, c.req.param(), url, semantic?.());
           if (view) return c.html(await render(view));
           return c.html(await render({ kind: "error", title: page.missing ?? "No such page.", url }), 404);
         } finally {
-          active--;
+          if (acquired) slots.release();
         }
       });
     }

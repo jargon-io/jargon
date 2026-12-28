@@ -86,3 +86,16 @@ it("preflights the planned request sizes against a route with a context limit an
   await expect(verifyRoute(run, undefined, send)).resolves.toMatchObject({ context: 65_536 });
   await expect(verifyRoute({ ...run, disableReasoning: true }, undefined, send)).rejects.toThrow("request parameters");
 });
+
+it("estimates a long prompt and requires rates that cover its pricing tier", async () => {
+  const long = { ...run, prompt: () => "word ".repeat(24_000) };
+  const send = vi.fn<typeof fetch>().mockImplementation(async () => new Response(JSON.stringify({ data: { endpoints: [{
+    tag: "one", supported_parameters: ["response_format", "structured_outputs", "max_tokens"], context_length: 256_000,
+    max_completion_tokens: null, pricing: { prompt: "0.000001", completion: "0.000001",
+      overrides: [{ min_prompt_tokens: 100_000, prompt: "0.000002" }] },
+  }] } })));
+  expect(estimate(long)).toMatchObject({ sentences: 1, calls: 1 });
+  await expect(verifyRoute(long, undefined, send)).rejects.toThrow("prompt price exceeds the pinned rate");
+  await expect(verifyRoute({ ...long, rates: { ...long.rates, prompt: 0.000002 } }, undefined, send))
+    .resolves.toMatchObject({ context: 256_000 });
+});

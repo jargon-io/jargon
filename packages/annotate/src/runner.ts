@@ -27,7 +27,7 @@ export type Run = {
 
 const tokenizer = new Tiktoken(o200k);
 const responseBytes = Buffer.byteLength(JSON.stringify(responseFormat));
-const maximumInputTokens = 90_000;
+const maximumInputTokens = 256_000;
 const maximumOutputTokens = 16_384;
 type RequestLimits = { context: number; output: number };
 const defaultLimits: RequestLimits = { context: maximumInputTokens + maximumOutputTokens, output: maximumOutputTokens };

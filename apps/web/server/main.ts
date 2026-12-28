@@ -30,7 +30,6 @@ function stop() {
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, stop);
 void database.startup.catch((error: unknown) => {
+  // Keep probes available when the database has no readable dataset.
   console.error("Dictionary startup failed", error);
-  process.exitCode = 1;
-  stop();
 });

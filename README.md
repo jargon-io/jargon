@@ -12,6 +12,43 @@ for English speakers.
 
 Early development. The workspace is ready for contributors.
 
+## Run the container
+
+Use a `linux/amd64` image from `ghcr.io/jargon-io/jargon` tagged
+`main-<short-sha>-<unix-timestamp>`. To build from a checkout, run
+`docker build --build-arg JARGON_COMMIT="$(git rev-parse HEAD)" -t jargon .`
+and use `jargon` as the image name.
+
+The server needs a Postgres database with pgvector 0.7 or newer. The loader's
+database user needs permission to create schemas and install the extension.
+Start Postgres, mount a built pack, and run the loader once before starting
+the server. This example uses local credentials and a pack in `./pack`.
+
+```sh
+image='ghcr.io/jargon-io/jargon:main-<short-sha>-<unix-timestamp>'
+docker network create jargon
+docker run -d --name jargon-db --network jargon \
+  -e POSTGRES_PASSWORD=jargon -e POSTGRES_DB=jargon \
+  pgvector/pgvector:pg17
+# Wait for Postgres to accept connections.
+until docker exec jargon-db pg_isready -q -h 127.0.0.1 -U postgres -d jargon; do sleep 1; done
+database_url=postgres://postgres:jargon@jargon-db:5432/jargon
+docker run --rm --network jargon -e DATABASE_URL="$database_url" \
+  -v "$PWD/pack:/pack:ro" "$image" dataset:load /pack
+docker run --rm --network jargon -e DATABASE_URL="$database_url" \
+  -p 127.0.0.1:8080:8080 "$image"
+```
+
+For bare COPY files, pass the schema version as a second argument to
+`dataset:load /pack`. Run `docker run --rm "$image" dataset:load --schema-version`
+to print the version the image reads. Keep the dataset files for reloading
+after an unclean Postgres restart.
+
+`GET /healthz` reports `commit` and `schemaVersion` as JSON. It returns `200`
+after the dictionary warms up and `503` when it cannot serve a dataset.
+If dictionary startup fails, check the server logs and restart the server
+after the database and a compatible dataset are ready.
+
 ## Development
 
 Use the Node.js version in [`.nvmrc`](.nvmrc) and the pnpm version pinned in

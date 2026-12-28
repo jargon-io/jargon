@@ -1,0 +1,40 @@
+name: Publish image
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/jargon-io/jargon
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build image
+        run: docker build --platform linux/amd64 --build-arg "JARGON_COMMIT=$GITHUB_SHA" --tag "$IMAGE:check" .
+      - name: Check image against the fixture pack
+        run: bash scripts/check-image.sh "$IMAGE:check" "$GITHUB_SHA"
+      - name: Push checked image
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tag="main-${GITHUB_SHA:0:7}-$(date +%s)"
+          printf '%s\n' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag "$IMAGE:check" "$IMAGE:$tag"
+          docker push "$IMAGE:$tag"
+          printf "Published \`%s\`\n" "$IMAGE:$tag" >> "$GITHUB_STEP_SUMMARY"

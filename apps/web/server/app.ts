@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { compress } from "hono/compress";
 import { etag } from "hono/etag";
 import { serveStatic } from "@hono/node-server/serve-static";
+import { schemaVersion } from "@jargon/db";
 import { pages, type PageDictionary, type View } from "./routes.ts";
 
 type RenderPage = (view: View) => Promise<string> | string;
@@ -22,6 +23,10 @@ export function createApp({ dictionary, render, assetRoot }: AppOptions) {
   app.get("/readyz", (c) => {
     c.header("Cache-Control", "no-store");
     return dictionary() ? c.text("OK") : c.text("Starting", 503);
+  });
+  app.get("/healthz", (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json({ commit: process.env.JARGON_COMMIT ?? "unknown", schemaVersion }, dictionary() ? 200 : 503);
   });
 
   if (assetRoot !== undefined) {

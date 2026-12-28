@@ -1,0 +1,9 @@
+{
+  "dictDate": "2026-11-30",
+  "tags": {
+    "given": "given name or forename, gender not specified"
+  },
+  "words": [
+    {"id":"5000000","kanji":[{"text":"ゝ泉","tags":[]}],"kana":[{"text":"ちゅせん","tags":[],"appliesToKanji":["*"]}],"translation":[{"type":["given"],"related":[],"translation":[{"lang":"eng","text":"Chusen"}]}]}
+  ]
+}

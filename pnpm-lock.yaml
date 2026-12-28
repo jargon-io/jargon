@@ -93,6 +93,9 @@ importers:
       '@jargon/annotate':
         specifier: workspace:*
         version: link:../../packages/annotate
+      '@jargon/build':
+        specifier: workspace:*
+        version: link:../../packages/build
 
   packages/annotate:
     dependencies:

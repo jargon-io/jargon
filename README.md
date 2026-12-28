@@ -71,6 +71,29 @@ Run `actionlint` when you change a GitHub Actions workflow. CI pins its version
 and checksum in [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 Follow the [actionlint installation guide](https://github.com/rhysd/actionlint/blob/main/docs/install.md) to install it locally.
 
+### Japanese dictionary pack
+
+Set `DATABASE_URL` to a local Postgres database with pgvector 0.7 or newer.
+The user needs permission to create schemas and install the extension. Build
+into a new directory, then load the pack and start the web app.
+
+```sh
+pnpm pack:ja ./pack-ja
+pnpm --filter @jargon/db dataset:load ./pack-ja
+pnpm --filter @jargon/web dev
+```
+
+The build prints the pack's content hash. `manifest.json` lists the source
+versions, licenses, attributions and row counts. The `ja` pack uses
+CC BY-SA 4.0 and supports word, name, character and search pages.
+
+The build verifies the SHA-256 of each [pinned archive](languages/ja/src/dictionary/pins.ts).
+If a download fails or the upstream bytes change, set `JARGON_SOURCE_MIRROR`
+to the base URL of an HTTP mirror that serves the original compressed files
+at `sha256/<digest>`. For an offline build, set `JARGON_SOURCE_DIR` to a directory
+with all three original archives under the filenames in the pins. The same
+hash checks apply to mirror and local files.
+
 ### Fixture dataset
 
 Set `DATABASE_URL` to a local Postgres database with pgvector 0.7 or newer.

@@ -1,14 +1,36 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { schemaVersion } from "@jargon/db";
+import { connect, schemaVersion } from "@jargon/db";
 import {
-  copyColumns, packContentHash, packCopySuffix, packManifestFile, tables, writeCopy,
+  copyColumns, createDatasetSchema, deferConstraints, ensureVector, packContentHash, packCopySuffix, packManifestFile, tables, writeCopy,
   type Db, type PackManifest, type PackMetadata, type PackSource,
 } from "@jargon/db/build";
 
 export type { PackManifest, PackMetadata } from "@jargon/db/build";
+
+/** Builds a pack in a temporary schema and validates the ingested rows before exporting them. */
+export async function buildPack(
+  url: string, directory: string, metadata: PackMetadata, ingest: (db: Db) => Promise<void>,
+): Promise<PackManifest> {
+  const sql = connect(url);
+  try {
+    await ensureVector(sql);
+    return await sql.begin(async (db) => {
+      const schema = `jargon_pack_${randomUUID().replaceAll("-", "")}`;
+      await createDatasetSchema(db, schema);
+      const restore = await deferConstraints(db);
+      await ingest(db);
+      await restore();
+      const manifest = await writePack(db, directory, metadata);
+      await db`DROP SCHEMA ${db(schema)} CASCADE`;
+      return manifest;
+    });
+  } finally {
+    await sql.end();
+  }
+}
 
 /** Writes a populated dataset schema to a new directory from a stable transaction snapshot. */
 export async function writePack(db: Db, directory: string, metadata: PackMetadata): Promise<PackManifest> {

@@ -60,7 +60,7 @@ const annotated: SentenceDetail = {
 };
 const senses = (id: string, modelName: string): SourceDetail => ({
   ...source, id, name: `${modelName}: word senses`, kind: "model", rows: [],
-  producer: { modelName, method: "senses.ts", methodVersion: "1", given: "Text", ranAt: "2026-12-17", prompt: `Prompt for ${modelName}: {{sentence.text}}`, outputSchema: { type: "array" } },
+  producer: { modelName, method: "senses.ts", methodVersion: "1", given: "Text", ranAt: "2026-12-17", prompt: `Prompt for ${modelName}:\n\n{{sentence.text}}`, outputSchema: { type: "array" } },
 });
 const listed: SourceDetail[] = [
   { ...source, rows: [{ table: "sentence_token", rows: 42 }], sentences: [{ language: "es", count: 7 }] },
@@ -207,7 +207,7 @@ describe("HTTP pages", () => {
     expect(index).not.toContain("Prompt for");
     const page = await (await fetch(origin + modelPath("senses-b"))).text();
     expect(page).toContain("<title>Word senses, Model B · Jargon</title>");
-    expect(page).toContain("Prompt for Model B");
+    expect(/<pre[^>]*>(.*?)<\/pre>/s.exec(page)?.[1]?.replace(/<[^>]+>/g, "")).toBe("Prompt for Model B:\n\n{{sentence.text}}");
     expect(page).toMatch(/<span style="color:var\(--code-input\)">sentence\.text</);
     expect(page).toMatch(/<span style="color:var\(--code-key\)">type</);
     expect(page).not.toContain("Prompt for Model A");

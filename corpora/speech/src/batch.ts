@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { RecordingSentence } from "@jargon/db";
 import type { SpeechProvider, SpeechQuote } from "./provider.ts";
 import { Journal, writeAtomic } from "./journal.ts";
+import { InvalidMp3Error } from "./mp3.ts";
 import {
   checkMeta, encodeRecordings, readRecordings, sha256, speechKey,
   type AudioFile, type RecordingMeta, type RecordingSection, type Voice,
@@ -118,10 +119,18 @@ async function processBatch(options: BatchOptions) {
           if (!Number.isFinite(charged) || charged < 0) throw new Error("Provider returned an invalid speech charge");
           cost += charged;
           journal.save(key, { maximum: price.maximum, cost: charged });
-          media = await journal.saveAudio(key, response.audio);
-          if (charged > price.maximum) {
+          const overcharge = charged > price.maximum
+            ? `Provider charged ${charged} ${provider.unit}, above its maximum of ${price.maximum}`
+            : undefined;
+          try {
+            media = await journal.saveAudio(key, response.audio);
+          } catch (error) {
+            if (overcharge && error instanceof InvalidMp3Error) throw new Error(overcharge, { cause: error });
+            throw error;
+          }
+          if (overcharge) {
             recordings.push({ ...sentence, key, voice: voice.id, ...media });
-            throw new Error(`Provider charged ${charged} ${provider.unit}, above its maximum of ${price.maximum}`);
+            throw new Error(overcharge);
           }
           cached.set(key, media);
         }

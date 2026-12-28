@@ -84,7 +84,7 @@ export class Journal {
     }
   }
 
-  saveAudio(key: string, audio: Uint8Array): Promise<AudioFile> {
+  async saveAudio(key: string, audio: Uint8Array): Promise<AudioFile> {
     writeAtomic(join(this.directory, "audio", audioName(key)), audio);
     return audioInfo(audio);
   }

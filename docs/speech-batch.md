@@ -37,10 +37,10 @@ skips sentences already covered by the pin even when that pack is absent. Set
    before sending and saves the response and its charge before measuring the
    waveform. A request with no usable MP3 is reported as unresolved on
    resume. It counts against the budget at the known charge, or the maximum
-   when the charge is unknown. If the provider can recover the same response,
-   save it under the reported key as `audio/<key>.mp3` in the run directory. After an
-   unclean exit, remove an orphaned `recording.lock` directory only after
-   checking that the original process is gone.
+   when the charge is unknown. If the provider can recover the same response
+   as a decodable MP3, save it under the reported key as `audio/<key>.mp3` in
+   the run directory. After an unclean exit, remove an orphaned `recording.lock`
+   directory only after checking that the original process is gone.
 
 4. Upload the files after reviewing the manifest and audio. Install AWS CLI
    v2, FFmpeg with `libmp3lame` and the Rubber Band CLI with the R3 engine.

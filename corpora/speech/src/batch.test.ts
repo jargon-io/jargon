@@ -123,19 +123,22 @@ test("reserves an interrupted request and resumes without sending it again", asy
   }
 });
 
-test("resumes past an undecodable response while retaining the audio and charge", async () => {
+test.each([
+  { charge: 1, error: /no complete MP3 frames/ },
+  { charge: 4, error: /charged 4 credits, above its maximum of 3/ },
+])("resumes past an undecodable response charged at $charge credits", async ({ charge, error }) => {
   const directory = await mkdtemp(join(tmpdir(), "speech-bad-audio-"));
   const invalidAudio = Buffer.from("invalid audio");
   const synthesize = vi.fn<SpeechProvider["synthesize"]>()
-    .mockResolvedValueOnce({ audio: invalidAudio, cost: 1 })
+    .mockResolvedValueOnce({ audio: invalidAudio, cost: charge })
     .mockResolvedValue({ audio, cost: 2 });
   const provider: SpeechProvider = {
     name: "Fake", unit: "credits", outputFormat: "mp3", voices, quote: () => ({ expected: 1, maximum: 3 }), synthesize,
   };
   const inputs = { directory, dataset: "fixture", baseline: [], baselineHash: "", ratings: new Map(), provider,
-    candidates: [sentence("1", "First"), sentence("2", "Second")], limit: 4, estimate: false };
+    candidates: [sentence("1", "First"), sentence("2", "Second")], limit: charge + 3, estimate: false };
   try {
-    await expect(runBatch(inputs)).rejects.toThrow(/no complete MP3 frames/);
+    await expect(runBatch(inputs)).rejects.toThrow(error);
     const [filename] = await readdir(join(directory, "audio"));
     expect(await readFile(join(directory, "audio", filename!))).toEqual(invalidAudio);
 

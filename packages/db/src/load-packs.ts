@@ -67,7 +67,7 @@ function reference(column: IdColumn, id: string, local: PackRanges, dependencies
   const { table, name, target } = column;
   const own = local.get(target);
   const external = dependencies.flatMap((pack) => pack.get(target) ?? []);
-  const fail = `pg_temp.unresolved_pack_id('${table}.${name}', ${id})`;
+  const fail = `pg_temp.reject_pack_id('Missing or ambiguous pack reference', '${table}.${name}', (${id})::text)`;
   const within = (range: IdRange) => `${id} BETWEEN ${range.first} AND ${range.last}`;
   const exists = (relation: string, value: string) => `EXISTS (SELECT FROM ${relation} WHERE id = ${value})`;
   const alternative = (range: IdRange, isLocal: boolean) => {
@@ -101,7 +101,11 @@ function derivationKey(key: string, table: string, byTable: Map<string, IdColumn
     for (const column of columns) {
       if (column.keyIndex === null) continue;
       const item = `incoming.${key}->${column.keyIndex}`;
-      const id = `(CASE WHEN jsonb_typeof(${item}) = 'number' THEN ((${item}) #>> '{}')::integer END)`;
+      const number = `(${item})::numeric`;
+      const id = `(CASE WHEN jsonb_typeof(${item}) = 'number' THEN CASE
+        WHEN ${number} BETWEEN 1 AND 2147483647 AND ${number} = trunc(${number}) THEN (${number})::integer
+        ELSE pg_temp.reject_pack_id('Invalid provenance reference', 'derivation.${key}', (${item})::text)
+      END END)`;
       const value = reference(column, id, local, dependencies, true);
       updated = `jsonb_set(${updated}, '{${column.keyIndex}}', coalesce(to_jsonb(${value}), ${item}, 'null'::jsonb), false)`;
     }
@@ -122,9 +126,9 @@ export async function mergePacks(db: Db, packs: PackInput[], ids: IdColumn[], lo
   const lastIds = new Map<string, number>();
   const packRanges = new Map<string, PackRanges>();
   const loaded: PackTables = new Map();
-  await db.unsafe(`CREATE FUNCTION pg_temp.unresolved_pack_id(col text, id integer) RETURNS integer
+  await db.unsafe(`CREATE OR REPLACE FUNCTION pg_temp.reject_pack_id(problem text, col text, id text) RETURNS integer
     LANGUAGE plpgsql AS $$ BEGIN
-      RAISE EXCEPTION 'Missing or ambiguous pack reference % (ID %). Check the local rows and direct dependencies.', col, id;
+      RAISE EXCEPTION '% % (ID %)', problem, col, id;
     END $$`);
 
   for (const pack of packs) {
@@ -158,6 +162,6 @@ export async function mergePacks(db: Db, packs: PackInput[], ids: IdColumn[], lo
     await db.unsafe(`DROP TABLE ${[...staged.keys()].map(stagedTable).join(", ")}`);
     packRanges.set(id, local);
   }
-  await db.unsafe("DROP FUNCTION pg_temp.unresolved_pack_id(text, integer)");
+  await db.unsafe("DROP FUNCTION pg_temp.reject_pack_id(text, text, text)");
   return loaded;
 }

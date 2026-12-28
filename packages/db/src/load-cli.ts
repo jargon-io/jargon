@@ -4,13 +4,12 @@ import { loadDataset } from "./load.ts";
 import { packManifestFile } from "./pack.ts";
 import { schemaVersion } from "./versions.ts";
 
-async function exists(path: string): Promise<boolean> {
+async function pathInfo(path: string) {
   try {
-    await stat(path);
-    return true;
+    return await stat(path);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    return false;
+    const { code } = error as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
   }
 }
 
@@ -32,7 +31,8 @@ if (args.length === 1 && args[0] === "--schema-version") {
   } else {
     if (!args.length) throw new Error("usage: dataset:load <pack directories...> or <COPY directory> <schema version>");
     directories = args.map((path) => resolve(cwd, path));
-    if (args.length === 2 && !await exists(directories[1]!) && !await exists(resolve(directories[0]!, packManifestFile))) {
+    if (args.length === 2 && !await pathInfo(directories[1]!) && (await pathInfo(directories[0]!))?.isDirectory() &&
+        !await pathInfo(resolve(directories[0]!, packManifestFile))) {
       version = args[1];
       directories.pop();
     }

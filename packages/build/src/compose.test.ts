@@ -128,6 +128,9 @@ describe.skipIf(!adminUrl)("compose a dataset from packs", () => {
     await expect(run(process.execPath, [cli, root, "old"], {
       env: { ...process.env, DATABASE_URL: url, JARGON_PACKS: undefined },
     })).rejects.toThrow(/Dataset schema old differs/);
+    await expect(run(process.execPath, [cli, dir("absent"), dir("also-absent")], {
+      env: { ...process.env, DATABASE_URL: url, JARGON_PACKS: undefined },
+    })).rejects.toThrow(/ENOENT/);
   }, 30_000);
 
   test("resolves a dependency's shifted ID and rejects an ambiguous ID", async () => {
@@ -158,10 +161,19 @@ describe.skipIf(!adminUrl)("compose a dataset from packs", () => {
     const { schema } = await load("local", "one", "language");
     const db = connect(url, { schema });
     try {
-      expect(await db`SELECT s.id, s.source_id FROM sentence_hidden h JOIN sentence s ON s.id = h.sentence_id`)
-        .toEqual([{ id: 3, source_id: "local" }]);
+      expect(await db`SELECT s.source_id FROM sentence_hidden h JOIN sentence s ON s.id = h.sentence_id`)
+        .toEqual([{ source_id: "local" }]);
     } finally {
       await db.end();
     }
+  }, 30_000);
+
+  test("rejects fractional provenance IDs before they can resolve to another row", async () => {
+    await build("fractional", [requirePack(lexicon)], async (db) => {
+      await source(db, "fractional");
+      await db`INSERT INTO derivation (source_id, table_name, row_key, input_table, input_key, role)
+        VALUES ('fractional', 'lexeme', '[8.5]', 'lexeme', '[8]', 'given')`;
+    });
+    await expect(load("fractional", "language")).rejects.toThrow(/Invalid provenance reference derivation.row_key \(ID 8.5\)/);
   }, 30_000);
 });

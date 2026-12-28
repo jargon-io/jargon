@@ -372,7 +372,7 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
   const headForm = forms.find((f) => f.text === headword.text);
   const reading = headword.reading ?? (kanaOnly.test(headword.text) ? headword.text : readingList[0]);
   const related = await relatedWords(ctx, id, language, reading, lexeme.kind === "name" && firstSenseId !== undefined ? glossesOf(firstSenseId)[0]?.text : undefined);
-  const compoundIds = new Set(compounds.map((r) => Number(r.lexeme_id)));
+  const compoundById = new Map(compounds.map((r) => [Number(r.lexeme_id), r]));
   const homophone = reading !== undefined && readingList.includes(reading) ? reading : undefined;
   // Its senses in the order its page lists them, beside its list: by their score (`senseScore`), ties in the source's
   // order. The first is the leading sense, whose glosses lead the page.
@@ -412,10 +412,10 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
       const kana = katakanaToHiragana(str(r.reading ?? ""));
       return {
         ...wordFeature(r, "builtFrom", i),
-        readings: readingList.filter((r) => kana.includes(katakanaToHiragana(r))).slice(0, 1),
+        readings: readingList.filter((text) => kana.includes(katakanaToHiragana(text))).slice(0, 1),
       };
     }),
-    ...related.filter((r) => !compoundIds.has(Number(r.lexeme_id))).map((r, i): Feature => ({
+    ...related.filter((r) => !compoundById.has(Number(r.lexeme_id))).map((r, i): Feature => ({
       ...wordFeature(r, r.relation, i),
       readings: r.relation === "homophone" && homophone ? [homophone] : [],
     })),
@@ -423,12 +423,12 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
   const sentences = await sentenceFeatures(ctx, { lexeme: id }, readingList);
   const listSources: string[] = [
     ...((summary?.listed_by ?? []) as unknown[]).map(str),
-    ...compounds.flatMap((r) => (r.source_ids as unknown[]).map(str)),
   ];
   const list = await nodeList(ctx, "entry", features, readingList, request, sentences, async (placed) => {
     const payloads = await listDetails(ctx, placed, { lexeme: id }, listSources);
     for (const f of placed) {
       if (f.relation === "mentionedIn") listSources.push(...mentioned.find((m) => m.id === f.id)!.sources);
+      if (f.relation === "builtFrom") listSources.push(...(compoundById.get(Number(f.id))!.source_ids as unknown[]).map(str));
       // With the reading its furigana take, which a form past the page's bound has from nowhere else.
       if (f.kind === "form") payloads.set(f.key, { kind: "form", form: readForms([forms.find((form) => form.text === f.id)!], readings)[0]! });
     }

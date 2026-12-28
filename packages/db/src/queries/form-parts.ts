@@ -18,7 +18,7 @@ export async function readFormParts(ctx: QueryContext, id: number, language: str
   if (tokens.length === 0) return { forms: [], sources: [] };
   const tokensOf = groupBy(tokens, "written_form_id");
   const ids = [...tokensOf.keys()];
-  const [parts, matches, summaries] = await Promise.all([
+  const [parts, matches] = await Promise.all([
     ctx.all(
       `SELECT p.written_form_id, p.position, p.length, p.source_id AS linker, p.part_lexeme_id AS lexeme_id,
          l.source_id, l.source_ref, r.rating, s.sense_id, s.source_id AS sense_source, src.kind AS sense_by
@@ -36,8 +36,8 @@ export async function readFormParts(ctx: QueryContext, id: number, language: str
        ORDER BY written_form_id, position, length DESC, grammar_point_id`,
       ids,
     ),
-    grammarSummaries(ctx),
   ]);
+  const summaries = matches.length === 0 ? undefined : await grammarSummaries(ctx);
   const linksOf = groupBy(parts.filter((p) => p.lexeme_id != null), "written_form_id");
   const matchesOf = groupBy(matches, "written_form_id");
   const forms = await Promise.all([...tokensOf].map(async ([formId, rows]): Promise<EntryParts> => {
@@ -49,7 +49,7 @@ export async function readFormParts(ctx: QueryContext, id: number, language: str
     }));
     const outline = await wordOutline(ctx, language, tokens, linksOf.get(formId) ?? [], rows.filter((t) => t.inflection_form != null));
     const grammar = pointUses(matchesOf.get(formId) ?? [], "grammar_point_id").flatMap(({ row, positions }): SentenceGrammar[] => {
-      const point = summaries.get(Number(row.grammar_point_id));
+      const point = summaries?.get(Number(row.grammar_point_id));
       if (!point) return [];
       const { slug, pattern, summary, rating } = listedPoint(point, true);
       return [{ slug, pattern, positions, ...(summary === undefined ? {} : { summary }), ...(rating === undefined ? {} : { rating }) }];
@@ -59,7 +59,7 @@ export async function readFormParts(ctx: QueryContext, id: number, language: str
   const sources = [
     ...tokens.map((r) => str(r.source_id)),
     ...parts.flatMap((r) => [r.linker, r.source_id, r.sense_source].filter((id) => id != null).map(str)),
-    ...matches.flatMap((r) => [str(r.source_id), ...(summaries.get(Number(r.grammar_point_id))?.sourceIds ?? [])]),
+    ...matches.flatMap((r) => [str(r.source_id), ...(summaries?.get(Number(r.grammar_point_id))?.sourceIds ?? [])]),
   ];
   return { forms, sources };
 }
@@ -101,7 +101,9 @@ export function projectHeadwordParts(
   const tokens = first.tokens.map(({ entry, pos }, i): SentenceToken => {
     const inflection = (form: EntryParts) => {
       const value = form.tokens[i]!.inflection;
-      return value?.before === undefined ? value : { ...value, before: segments[i + 1] };
+      if (value?.before === undefined) return value;
+      const next = segments[i + 1];
+      return next !== undefined && value.before === form.tokens[i + 1]?.text ? { ...value, before: next } : undefined;
     };
     const value = inflection(first);
     return {

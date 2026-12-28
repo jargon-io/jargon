@@ -525,6 +525,26 @@ export async function finishDataset(db: TransactionSql, options: Pick<FinishOpti
   // The sentence lists and ratings sort and hash token links. Set work_mem for this finishing transaction.
   await db.unsafe("SET LOCAL work_mem = '512MB'");
 
+  await step("form parts", async () => {
+    const [invalid] = await db`
+      SELECT 'sense does not belong to its linked part' AS problem, p.written_form_id, p.position
+      FROM form_sense f JOIN form_part p USING (written_form_id, position, length)
+      JOIN sense s ON s.id = f.sense_id WHERE p.part_lexeme_id IS DISTINCT FROM s.lexeme_id
+      UNION ALL
+      SELECT 'part links to its own word', p.written_form_id, p.position
+      FROM form_part p JOIN written_form f ON f.id = p.written_form_id WHERE p.part_lexeme_id = f.lexeme_id
+      UNION ALL
+      SELECT 'span ends beyond its tokens', p.written_form_id, p.position
+      FROM (
+        SELECT written_form_id, position, length FROM form_part
+        UNION ALL SELECT written_form_id, position, length FROM form_grammar_match
+      ) p WHERE p.length > 1 AND NOT EXISTS (
+        SELECT 1 FROM form_token t WHERE t.written_form_id = p.written_form_id AND t.position = p.position + p.length - 1
+      )
+      LIMIT 1`;
+    if (invalid) throw new Error(`Form ${invalid.written_form_id} at token ${invalid.position}: ${invalid.problem}`);
+  });
+
   await step("search", async () => {
     // The text full-text search indexes: see `searchText`.
     const glosses = await db<{ id: number; text: string }[]>`SELECT id, text FROM gloss`;

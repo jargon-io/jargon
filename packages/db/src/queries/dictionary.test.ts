@@ -131,6 +131,26 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     expect(compound?.sources.map((source) => source.id)).toEqual(expect.arrayContaining(["span-rule", "sense-rule"]));
   });
 
+  test("rejects invalid form senses, self-links and spans beyond the form", async () => {
+    const sql = connect(url, { schema: datasetSchema(dataset) });
+    try {
+      await expect(sql.begin(async (db) => {
+        await db`UPDATE form_sense SET sense_id = 3 WHERE written_form_id = 3 AND position = 0`;
+        await finishDataset(db, {});
+      })).rejects.toThrow("Form 3 at token 0: sense does not belong to its linked part");
+      await expect(sql.begin(async (db) => {
+        await db`UPDATE form_part SET part_lexeme_id = 2, state = 'linked', reason = NULL WHERE written_form_id = 3 AND position = 1`;
+        await finishDataset(db, {});
+      })).rejects.toThrow("Form 3 at token 1: part links to its own word");
+      await expect(sql.begin(async (db) => {
+        await db`UPDATE form_part SET length = 2 WHERE written_form_id = 3 AND position = 1`;
+        await finishDataset(db, {});
+      })).rejects.toThrow("Form 3 at token 1: span ends beyond its tokens");
+    } finally {
+      await sql.end();
+    }
+  });
+
   test("lists a word's sentences in pages and hides examples flagged by the dataset", async () => {
     const page = await dictionary.word("lexicon", "one", { kind: "sentence", size: 1, page: 99, order: "easy" });
     expect(page?.list?.page).toEqual({ page: 2, size: 1, total: 2 });

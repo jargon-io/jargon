@@ -101,11 +101,7 @@ function derivationKey(key: string, table: string, byTable: Map<string, IdColumn
     for (const column of columns) {
       if (column.keyIndex === null) continue;
       const item = `incoming.${key}->${column.keyIndex}`;
-      const number = `(${item})::numeric`;
-      const id = `(CASE WHEN jsonb_typeof(${item}) = 'number' THEN CASE
-        WHEN ${number} BETWEEN 1 AND 2147483647 AND ${number} = trunc(${number}) THEN (${number})::integer
-        ELSE pg_temp.reject_pack_id('Invalid provenance reference', 'derivation.${key}', (${item})::text)
-      END END)`;
+      const id = `pg_temp.provenance_pack_id(${item}, 'derivation.${key}')`;
       const value = reference(column, id, local, dependencies, true);
       updated = `jsonb_set(${updated}, '{${column.keyIndex}}', coalesce(to_jsonb(${value}), ${item}, 'null'::jsonb), false)`;
     }
@@ -127,8 +123,19 @@ export async function mergePacks(db: Db, packs: PackInput[], ids: IdColumn[], lo
   const packRanges = new Map<string, PackRanges>();
   const loaded: PackTables = new Map();
   await db.unsafe(`CREATE OR REPLACE FUNCTION pg_temp.reject_pack_id(problem text, col text, id text) RETURNS integer
-    LANGUAGE plpgsql AS $$ BEGIN
+    LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN
       RAISE EXCEPTION '% % (ID %)', problem, col, id;
+    END $$;
+    CREATE OR REPLACE FUNCTION pg_temp.provenance_pack_id(value jsonb, col text) RETURNS integer
+    LANGUAGE plpgsql IMMUTABLE STRICT AS $$
+    DECLARE id numeric;
+    BEGIN
+      IF jsonb_typeof(value) <> 'number' THEN RETURN NULL; END IF;
+      id := value::numeric;
+      IF id < 1 OR id > 2147483647 OR id <> trunc(id) THEN
+        RETURN pg_temp.reject_pack_id('Invalid provenance reference', col, value::text);
+      END IF;
+      RETURN id::integer;
     END $$`);
 
   for (const pack of packs) {
@@ -162,6 +169,6 @@ export async function mergePacks(db: Db, packs: PackInput[], ids: IdColumn[], lo
     await db.unsafe(`DROP TABLE ${[...staged.keys()].map(stagedTable).join(", ")}`);
     packRanges.set(id, local);
   }
-  await db.unsafe("DROP FUNCTION pg_temp.reject_pack_id(text, text, text)");
+  await db.unsafe("DROP FUNCTION pg_temp.provenance_pack_id(jsonb, text), pg_temp.reject_pack_id(text, text, text)");
   return loaded;
 }

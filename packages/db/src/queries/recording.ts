@@ -1,5 +1,4 @@
 import type { Db } from "../dataset.ts";
-import { listedGrammarExamples } from "./grammar-examples.ts";
 import { listPageSize } from "./ranking.ts";
 
 export interface RecordingSentence {
@@ -27,7 +26,7 @@ export function recordingSentences(db: Db, source: string, language: string): Pr
       LEFT JOIN lexeme_rating r USING (lexeme_id)
       UNION ALL
       SELECT g.sentence_id, (g.position - 1) / ${listPageSize}::integer, 0, g.position, NULL
-      FROM (${db.unsafe(listedGrammarExamples)}) g JOIN candidates s ON s.id = g.sentence_id
+      FROM grammar_point_match_sentence g JOIN candidates s ON s.id = g.sentence_id
     ), first_seen AS (
       SELECT DISTINCT ON (sentence_id) sentence_id, page, list_kind, position, word_rating FROM met
       ORDER BY sentence_id, page, list_kind, word_rating NULLS LAST, position

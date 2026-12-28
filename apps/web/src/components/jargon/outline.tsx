@@ -767,13 +767,14 @@ export function SentenceOutline({
   const key = sentenceKey(tokens, words, grammar, lang);
   const spans = sentenceSpans(words, grammar, tokens, lang);
   const rows = rowSpans(spans, includeUnmatched ? tokens : [], lang);
+  const narrowedPick = `[data-study="${scope}"]:is([data-selected],:has([data-key][aria-pressed="true"])) [data-outline][data-narrowed]`;
   const style = [
     sentenceLinkStyle(scope, words.length, grammar.length, mark),
     underlineStyle(scope, spans, words.length, grammar.length, mark),
-    // While the outline is narrowed to a selection, the narrowing marks its rows: they take no mark of their own, and a
-    // pointed-at row takes the hover its class gives it.
-    `[data-study="${scope}"] [data-outline][data-narrowed] [data-row]{background-color:transparent !important}`,
-    `[data-study="${scope}"] [data-outline][data-narrowed] [data-row]:hover{background-color:var(--accent) !important}`,
+    // A text selection or colour-key pick marks rows by narrowing the outline. When neither is active, pointing at or
+    // focusing the sentence can highlight rows in a narrowed outline.
+    `${narrowedPick} [data-row]{background-color:transparent !important}`,
+    `${narrowedPick} [data-row]:hover{background-color:var(--accent) !important}`,
     selectionStyle(scope),
   ].join("\n");
   const focus = only ?? outlineFocus(rows, tokens.length, beyond);

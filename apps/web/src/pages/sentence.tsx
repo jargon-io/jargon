@@ -8,10 +8,10 @@
 import { characterPath, type SentenceDetail } from "../api.ts";
 import { paramHref } from "../bounds.ts";
 import { CharacterGrid } from "../components/jargon/structure.tsx";
-import { SentenceOutline } from "../components/jargon/sentence-outline.tsx";
+import { SentenceOutline } from "../components/jargon/outline.tsx";
 import { PictureDialog, PictureLink } from "../components/jargon/media.tsx";
 import { MachineMark, UsageBadges } from "../components/jargon/rows.tsx";
-import { RatingPanel, Translations, listedTranslation } from "../components/jargon/sentence.tsx";
+import { RatingPanel, Translations } from "../components/jargon/sentence.tsx";
 import { SpeechPlayer } from "../components/jargon/speech.tsx";
 import { FactList } from "../components/jargon/text.tsx";
 import { ListBlock, listFacets, wallHref } from "../components/jargon/wall.tsx";
@@ -24,8 +24,7 @@ export function SentencePage({ sentence, url }: { sentence: SentenceDetail; url:
   const readings = Object.fromEntries(sentence.characters.map((c) => [c.text, c.readings]));
   const d = sentence.difficulty;
   const speech = sentence.speech ?? [];
-  // The translation the page leads with, which the outline's header carries under its sentence.
-  const lead = listedTranslation(sentence);
+  const outline = { text: sentence.text, tokens: sentence.tokens, words: sentence.words, grammar: sentence.grammar, characters: readings, lang, includeUnmatched: true };
   // A picture shows at the top of the well, and opens large over the page with the sentence as its caption: set as
   // here, with its translation and outline. Its dialog comes after the article's sentence and outline, so the two
   // outlines' marks stay apart, and the page's own sentence keeps the `h1`.
@@ -38,10 +37,9 @@ export function SentencePage({ sentence, url }: { sentence: SentenceDetail; url:
       alt={sentence.text}
       lang={lang}
       caption={
-        <>
-          <p lang={lang} className="text-xl">{sentence.text}</p>
-          {lead && <p lang={lead.language}>{lead.text}</p>}
-        </>
+        <SentenceOutline {...outline} heading="h2">
+          <Translations translations={sentence.translations} />
+        </SentenceOutline>
       }
     />
   ));
@@ -85,7 +83,7 @@ export function SentencePage({ sentence, url }: { sentence: SentenceDetail; url:
         )
       }
     >
-      <SentenceOutline sentence={sentence}>
+      <SentenceOutline {...outline}>
         {/* Where, how and when the sentence is used, by name, as its row shows them. */}
         {sentence.labels && (
           <p>

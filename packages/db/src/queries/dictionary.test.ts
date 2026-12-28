@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createDatasetSchema, ensureVector, insertSource } from "../dataset.ts";
 import { wordRating } from "../difficulty.ts";
-import { buildSchema, finishDataset, publishDataset } from "../finish.ts";
+import { buildSchema, datasetSchema, finishDataset, publishDataset, wordUseRatings } from "../finish.ts";
 import { Dictionary, connect, crowdedKinds, lastPage, schemaVersion } from "../index.ts";
 
 const adminUrl = process.env.JARGON_TEST_DATABASE_URL;
@@ -35,6 +35,11 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
         await insertSource(db, ["helper", "Helper", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], {
           kind: "rule", method: "fixture", methodVersion: "1", given: "fixture rows",
         });
+        for (const id of ["match-rule", "span-rule", "sense-rule"]) {
+          await insertSource(db, [id, id, "Fixture", "1", "", "", "", "CC0-1.0", "", ""], {
+            kind: "rule", method: "fixture", methodVersion: "1", given: "fixture rows",
+          });
+        }
         await insertSource(db, ["vectors", "Vectors", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], {
           kind: "model", model: "test/embedding", modelName: "Fixture embeddings", provider: "Fixture",
           method: "fixture", methodVersion: "1", given: "fixture rows",
@@ -94,7 +99,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     expect(word?.senses?.map((sense) => sense.usage)).toEqual([undefined, undefined]);
     expect(word?.tokenized).toBeUndefined();
     expect(word?.headwordParts).toBeUndefined();
-    expect((await dictionary.word("lexicon", "two"))?.senses?.[0]?.usage).toBeUndefined();
+    expect((await dictionary.word("lexicon", "two"))?.senses?.[0]?.usage).toEqual({ sentences: 1, share: 1 });
     expect(await dictionary.word("lexicon", "missing")).toBeUndefined();
   });
 
@@ -143,6 +148,42 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     expect(await dictionary.sentence("examples", "hidden")).toBeUndefined();
   });
 
+  test("reads an annotation at its response token positions and lists the matched sentence", async () => {
+    const sentence = await dictionary.sentence("examples", "b");
+    expect(sentence?.words).toContainEqual(expect.objectContaining({
+      ref: "one", gloss: "feline", positions: [0], sense: { index: 1, by: "rule" },
+    }));
+    expect(sentence?.words).toContainEqual(expect.objectContaining({ ref: "two", positions: [0, 1], runs: [{ position: 0, length: 2 }] }));
+    expect(sentence?.grammar).toMatchObject([{ slug: "copula", positions: [2, 3], summary: "States what something is.", rating: expect.any(Number) }]);
+    expect(sentence?.sources.map((source) => source.id)).toEqual(expect.arrayContaining(["match-rule", "span-rule", "sense-rule"]));
+    const point = await dictionary.grammarPoint("copula", { kind: "sentence" });
+    expect(point?.list?.items).toMatchObject([{ kind: "sentence", sentence: {
+      ref: "b", grammar: [{ positions: [2, 3] }],
+      tokens: [{ text: "猫" }, { text: "達" }, { text: "で", marked: true }, { text: "す", marked: true }, { text: "。" }],
+    } }]);
+    const word = await dictionary.word("lexicon", "two", { kind: "sentence" });
+    expect(word?.list?.items).toMatchObject([{ kind: "sentence", sentence: { ref: "b",
+      tokens: [{ text: "猫", marked: true }, { text: "達", marked: true }, { text: "で" }, { text: "す" }, { text: "。" }],
+      words: expect.arrayContaining([expect.objectContaining({ positions: [0, 1], pos: [] })]),
+    } }]);
+    const sql = connect(url, { schema: datasetSchema(dataset) });
+    try {
+      expect(await sql.unsafe(`SELECT text FROM (${wordUseRatings}) rated WHERE sentence_id = 2 AND lexeme_id = 2`)).toEqual([{ text: "猫達" }]);
+    } finally {
+      await sql.end();
+    }
+  });
+
+  test("rates an expression nothing counted by its hardest word, and keeps a counted one's own rating", async () => {
+    const sql = connect(url, { schema: datasetSchema(dataset) });
+    try {
+      const rows = await sql<{ lexeme_id: number; rating: number }[]>`SELECT lexeme_id, rating FROM lexeme_rating WHERE lexeme_id IN (2, 5) ORDER BY 1`;
+      expect(rows).toEqual([{ lexeme_id: 2, rating: wordRating(4) }, { lexeme_id: 5, rating: wordRating(5) }]);
+    } finally {
+      await sql.end();
+    }
+  });
+
   test("reads character data, the first containing form, and reading facets", async () => {
     const character = await dictionary.character("猫", { kind: "word", reading: "ねこ" });
     expect(character).toMatchObject({
@@ -172,7 +213,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
 
   test("lists grammar by language and reads source points, explanations, and examples", async () => {
     const index = await dictionary.grammar("ja");
-    expect(index.points).toMatchObject([{ slug: "exist", pattern: "～がいる", sentences: 1 }]);
+    expect(index.points).toEqual(expect.arrayContaining([expect.objectContaining({ slug: "exist", pattern: "～がいる", sentences: 1 })]));
     expect((await dictionary.grammar("en")).points).toEqual([]);
     const point = await dictionary.grammarPoint("exist");
     expect(point).toMatchObject({
@@ -197,7 +238,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     expect(dictionary.source("missing")).toBeUndefined();
     const { sources } = await dictionary.sourceList();
     expect(sources.find((source) => source.id === "lexicon")?.rows)
-      .toContainEqual({ table: "lexeme", rows: 4 });
+      .toContainEqual({ table: "lexeme", rows: 5 });
     expect(sources.find((source) => source.id === "lexicon")?.sentences).toBeUndefined();
     const languages = sources.find((source) => source.id === "examples")?.sentences;
     expect(languages?.map((item) => item.language).sort()).toEqual(["en", "ja"]);
@@ -267,7 +308,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
 const fixture = `
   INSERT INTO lexeme (id, source_id, source_ref, language, kind) VALUES
     (1, 'lexicon', 'one', 'ja', 'word'), (2, 'lexicon', 'two', 'ja', 'word'), (3, 'lexicon', 'name', 'ja', 'name'),
-    (4, 'lexicon', 'pair', 'ja', 'word');
+    (4, 'lexicon', 'pair', 'ja', 'word'), (5, 'lexicon', 'phrase', 'ja', 'word');
   INSERT INTO written_form (id, source_id, lexeme_id, position, text, script) VALUES
     (1, 'lexicon', 1, 0, '猫', 'Jpan'), (2, 'lexicon', 1, 1, 'ネコ', 'Kana'),
     (3, 'lexicon', 2, 0, '猫達', 'Jpan'), (4, 'lexicon', 3, 0, 'ネコ', 'Kana'),
@@ -311,11 +352,11 @@ const fixture = `
 
   INSERT INTO sentence (id, source_id, source_ref, language, text, author, license) VALUES
     (1, 'examples', 'a', 'ja', '猫がいる。', 'Example author', 'CC0-1.0'),
-    (2, 'examples', 'b', 'ja', '猫だ。', NULL, 'CC0-1.0'),
+    (2, 'examples', 'b', 'ja', '猫達です。', NULL, 'CC0-1.0'),
     (3, 'examples', 'hidden', 'ja', '猫は秘密。', NULL, 'CC0-1.0'),
     (4, 'examples', 'en-a', 'en', 'There is a cat.', NULL, 'CC0-1.0'),
     (5, 'examples', 'en-b', 'en', 'A cat is here.', NULL, 'CC0-1.0'),
-    (6, 'examples', 'en-c', 'en', 'It is a cat.', NULL, 'CC0-1.0'),
+    (6, 'examples', 'en-c', 'en', 'They are cats.', NULL, 'CC0-1.0'),
     (7, 'examples', 'en-hidden', 'en', 'Secret text.', NULL, 'CC0-1.0'),
     (8, 'examples', 'named', 'ja', 'ネコ。', NULL, 'CC0-1.0');
   INSERT INTO translation VALUES
@@ -325,8 +366,8 @@ const fixture = `
   INSERT INTO sentence_token (source_id, sentence_id, position, surface, reading, lexeme_id) VALUES
     ('helper', 1, 3, '猫', 'ネコ', 1), ('helper', 1, 5, 'が', 'ガ', NULL),
     ('helper', 1, 7, 'いる', 'イル', NULL), ('helper', 1, 9, '。', NULL, NULL),
-    ('helper', 2, 0, '猫', 'ネコ', 1), ('helper', 2, 1, 'だ', 'ダ', NULL),
-    ('helper', 2, 2, '。', NULL, NULL), ('helper', 3, 0, '猫', 'ネコ', 1),
+    ('helper', 2, 2, '猫', 'ネコ', 1), ('helper', 2, 4, '達', 'タチ', NULL), ('helper', 2, 8, 'で', 'デ', NULL),
+    ('helper', 2, 10, 'す', 'ス', NULL), ('helper', 2, 12, '。', NULL, NULL), ('helper', 3, 0, '猫', 'ネコ', 1), ('helper', 3, 1, 'は', 'ハ', NULL),
     ('helper', 8, 0, 'ネコ', 'ネコ', 3), ('helper', 8, 1, '。', NULL, NULL);
   INSERT INTO media (id, source_id, source_ref, kind, url, file_url, mime, width, duration_ms, license, license_url) VALUES
     (1, 'examples', 'sound', 'audio', 'https://example.org/sound', 'https://example.org/cat.ogg', 'audio/ogg', NULL, 300, 'CC0-1.0', ''),
@@ -335,14 +376,19 @@ const fixture = `
     (1, 1, 'helper', 'speech'), (1, 2, 'helper', 'caption');
 
   INSERT INTO grammar_point (id, source_id, slug, language, pattern, position)
-    VALUES (1, 'patterns', 'exist', 'ja', '～がいる', 0);
+    VALUES (1, 'patterns', 'exist', 'ja', '～がいる', 0), (2, 'patterns', 'copula', 'ja', 'です', 1);
   INSERT INTO grammar_point_source VALUES ('patterns', 'chapter', 1, 'がいる', 0, NULL);
-  INSERT INTO grammar_point_level VALUES ('patterns', 'chapter', 1, 'jlpt', 'N5', 1);
+  INSERT INTO grammar_point_source VALUES ('patterns', 'copula', 2, 'です', 1, NULL);
+  INSERT INTO grammar_point_level VALUES ('patterns', 'chapter', 1, 'jlpt', 'N5', 1), ('patterns', 'copula', 2, 'jlpt', 'N5', 1);
   INSERT INTO grammar_point_source_sentence VALUES ('patterns', 'chapter', 1, NULL, 0);
   INSERT INTO grammar_point_sentence VALUES ('patterns', 1, 1, 0), ('patterns', 1, 3, 1);
   INSERT INTO grammar_point_word VALUES ('patterns', 1, 1, 0);
   INSERT INTO grammar_point_character VALUES ('patterns', 1, 29483, 0);
-  INSERT INTO grammar_point_summary VALUES ('helper', 1, 'en', 'Existence', 'Indicates presence.');
+  INSERT INTO grammar_point_summary VALUES ('helper', 1, 'en', 'Existence', 'Indicates presence.'),
+    ('helper', 2, 'en', 'Copula', 'States what something is.');
+  INSERT INTO grammar_point_match VALUES ('match-rule', 2, 2, 8, 2);
+  INSERT INTO sentence_span VALUES ('span-rule', 2, 2, 2, 2), ('span-rule', 3, 0, 2, 5);
+  INSERT INTO sentence_sense VALUES ('sense-rule', 2, 2, 1, 2), ('sense-rule', 2, 2, 2, 1);
   INSERT INTO grammar_explanation (source_id, grammar_point_id, source_ref, heading, language, text) VALUES
     ('helper', 1, 'explain', 'Presence', 'en', 'Indicates presence in a place.');
   INSERT INTO grammar_explanation (source_id, grammar_point_id, source_ref, heading, language, text, format) VALUES

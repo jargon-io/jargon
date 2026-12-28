@@ -5,8 +5,8 @@ import { Controller } from "@hotwired/stimulus";
 // while a selection in the sentence stands, the outline shows only the rows of the nodes over its tokens,
 // by the rule `SpanOutline` narrows by (`narrow.ts`), and clearing the selection shows what the server sent: every row,
 // or, for a long outline, the part it starts narrowed to (`data-focused`), its tokens marked. A click on a token of the
-// sentence moves that part to the token and what's round it (`outlineFocusAt`), and a press on a name in the colour
-// key picks every token in that role or band, until a click anywhere else. A selection in the
+// sentence or keyboard focus on a chunk moves that part to the token and what's round it (`outlineFocusAt`). A press
+// on a name in the colour key picks every token in that role or band, until a click anywhere else. A selection in the
 // sentence is marked token by token, as the marker marks a pointed-at token
 // (`selectionStyle`), there and in a sentence set with no outline, such as a word's written form.
 import { outlineFocusAt, touches } from "../components/jargon/narrow.ts";
@@ -107,6 +107,13 @@ function enhance(study: HTMLElement): () => void {
     const chunk = target instanceof Element ? target.closest<HTMLElement>("[data-u][tabindex]") : null;
     return chunk && headline.contains(chunk) ? chunk : undefined;
   };
+  const showAround = (token: HTMLElement | null) => {
+    if (!token || !headline.contains(token)) return;
+    const round = outlineFocusAt(items, tokens.length, Number(token.dataset.pos));
+    if (!round) return;
+    focus = new Set(round);
+    onSelection();
+  };
   const onDown = (event: Event) => {
     byPointer = true;
     if (pressing === undefined && list?.contains(event.target as Node)) pressing = (event as PointerEvent).pointerId;
@@ -131,10 +138,7 @@ function enhance(study: HTMLElement): () => void {
     if (chunk) chunk.focus({ preventScroll: true, focusVisible: false });
     // A click on a token, with nothing selected, moves the outline's part to it.
     const token = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-pos]") : null;
-    const round = token && headline.contains(token) ? outlineFocusAt(items, tokens.length, Number(token.dataset.pos)) : undefined;
-    if (!round) return;
-    focus = new Set(round);
-    onSelection();
+    showAround(token);
   };
   // A name in the colour key picks every token of its role or band, as the part the outline shows. A click anywhere
   // else, or on the name again, puts back the part that stood before, unless that click moved the part itself.
@@ -163,7 +167,9 @@ function enhance(study: HTMLElement): () => void {
   const onKey = () => (byPointer = false);
   const onFocusIn = (event: Event) => {
     const target = event.target as Element;
-    if (!byPointer && list?.contains(target)) clearHead(target);
+    if (byPointer) return;
+    if (list?.contains(target)) clearHead(target);
+    else if (!keyed && doc.getSelection()?.isCollapsed !== false) showAround(chunkAt(target)?.querySelector<HTMLElement>("[data-pos]") ?? null);
   };
   doc.addEventListener("selectionchange", onSelection);
   study.addEventListener("pointerdown", onDown);

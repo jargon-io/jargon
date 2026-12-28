@@ -1,6 +1,5 @@
 import { characterHits, characterWordDetails } from "./character.ts";
 import type { QueryContext, Row } from "./context.ts";
-import { listedGrammarExamples } from "./grammar-examples.ts";
 import { grammarSummaries } from "./grammar.ts";
 import type { Level } from "./levels.ts";
 import { selectedLevels } from "./levels.ts";
@@ -66,7 +65,7 @@ export function listFilter(request: NodeListFilter, readings: string[]): NodeLis
 export function sentenceList(of: SentenceOwner): [list: string, column: string, key: number] {
   if ("lexeme" in of) return ["lexeme_sentence", "lexeme_id", of.lexeme];
   if ("character" in of) return ["character_sentence", "codepoint", of.character];
-  return [`(${listedGrammarExamples})`, "grammar_point_id", of.point];
+  return ["grammar_point_match_sentence", "grammar_point_id", of.point];
 }
 
 function clampedPage(request: ReturnType<typeof pageRequest>, total: number): Page {
@@ -304,5 +303,6 @@ export async function listDetails(ctx: QueryContext, placed: Feature[], of: List
 export async function markedSentences(ctx: QueryContext, of: ListOwner, ids: number[]): Promise<EntrySentence[]> {
   if ("character" in of) return linkedSentences(ctx, ids, (_sentence, _position, _lexeme, text) => text.includes(of.text));
   if ("sentence" in of) return linkedSentences(ctx, ids, (sentenceId, position) => of.marked.has(`${sentenceId}:${position}`));
-  return linkedSentences(ctx, ids, (_sentence, _position, lexeme) => "lexeme" in of && lexeme === of.lexeme);
+  if ("point" in of) return linkedSentences(ctx, ids, () => false, true, of.point);
+  return linkedSentences(ctx, ids, (_sentence, _position, lexeme) => lexeme === of.lexeme);
 }

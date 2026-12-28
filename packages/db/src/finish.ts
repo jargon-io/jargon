@@ -3,7 +3,8 @@
 import { createHash } from "node:crypto";
 import type { TransactionSql } from "postgres";
 import { analyzeDataset, copy, insertSource, type Db } from "./dataset.ts";
-import { characterRating, grammarRating, isKana, kanaUseRating, sentenceCuts, sentenceRating, wordRating, type Level } from "./difficulty.ts";
+import { characterRating, grammarRating, isKana, kanaUseRating, sentenceCuts, sentenceRating, wordRating, zipfOfLevels, type Level } from "./difficulty.ts";
+import { listedGrammarExamples } from "./grammar-examples.ts";
 import { KanjiRanks, countedSpellings, countedSpellingsSql, kanjiWords, kanjiWordsParams, kanjiWordsSql } from "./kanji-ranks.ts";
 import { tables } from "./schema.ts";
 import { searchText } from "./search.ts";
@@ -31,7 +32,7 @@ export const ratings = {
   license: "CC-BY-SA-4.0",
   licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/",
   attribution:
-    "Difficulty ratings are Jargon's (https://github.com/jargon-io/jargon), under CC BY-SA 4.0: from each word's frequency and level, each grammar point's level, and the words a sentence uses.",
+    "Difficulty ratings are Jargon's (https://github.com/jargon-io/jargon), under CC BY-SA 4.0: from each word's frequency and level, each grammar point's level, and the words and grammar a sentence uses.",
 } as const;
 
 /**
@@ -117,9 +118,13 @@ const summaries = [
      (SELECT lexeme_id, count(*)::integer AS sentences FROM links GROUP BY lexeme_id) c
      JOIN (SELECT lexeme_id, array_agg(source_id ORDER BY source_id) AS source_ids FROM sources GROUP BY lexeme_id) o USING (lexeme_id)`,
   `ALTER TABLE lexeme_sentence_summary ADD PRIMARY KEY (lexeme_id)`,
-  // Annotation data will supply these summaries. Keep their result columns available to readers.
-  `CREATE UNLOGGED TABLE grammar_point_match_summary
-     (grammar_point_id integer PRIMARY KEY, sentences integer NOT NULL, source_ids text[] NOT NULL)`,
+  `CREATE UNLOGGED TABLE grammar_point_match_summary AS
+   SELECT m.grammar_point_id, count(DISTINCT s.text)::integer AS sentences,
+          array_agg(DISTINCT m.source_id ORDER BY m.source_id) AS source_ids
+   FROM grammar_point_match m JOIN sentence s ON s.id = m.sentence_id
+   WHERE NOT EXISTS (SELECT 1 FROM sentence_hidden h WHERE h.sentence_id = m.sentence_id)
+   GROUP BY m.grammar_point_id`,
+  `ALTER TABLE grammar_point_match_summary ADD PRIMARY KEY (grammar_point_id)`,
   `CREATE UNLOGGED TABLE sense_sentence_summary (sense_id integer PRIMARY KEY, sentences integer NOT NULL)`,
   `CREATE UNLOGGED TABLE lexeme_sense_summary
      (lexeme_id integer PRIMARY KEY, sentences integer NOT NULL, source_ids text[] NOT NULL)`,
@@ -199,14 +204,15 @@ const sentenceFacts = [
   `ALTER TABLE sentence_twin ADD PRIMARY KEY (id)`,
 ];
 const lexemeLinks = (where = "true") =>
-  `SELECT lexeme_id, sentence_id FROM sentence_token WHERE lexeme_id IS NOT NULL AND ${where}`;
+  `SELECT lexeme_id, sentence_id FROM sentence_token WHERE lexeme_id IS NOT NULL AND ${where}
+   UNION SELECT lexeme_id, sentence_id FROM sentence_span WHERE ${where}`;
 const sentenceLists = [
   laterCopies(lexemeLinks, "lexeme_id", "lexeme_copy"),
   `CREATE UNLOGGED TABLE lexeme_sentence AS ${deduplicated(lexemeLinks(), "lexeme_id", "lexeme_copy")}`,
   `ALTER TABLE lexeme_sentence ADD PRIMARY KEY (lexeme_id, position)`,
-  `CREATE UNLOGGED TABLE grammar_point_match_sentence (
-     grammar_point_id integer NOT NULL, position integer NOT NULL, sentence_id integer NOT NULL,
-     rating real, level smallint, words integer NOT NULL, PRIMARY KEY (grammar_point_id, position))`,
+  `CREATE UNLOGGED TABLE grammar_point_match_sentence AS ${listedGrammarExamples}`,
+  `ALTER TABLE grammar_point_match_sentence ADD PRIMARY KEY (grammar_point_id, position)`,
+  `CREATE INDEX grammar_point_match_sentence_id ON grammar_point_match_sentence (grammar_point_id, sentence_id)`,
   "DROP TABLE lexeme_copy",
 ];
 
@@ -295,7 +301,7 @@ async function rate(db: Db): Promise<void> {
     kind: "rule",
     method: "packages/db/src/difficulty.ts, run by finishDataset in packages/db/src/finish.ts",
     methodVersion: String(finishVersion()),
-    given: "a lexeme's Zipf frequency and levels; a grammar point's levels; the lexemes a sentence's tokens link to, and the kanji of its links to names, ranked among the counted spellings' kanji",
+    given: "a lexeme's Zipf frequency and levels, a grammar point's levels, and a sentence's linked words, matched grammar points and name kanji",
   });
   const levels = (rows: { scheme: string; rank: number }[] | null): Level[] => (rows ?? []).map((l) => ({ scheme: l.scheme, rank: Number(l.rank) }));
   const lexemes = await db<{ id: number; zipf: number | null; levels: { scheme: string; rank: number }[] | null }[]>`
@@ -310,6 +316,8 @@ async function rate(db: Db): Promise<void> {
     ["lexeme_id", "source_id", "rating"],
     lexemes.map((l) => [l.id, r.id, wordRating(l.zipf ?? undefined, levels(l.levels))]),
   );
+  const unknown = lexemes.filter((l) => l.zipf === null && zipfOfLevels(levels(l.levels)) === undefined).map((l) => l.id);
+  await db.unsafe(rateByParts, [unknown]);
 
   const points = await db<{ id: number; levels: { scheme: string; rank: number }[] | null }[]>`
     SELECT p.id, (SELECT json_agg(json_build_object('scheme', v.scheme, 'rank', v.rank)) FROM grammar_point_level v WHERE v.grammar_point_id = p.id) AS levels
@@ -331,7 +339,9 @@ async function rate(db: Db): Promise<void> {
   );
   // Each language's kanji ranks, from the lexeme ratings just made, for the languages whose sentences link a name.
   const languages = await db<{ language: string }[]>`
-    SELECT DISTINCT x.language FROM sentence_token t JOIN lexeme x ON x.id = t.lexeme_id AND x.kind = 'name'`;
+    SELECT DISTINCT x.language FROM lexeme x WHERE x.kind = 'name'
+     AND (EXISTS (SELECT 1 FROM sentence_token t WHERE t.lexeme_id = x.id)
+       OR EXISTS (SELECT 1 FROM sentence_span p WHERE p.lexeme_id = x.id))`;
   const ranks = new Map<string, KanjiRanks>();
   for (const { language } of languages) {
     const [spellings, words] = await Promise.all([db.unsafe(countedSpellingsSql, [language]), db.unsafe(kanjiWordsSql, kanjiWordsParams(language))]);
@@ -378,31 +388,40 @@ async function rate(db: Db): Promise<void> {
   );
 
   const rows: [number, string, number, number, number][] = [];
-  // A sentence's words, each once at its hardest use, and the text of links in sentences that name something.
-  const items = db<{ sentence_id: number; language: string; words: number[] | null; word_text: string | null; name_text: string | null }[]>`
+  // Each word at its hardest use, each rated grammar point once, and the text of links in sentences that name something.
+  const items = db<{ sentence_id: number; language: string; words: number[] | null; grammar: number[] | null; word_text: string | null; name_text: string | null }[]>`
     WITH words AS (
       SELECT sentence_id, array_agg(rating) AS ratings FROM (
         SELECT sentence_id, lexeme_id, max(rating) AS rating FROM (${db.unsafe(wordUseRatings)}) u GROUP BY sentence_id, lexeme_id
       ) l GROUP BY sentence_id
+    ), grammar AS (
+      SELECT m.sentence_id, array_agg(r.rating) AS ratings
+      FROM (SELECT DISTINCT grammar_point_id, sentence_id FROM grammar_point_match) m
+      JOIN grammar_point_rating r USING (grammar_point_id) GROUP BY m.sentence_id
     ), named AS (
-      SELECT DISTINCT t.sentence_id FROM sentence_token t JOIN lexeme x ON x.id = t.lexeme_id AND x.kind = 'name'
+      SELECT t.sentence_id FROM sentence_token t JOIN lexeme x ON x.id = t.lexeme_id AND x.kind = 'name'
+      UNION SELECT p.sentence_id FROM sentence_span p JOIN lexeme x ON x.id = p.lexeme_id AND x.kind = 'name'
     ), texts AS (
       SELECT l.sentence_id,
         string_agg(l.surface, '') FILTER (WHERE x.kind = 'word') AS word_text,
         string_agg(l.surface, '') FILTER (WHERE x.kind = 'name') AS name_text
       FROM (
         SELECT t.sentence_id, t.lexeme_id, t.surface FROM named n JOIN sentence_token t USING (sentence_id) WHERE t.lexeme_id IS NOT NULL
-
+        UNION ALL
+        SELECT p.sentence_id, p.lexeme_id, t.surface FROM named n JOIN sentence_span p USING (sentence_id)
+        CROSS JOIN LATERAL (${db.unsafe(spanTokens)}) t
       ) l JOIN lexeme x ON x.id = l.lexeme_id GROUP BY l.sentence_id
     )
-    SELECT sentence_id, s.language, w.ratings AS words, x.word_text, x.name_text
-    FROM words w FULL JOIN texts x USING (sentence_id) JOIN sentence s ON s.id = sentence_id`.cursor(10000);
+    SELECT sentence_id, s.language, w.ratings AS words, g.ratings AS grammar, x.word_text, x.name_text
+    FROM words w FULL JOIN grammar g USING (sentence_id) FULL JOIN texts x USING (sentence_id)
+    JOIN sentence s ON s.id = sentence_id`.cursor(10000);
   for await (const batch of items) {
     for (const s of batch) {
       const words = s.words ?? [];
+      const grammar = s.grammar ?? [];
       const names = nameKanjiRatings(s.name_text ?? "", s.word_text ?? "", ranks.get(s.language));
-      const rating = sentenceRating([...words, ...names]);
-      if (rating !== undefined) rows.push([s.sentence_id, r.id, rating, words.length, 0]);
+      const rating = sentenceRating([...words, ...grammar, ...names]);
+      if (rating !== undefined) rows.push([s.sentence_id, r.id, rating, words.length, grammar.length]);
     }
   }
   await copy(db, "sentence_rating", ["sentence_id", "source_id", "rating", "words", "grammar_points"], rows);
@@ -427,8 +446,26 @@ async function rate(db: Db): Promise<void> {
   await db.unsafe("ALTER TABLE sentence_rating ALTER COLUMN rank SET NOT NULL, ALTER COLUMN level SET NOT NULL");
 }
 
+// A span's length counts its tokens, even when their stored positions have gaps.
+const spanTokens = `SELECT t.surface, t.position, t.lexeme_id FROM sentence_token t
+  WHERE t.sentence_id = p.sentence_id AND t.position >= p.position ORDER BY t.position LIMIT p.length`;
+
+// An expression with no frequency or level of its own ($1) is as hard as its hardest word, in the easiest sentence that
+// spells it out. Without this, one made of common words would rate as rare.
+const rateByParts = `UPDATE lexeme_rating r SET rating = least(r.rating, e.rating) FROM (
+    SELECT lexeme_id, min(hardest) AS rating FROM (
+      SELECT p.lexeme_id, max(w.rating) AS hardest FROM sentence_span p CROSS JOIN LATERAL (${spanTokens}) t
+      JOIN lexeme_rating w ON w.lexeme_id = t.lexeme_id
+      WHERE p.lexeme_id = ANY($1::int[]) AND p.length > 1 GROUP BY p.lexeme_id, p.sentence_id, p.position, p.length
+    ) spelled GROUP BY lexeme_id
+  ) e WHERE e.lexeme_id = r.lexeme_id`;
+
 const wordUses = `SELECT sentence_id, position, 1 AS length, lexeme_id, surface AS text
-  FROM sentence_token WHERE lexeme_id IS NOT NULL`;
+  FROM sentence_token WHERE lexeme_id IS NOT NULL
+  UNION ALL
+  SELECT p.sentence_id, p.position, p.length, p.lexeme_id, string_agg(t.surface, '' ORDER BY t.position)
+  FROM sentence_span p CROSS JOIN LATERAL (${spanTokens}) t
+  GROUP BY p.sentence_id, p.position, p.length, p.lexeme_id`;
 
 /**
  * Each use of a word in a rated dataset (`kind` `word`, not a name), with its text and its rating: its word's, or for a

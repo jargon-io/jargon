@@ -2,7 +2,6 @@ import type { QueryContext, Row } from "./context.ts";
 import { crowding, levelStarts } from "./distribution.ts";
 import { explanationNodes, mentionedIn } from "./explanation-links.ts";
 import { frequencyStats } from "./frequency-stats.ts";
-import { grammarExamples, listedGrammarExamples } from "./grammar-examples.ts";
 import { ratingLevel } from "./levels.ts";
 import { wordFacts } from "./lexeme-search.ts";
 import { memo, memoBy, readerMemo } from "./memo.ts";
@@ -160,11 +159,9 @@ export async function pointCharacters(ctx: QueryContext, pointId: number): Promi
 export async function readGrammar(ctx: QueryContext, language: string): Promise<GrammarIndex> {
   const [rows, summaries] = await Promise.all([
     ctx.all(
-      `SELECT p.id, examples.sentences
+      `SELECT p.id, (SELECT position FROM grammar_point_match_sentence e WHERE e.grammar_point_id = p.id
+        ORDER BY position DESC LIMIT 1) AS sentences
        FROM grammar_point p LEFT JOIN grammar_point_rating r ON r.grammar_point_id = p.id
-       LEFT JOIN (
-         SELECT grammar_point_id, count(DISTINCT text) AS sentences FROM (${grammarExamples}) e GROUP BY grammar_point_id
-       ) examples ON examples.grammar_point_id = p.id
        WHERE p.language = $1
        ORDER BY r.rating NULLS LAST, p.position, p.id`,
       language,
@@ -282,7 +279,7 @@ export async function readGrammarPoint(ctx: QueryContext, slug: string, request:
     const sentenceIds = placed.flatMap((feature) => feature.kind === "sentence" ? [Number(feature.id)] : []);
     if (sentenceIds.length) {
       const linked = await ctx.all(
-        `SELECT source_ids FROM (${listedGrammarExamples}) e WHERE e.grammar_point_id = $1 AND e.sentence_id = ANY($2::int[])`,
+        `SELECT source_ids FROM grammar_point_match_sentence WHERE grammar_point_id = $1 AND sentence_id = ANY($2::int[])`,
         id,
         sentenceIds,
       );

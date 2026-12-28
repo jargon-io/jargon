@@ -1,0 +1,242 @@
+import { compareSpans, type DroppedField, type Fields } from "./record.ts";
+
+export const fieldNames = ["segmentation", "entry", "sense", "reading", "grammar"] as const;
+export type Field = typeof fieldNames[number];
+type Count = { correct: number; total: number };
+type FieldValue = string | null | undefined;
+type Positions = Record<Field, Map<string, FieldValue>>;
+export type ScoredFields = Fields & { dropped?: readonly DroppedField[] };
+type Annotations = ReadonlyMap<string, ScoredFields>;
+type Trials = readonly [Annotations, Annotations];
+
+function byField<T>(make: () => T): Record<Field, T> {
+  return { segmentation: make(), entry: make(), sense: make(), reading: make(), grammar: make() };
+}
+
+function count(): Count {
+  return { correct: 0, total: 0 };
+}
+
+function positions(annotation?: ScoredFields): Positions {
+  const fields: Positions = byField(() => new Map());
+  if (!annotation) return fields;
+  for (const unit of annotation.units) {
+    const span = JSON.stringify(unit.span);
+    fields.segmentation.set(span, span);
+    if ("entry" in unit) {
+      fields.entry.set(span, unit.entry);
+      fields.sense.set(span, JSON.stringify([unit.entry, unit.sense ?? null]));
+      if (unit.reading) fields.reading.set(span, JSON.stringify([unit.entry, unit.reading]));
+    }
+  }
+  for (const { point, spans } of annotation.grammar) {
+    const occurrence = JSON.stringify([point, [...spans].sort(compareSpans)]);
+    fields.grammar.set(occurrence, occurrence);
+  }
+  let invalidGrammar = 0;
+  for (const field of annotation.dropped ?? []) {
+    if (field.kind === "sense" || field.kind === "reading") {
+      fields[field.kind].set(JSON.stringify(field.span), null);
+    } else if (field.kind === "grammar") {
+      fields.grammar.set(`invalid:${invalidGrammar++}`, null);
+    }
+  }
+  return fields;
+}
+
+function sameRecord(a: ScoredFields, b: ScoredFields): boolean {
+  if (a.dropped?.length || b.dropped?.length) return false;
+  const first = positions(a);
+  const second = positions(b);
+  return fieldNames.every((field) => first[field].size === second[field].size
+    && [...first[field]].every(([at, value]) => second[field].get(at) === value))
+    && a.units.every((unit, i) => {
+      const other = b.units[i];
+      return !("reason" in unit) || (other && "reason" in other && unit.reason === other.reason);
+    });
+}
+
+type GoldRecord = { fields: Positions; grammarAbsenceKnown: boolean };
+type Gold = Map<string, GoldRecord>;
+
+function incompleteGrammar(answer: Positions): boolean {
+  return answer.grammar.has("invalid:0");
+}
+
+function majority(reviewers: Positions[]) {
+  const fields: Positions = byField(() => new Map());
+  for (const field of fieldNames) {
+    const places = new Set(reviewers.flatMap((answer) => [...answer[field].keys()]));
+    for (const at of places) {
+      if (field === "grammar" && at.startsWith("invalid:")) continue;
+      const votes = new Map<FieldValue, number>();
+      for (const answer of reviewers) {
+        const value = answer[field].get(at);
+        if (value === null || (value === undefined && field === "grammar" && incompleteGrammar(answer))) continue;
+        votes.set(value, (votes.get(value) ?? 0) + 1);
+      }
+      const winner = [...votes].find(([, votes]) => votes >= 2);
+      // Undefined is an agreed absence. Null is an undecided position.
+      fields[field].set(at, winner ? winner[0] : null);
+    }
+  }
+  return { fields, grammarAbsenceKnown: reviewers.filter((answer) => !incompleteGrammar(answer)).length >= 2 };
+}
+
+function goldValue(expected: GoldRecord, field: Field, at: string) {
+  const positions = expected.fields[field];
+  if (field === "grammar" && !at.startsWith("invalid:") && !expected.grammarAbsenceKnown && !positions.has(at)) return null;
+  return positions.get(at);
+}
+
+export function goldSummary(gold: Gold, keys: readonly string[]) {
+  const counts = byField(() => ({ items: 0, undecided: 0 }));
+  for (const key of keys) {
+    const expected = gold.get(key);
+    if (!expected) continue;
+    for (const field of fieldNames) {
+      for (const value of expected.fields[field].values()) {
+        if (value === null) counts[field].undecided++;
+        else if (value !== undefined) counts[field].items++;
+      }
+    }
+  }
+  return counts;
+}
+
+export function scoreAgainstGold(gold: Gold, keys: readonly string[], annotations: Annotations) {
+  const accuracy = byField(count);
+  const readingWhenEntryMatches = { ...count(), missing: 0 };
+  let coverage = 0;
+  let grammarGold = 0;
+  let grammarPredicted = 0;
+  for (const key of keys) {
+    const expected = gold.get(key);
+    if (!expected) continue;
+    const record = annotations.get(key);
+    if (record) coverage++;
+    const actual = positions(record);
+    for (const field of fieldNames) {
+      for (const at of new Set([...expected.fields[field].keys(), ...actual[field].keys()])) {
+        const want = goldValue(expected, field, at);
+        const got = actual[field].get(at);
+        if (want === null || (want === undefined && got === undefined)) continue;
+        accuracy[field].total++;
+        if (want !== undefined && want === got) accuracy[field].correct++;
+        if (field === "grammar") {
+          if (want !== undefined) grammarGold++;
+          if (got !== undefined) grammarPredicted++;
+        }
+        if (field === "reading" && want !== undefined
+            && actual.entry.get(at) === (JSON.parse(want) as [string, string])[0]) {
+          readingWhenEntryMatches.total++;
+          if (want === got) readingWhenEntryMatches.correct++;
+          if (got === undefined) readingWhenEntryMatches.missing++;
+        }
+      }
+    }
+  }
+  return { accuracy, coverage, readingWhenEntryMatches, grammar: {
+    precision: { correct: accuracy.grammar.correct, total: grammarPredicted },
+    recall: { correct: accuracy.grammar.correct, total: grammarGold },
+  } };
+}
+
+function agreement(trials: Trials, keys: readonly string[], gold?: Gold) {
+  const compared = byField(count);
+  const agreedFieldAccuracy = byField(count);
+  const agreedRecordAccuracy = byField(count);
+  let present = 0;
+  let agreedRecords = 0;
+  let agreedRecordsOnGold = 0;
+  let correctRecordsOnGold = 0;
+  for (const key of keys) {
+    const first = trials[0].get(key);
+    const second = trials[1].get(key);
+    if (!first || !second) continue;
+    present++;
+    const a = positions(first);
+    const b = positions(second);
+    const expected = gold?.get(key);
+    const agreed = sameRecord(first, second);
+    if (agreed) agreedRecords++;
+    if (agreed && expected) agreedRecordsOnGold++;
+    let recordCorrect = true;
+    for (const field of fieldNames) {
+      for (const at of new Set([...a[field].keys(), ...b[field].keys(), ...(expected?.fields[field].keys() ?? [])])) {
+        const left = a[field].get(at);
+        const right = b[field].get(at);
+        const same = left !== null && left === right;
+        if (left !== undefined || right !== undefined) {
+          compared[field].total++;
+          if (same) compared[field].correct++;
+        }
+        if (!expected) continue;
+        const want = goldValue(expected, field, at);
+        if (want === null || (left === undefined && want === undefined)) continue;
+        if (same && left !== undefined) {
+          agreedFieldAccuracy[field].total++;
+          if (left === want) agreedFieldAccuracy[field].correct++;
+        }
+        if (agreed) {
+          agreedRecordAccuracy[field].total++;
+          if (left === want) agreedRecordAccuracy[field].correct++;
+          else recordCorrect = false;
+        }
+      }
+    }
+    if (agreed && expected && recordCorrect) correctRecordsOnGold++;
+  }
+  return { requested: keys.length, present, agreedRecords, compared, agreedRecordsOnGold, correctRecordsOnGold,
+    agreedFieldAccuracy, agreedRecordAccuracy };
+}
+
+export function passesBaseline(
+  candidate: ReturnType<typeof scoreAgainstGold>, baseline: ReturnType<typeof scoreAgainstGold>,
+  goldFields: ReturnType<typeof goldSummary>, keyCount: number,
+) {
+  if (candidate.coverage !== keyCount || baseline.coverage !== keyCount
+    || fieldNames.some((field) => goldFields[field].items < 100)) return null;
+  return fieldNames.every((field) => {
+    const a = candidate.accuracy[field];
+    const b = baseline.accuracy[field];
+    return a.correct * b.total >= b.correct * a.total;
+  });
+}
+
+export function scoreExperiment(input: {
+  sampleKeys: string[];
+  goldKeys: string[];
+  reviewers: readonly [Annotations, Annotations, Annotations];
+  baseline: Annotations;
+  annotator: Annotations;
+  cheap: Trials;
+  unanimousReviewers?: readonly [Annotations, Annotations, Annotations];
+}) {
+  const gold: Gold = new Map();
+  const unanimous: string[] = [];
+  const disputes: string[] = [];
+  for (const key of input.goldKeys) {
+    const answers = input.reviewers.flatMap((reviewer) => {
+      const answer = reviewer.get(key);
+      return answer ? [positions(answer)] : [];
+    });
+    if (answers.length >= 2) gold.set(key, majority(answers));
+    const [a, b, c] = (input.unanimousReviewers ?? input.reviewers).map((reviewer) => reviewer.get(key));
+    if (a && b && c && sameRecord(a, b) && sameRecord(a, c)) unanimous.push(key);
+    else disputes.push(key);
+  }
+  const goldFields = goldSummary(gold, input.goldKeys);
+  const annotator = scoreAgainstGold(gold, input.goldKeys, input.annotator);
+  const baseline = scoreAgainstGold(gold, input.goldKeys, input.baseline);
+  const accuracy = { annotator: annotator.accuracy, baseline: baseline.accuracy };
+  const goldCoverage = { annotator: annotator.coverage, baseline: baseline.coverage };
+  return {
+    gold, unanimous, disputes, goldFields, accuracy, goldCoverage,
+    readingWhenEntryMatches: { annotator: annotator.readingWhenEntryMatches, baseline: baseline.readingWhenEntryMatches },
+    grammar: { annotator: annotator.grammar, baseline: baseline.grammar },
+    pass: passesBaseline(annotator, baseline, goldFields, gold.size),
+    strongAgreement: agreement([input.reviewers[0], input.reviewers[1]], input.goldKeys),
+    cheapAgreement: agreement(input.cheap, input.sampleKeys, gold),
+  };
+}

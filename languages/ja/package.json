@@ -4,9 +4,11 @@
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
+    "annotate": "node src/experiment.ts",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
+    "@jargon/annotate": "workspace:*",
     "@jargon/build": "workspace:*"
   }
 }

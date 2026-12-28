@@ -1,0 +1,178 @@
+import { createHash } from "node:crypto";
+
+export type Span = [start: number, end: number];
+export const reasons = ["punctuation", "numeral", "name", "no-entry"] as const;
+export type Reason = typeof reasons[number];
+export type Unit =
+  | { span: Span; entry: string; sense?: number; reading?: string }
+  | { span: Span; reason: Reason };
+export type Grammar = { point: string; spans: Span[] };
+export type DroppedField =
+  | { kind: "reading" | "sense" | "reason"; span: Span }
+  | { kind: "grammar" };
+export type Fields = { units: Unit[]; grammar: Grammar[] };
+export type GrammarBySense = Readonly<Record<string, Readonly<Record<string, string>>>>;
+export type Annotation = Fields & {
+  text: string;
+  by: { model: string; prompt: string; lexicon: string; grammarRule?: string };
+};
+export type Reference = {
+  entries: ReadonlyMap<string, { senses: number; readings: readonly string[] }>;
+  points: ReadonlySet<string>;
+};
+
+export function hash(text: string | Buffer): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+export function compareSpans(a: Span, b: Span): number {
+  return a[0] - b[0] || a[1] - b[1];
+}
+
+export function addGrammarBySense({ units, grammar }: Fields, rules: GrammarBySense, points: ReadonlySet<string>): Grammar[] {
+  const result = [...grammar];
+  const present = new Set(grammar.map(({ point, spans }) => JSON.stringify([point, spans])));
+  for (const unit of units) {
+    if (!("entry" in unit) || unit.sense === undefined) continue;
+    const point = rules[unit.entry]?.[unit.sense];
+    if (!point || !points.has(point)) continue;
+    const spans = [unit.span];
+    const key = JSON.stringify([point, spans]);
+    if (present.has(key)) continue;
+    result.push({ point, spans });
+    present.add(key);
+  }
+  return result;
+}
+
+const array = (items: object) => ({ type: "array", items });
+const object = (properties: Record<string, object>) => ({
+  type: "object", properties, required: Object.keys(properties), additionalProperties: false,
+});
+const spanSchema = array({ type: "integer" });
+const grammarSchema = object({ point: { type: "string" }, spans: array(spanSchema) });
+const answerSchema = object({
+  number: { type: "integer" },
+  units: array(object({
+    span: spanSchema,
+    entry: { type: ["string", "null"] },
+    sense: { type: ["integer", "null"] },
+    reading: { type: ["string", "null"] },
+    reason: { enum: [...reasons, null], type: ["string", "null"] },
+  })),
+  grammar: array(grammarSchema),
+});
+export const responseFormat = {
+  type: "json_schema",
+  json_schema: { name: "sentence_annotations", strict: true, schema: object({ annotations: array(answerSchema) }) },
+};
+
+function properties(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected an object");
+  return value as Record<string, unknown>;
+}
+
+function span(value: unknown, length: number): Span {
+  if (!Array.isArray(value) || value.length !== 2 || !value.every(Number.isSafeInteger)
+      || value[0] < 0 || value[1] <= value[0] || value[1] > length) {
+    throw new Error("Invalid character span");
+  }
+  return [value[0], value[1]];
+}
+
+function unit(value: unknown, length: number, ref?: Reference, dropped?: DroppedField[]): Unit {
+  const row = properties(value);
+  const at = span(row.span, length);
+  const discard = (kind: "reading" | "sense" | "reason", error: string) => {
+    if (!dropped) throw new Error(error);
+    dropped.push({ kind, span: at });
+  };
+  if (row.entry == null) {
+    const reason = reasons.includes(row.reason as Reason) ? row.reason as Reason : undefined;
+    if (!reason) discard("reason", "An unlinked unit needs a reason");
+    if (row.sense != null) discard("sense", "An unlinked unit cannot have a sense");
+    if (row.reading != null) discard("reading", "An unlinked unit cannot have a reading");
+    return { span: at, reason: reason ?? "no-entry" };
+  }
+  if (typeof row.entry !== "string" || !row.entry) throw new Error("Invalid entry");
+  const entry = ref?.entries.get(row.entry);
+  if (ref && !entry) throw new Error("Entry does not exist");
+  const result: Unit = { span: at, entry: row.entry };
+  if (row.reason != null) discard("reason", "A linked unit cannot have a reason");
+  if (row.sense != null) {
+    if (typeof row.sense !== "number" || !Number.isSafeInteger(row.sense) || row.sense < 1 || (entry && row.sense > entry.senses)) {
+      discard("sense", "Sense does not exist on the entry");
+    } else {
+      result.sense = row.sense;
+    }
+  } else if (entry?.senses) {
+    discard("sense", "A linked unit needs a sense when the entry has senses");
+  }
+  if (row.reading != null) {
+    if (typeof row.reading !== "string" || !row.reading || (entry && !entry.readings.includes(row.reading))) {
+      discard("reading", "Reading does not exist on the entry");
+    } else {
+      result.reading = row.reading;
+    }
+  }
+  return result;
+}
+
+export function validate(value: unknown, text: string, ref?: Reference, dropped?: DroppedField[]): Fields {
+  const row = properties(value);
+  if (!Array.isArray(row.units)) throw new Error("Expected units");
+  const length = [...text].length;
+  if (!length) throw new Error("Empty sentence");
+  const units = row.units.map((value) => unit(value, length, ref, dropped));
+  let end = 0;
+  for (const unit of units) {
+    if (unit.span[0] !== end) throw new Error("Units must tile the text in order");
+    end = unit.span[1];
+  }
+  if (end !== length) throw new Error("Units must cover the entire text");
+
+  const grammar = new Map<string, Grammar>();
+  if (!Array.isArray(row.grammar)) {
+    if (!dropped) throw new Error("Expected grammar");
+    dropped.push({ kind: "grammar" });
+  } else {
+    for (const value of row.grammar) {
+      try {
+        const { point, spans } = properties(value);
+        if (typeof point !== "string" || !point || (ref && !ref.points.has(point)) || !Array.isArray(spans) || !spans.length) {
+          throw new Error("Invalid grammar point or missing spans");
+        }
+        const sorted = spans.map((value) => span(value, length)).sort(compareSpans);
+        if (sorted.some((at, index) => index > 0 && sorted[index - 1]![1] > at[0])) {
+          throw new Error("Spans within a grammar occurrence must be disjoint");
+        }
+        const key = JSON.stringify([point, sorted]);
+        if (grammar.has(key)) throw new Error("Duplicate grammar occurrence");
+        grammar.set(key, { point, spans: sorted });
+      } catch (error) {
+        if (!dropped) throw error;
+        dropped.push({ kind: "grammar" });
+      }
+    }
+  }
+  const sorted = [...grammar].sort(([a, first], [b, second]) =>
+    first.point < second.point ? -1 : first.point > second.point ? 1 : compareSpans(first.spans[0]!, second.spans[0]!)
+      || (a < b ? -1 : a > b ? 1 : 0)).map(([, occurrence]) => occurrence);
+  return { units, grammar: sorted };
+}
+
+export function batchAnswers(value: unknown, size: number): Map<number, unknown> {
+  const { annotations } = properties(value);
+  if (!Array.isArray(annotations)) throw new Error("Expected annotations");
+  const answers = new Map<number, unknown>();
+  const duplicates = new Set<number>();
+  for (const annotation of annotations) {
+    if (!annotation || typeof annotation !== "object") continue;
+    const number = (annotation as Record<string, unknown>).number;
+    if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1 || number > size) continue;
+    if (answers.has(number)) duplicates.add(number);
+    answers.set(number, annotation);
+  }
+  for (const number of duplicates) answers.delete(number);
+  return answers;
+}

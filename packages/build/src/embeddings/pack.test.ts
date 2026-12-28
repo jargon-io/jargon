@@ -52,12 +52,14 @@ test.skipIf(!adminUrl)("loads optional vectors by exact text and keeps dependenc
   });
   await buildPack(url, corpus, { id: "corpus", ...metadata }, async (db) => {
     await insertSource(db, ["corpus", "Corpus", "", "1", "", "", "", "CC0-1.0", "", ""]);
+    await insertSource(db, ["tatoeba", "Tatoeba", "", "2026-12-05", "", "", "", "CC0-1.0", "", ""]);
     await db.unsafe(`
       INSERT INTO sentence (id, source_id, source_ref, language, text, license) VALUES
         (15, 'corpus', 's1', 'ja', 'ご飯を食べます。', 'CC0-1.0'),
         (16, 'corpus', 's2', 'en', 'I eat rice.', 'CC0-1.0'),
         (17, 'corpus', 's3', 'ja', '見出し', 'CC0-1.0'),
-        (18, 'corpus', 's4', 'ja', '水を飲みます。', 'CC0-1.0');
+        (18, 'corpus', 's4', 'ja', '水を飲みます。', 'CC0-1.0'),
+        (19, 'tatoeba', '5029', 'ja', '非表示の例文です。', 'CC0-1.0');
       INSERT INTO sentence_hidden (sentence_id, source_id, kind) VALUES (17, 'corpus', 'heading');
       INSERT INTO translation (sentence_id, translation_id, source_id) VALUES (15, 16, 'corpus');
     `);

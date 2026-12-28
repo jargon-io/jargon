@@ -7,7 +7,9 @@
     "fixture": "node packages/build/src/fixture-cli.ts fixtures",
     "typecheck": "pnpm --recursive run typecheck",
     "lint": "eslint . --max-warnings 0",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev": "node scripts/dev.ts",
+    "build": "pnpm --filter @jargon/web build"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

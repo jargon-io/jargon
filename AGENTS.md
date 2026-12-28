@@ -54,3 +54,14 @@ The loader keeps the newest two datasets of its schema version by default.
 `JARGON_KEEP` sets that count. A repeated load preserves the dataset it returns
 and leaves its registry timestamp unchanged. Reload from the dataset files
 after an unclean Postgres restart. The registry and dataset tables are unlogged.
+
+## Web
+
+Set `DATABASE_URL` to a local Postgres database. `pnpm dev` loads the fixture
+pack and serves it on port 8080. `pnpm --filter @jargon/web dev` opens an
+already loaded dataset. Both accept `PORT` to change the port.
+`pnpm build` builds the app. `pnpm --filter @jargon/web start` serves that
+build from a loaded dataset. Set `JARGON_DATASET_ID` in either package-level
+command to choose a dataset by ID. `/livez` answers as soon as the server
+starts, and `/readyz` answers `200` after the dictionary warms up.
+`pnpm --filter @jargon/web storybook` serves the component stories.

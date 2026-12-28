@@ -78,7 +78,7 @@ export async function linkedSentences(ctx: QueryContext,
   sentenceIds: number[],
   marks: (sentenceId: number, position: number, lexemeId: number | undefined, text: string) => boolean,
   uses = true,
-  point?: number,
+  markedPoints?: ReadonlySet<number>,
 ): Promise<EntrySentence[]> {
   if (sentenceIds.length === 0) return [];
   const [rows, tokens, translated, words, matches, speech, labels] = await Promise.all([
@@ -150,7 +150,9 @@ export async function linkedSentences(ctx: QueryContext,
     });
     const labelled = labels.get(id);
     const grammar = pointUses(matchesOf.get(id) ?? [], "grammar_point_id");
-    const marked = new Set(grammar.find(({ row }) => Number(row.grammar_point_id) === point)?.positions);
+    const marked = new Set(grammar.flatMap(({ row, positions }) =>
+      markedPoints?.has(Number(row.grammar_point_id)) ? positions : [],
+    ));
     const sentenceTokens = tokensOf.get(id) ?? [];
     const wordRuns = wordUses(wordsOf.get(id) ?? []);
     for (const { lexemeId, runs } of wordRuns) {
@@ -225,13 +227,14 @@ export async function readSentence(ctx: QueryContext, sourceId: string, ref: str
   const language = str(row.language);
   const kanji = [...new Set([...str(row.text)].filter((c) => /[\p{Script=Han}]/u.test(c)))];
   // The sentences like it are read while the rest of the page is: the list waits on them last (`#sentenceList`).
-  const nearby = withList ? similar(ctx, id, language, str(row.text)) : undefined;
+  const ownMatches = ctx.all(sentenceGrammarLinks, [id]);
+  const nearby = withList ? similar(ctx, id, language, str(row.text), ownMatches) : undefined;
   // A page that fails before its list reads them leaves them unread, and no rejection unhandled.
   nearby?.catch(() => {});
   const [[linked], links, matches, summaries, rating, characters, characterSources, creditedModels, inflected, mediaRows] = await Promise.all([
     linkedSentences(ctx, [id], () => false, false),
     wordLinks(ctx, { sentence: id }),
-    ctx.all(sentenceGrammarLinks, [id]),
+    ownMatches,
     grammarSummaries(ctx),
     ctx.all("SELECT rating, rank, level FROM sentence_rating WHERE sentence_id = $1", id),
     entryCharacters(ctx, kanji, language),
@@ -283,7 +286,7 @@ export async function readSentence(ctx: QueryContext, sourceId: string, ref: str
   });
   const listSources: string[] = [];
   const pointIds = [...new Set(matches.map((m) => Number(m.grammar_point_id)))];
-  const list = nearby && (await sentenceRelatedList(ctx, id, { words, characters, links, pointIds, similar: nearby }, request, listSources));
+  const list = nearby && (await sentenceRelatedList(ctx, { words, characters, links, matches, similar: nearby }, request, listSources));
 
   const [rated] = rating;
   const ratings = rated ? await ratedSentences(ctx, language) : undefined;

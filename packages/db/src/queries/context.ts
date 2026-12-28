@@ -12,13 +12,16 @@ export type Row = Record<string, unknown>;
 type Param = null | string | number | boolean | number[] | string[];
 
 export class QueryContext {
+  readonly sql: Sql;
+  readonly sources: Source[];
+  readonly semanticIndex: SemanticIndex | undefined;
   readonly labelSources = new WeakMap<UsageLabels, string[]>();
 
-  constructor(
-    readonly sql: Sql,
-    readonly sources: Source[],
-    readonly semanticIndex: SemanticIndex | undefined,
-  ) {}
+  constructor(sql: Sql, sources: Source[], semanticIndex: SemanticIndex | undefined) {
+    this.sql = sql;
+    this.sources = sources;
+    this.semanticIndex = semanticIndex;
+  }
 
   async all(query: string, ...params: Param[]): Promise<Row[]> {
     return await this.sql.unsafe(query, params, { prepare: true });

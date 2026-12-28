@@ -25,7 +25,13 @@ export interface OpenOptions {
 
 /** Queries for a published Postgres dataset. Every connection uses the same dataset schema. */
 export class Dictionary {
-  private constructor(readonly dataset: string, private readonly context: QueryContext) {}
+  readonly dataset: string;
+  private readonly context: QueryContext;
+
+  private constructor(dataset: string, context: QueryContext) {
+    this.dataset = dataset;
+    this.context = context;
+  }
 
   static async open(url: string, options: OpenOptions = {}): Promise<Dictionary> {
     const registry = connect(url);

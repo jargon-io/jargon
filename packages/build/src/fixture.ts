@@ -19,7 +19,11 @@ async function readMetadata(directory: string): Promise<PackMetadata> {
   if (!("schemaVersion" in metadata) || metadata.schemaVersion !== schemaVersion) {
     throw new Error(`${path} must declare the input schema version ${schemaVersion}`);
   }
-  return { id: metadata.id, version: metadata.version, license: metadata.license, dependencies: [] };
+  const dependencies = "dependencies" in metadata ? metadata.dependencies : [];
+  if (!Array.isArray(dependencies) || !dependencies.every((item: unknown) => typeof item === "string")) {
+    throw new Error(`${path} dependencies must be an array of strings`);
+  }
+  return { id: metadata.id, version: metadata.version, license: metadata.license, dependencies };
 }
 
 /** Reads pinned text COPY files and writes a binary pack using the local Postgres schema. */

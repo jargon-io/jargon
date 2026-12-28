@@ -3,34 +3,14 @@ import { createReadStream } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { schemaVersion } from "@jargon/db";
-import { copyColumns, packManifestFile, tables, writeCopy, type Db } from "@jargon/db/build";
+import {
+  copyColumns, packContentHash, packCopySuffix, packManifestFile, tables, writeCopy,
+  type Db, type PackManifest, type PackMetadata, type PackSource,
+} from "@jargon/db/build";
 
-export interface PackMetadata {
-  id: string;
-  version: string;
-  license: string;
-  dependencies: readonly string[];
-}
+export type { PackManifest, PackMetadata } from "@jargon/db/build";
 
-interface PackSource {
-  id: string;
-  name: string;
-  version: string;
-  url: string;
-  license: string;
-  licenseUrl: string;
-  attribution: string;
-}
-
-export interface PackManifest extends PackMetadata {
-  schemaVersion: string;
-  sources: PackSource[];
-  rowCounts: Record<string, number>;
-  size: number;
-  contentHash: string;
-}
-
-/** Writes a populated dataset schema to a new directory. Read the source rows in one transaction. */
+/** Writes a populated dataset schema to a new directory from a stable transaction snapshot. */
 export async function writePack(db: Db, directory: string, metadata: PackMetadata): Promise<PackManifest> {
   await mkdir(directory);
   try {
@@ -51,7 +31,7 @@ export async function writePack(db: Db, directory: string, metadata: PackMetadat
         ORDER BY array_position(i.indkey::int2[], a.attnum)`;
       if (!keys.length) throw new Error(`${table} has no primary key to order its rows by`);
       const names = columns.map(({ sqlName }) => sqlName);
-      const file = table + ".copy.zst";
+      const file = table + packCopySuffix;
       const path = join(directory, file);
       await writeCopy(db, `SELECT ${names.join(", ")} FROM ${table} ORDER BY ${keys.map(({ name }) => name).join(", ")}`, path);
       const hash = createHash("sha256");
@@ -64,9 +44,8 @@ export async function writePack(db: Db, directory: string, metadata: PackMetadat
     }
     if (!Object.keys(rowCounts).length) throw new Error("Cannot write an empty pack");
     const { id, version, license, dependencies } = metadata;
-    const contents = { id, version, license, dependencies, schemaVersion, sources: [...sources], rowCounts, size };
-    const contentHash = createHash("sha256").update(JSON.stringify({ ...contents, files })).digest("hex");
-    const manifest = { ...contents, contentHash };
+    const contents = { id, version, license, dependencies, schemaVersion, sources: [...sources], rowCounts, size, files };
+    const manifest = { ...contents, contentHash: packContentHash(contents) };
     await writeFile(join(directory, packManifestFile), JSON.stringify(manifest, null, 2) + "\n");
     return manifest;
   } catch (error) {

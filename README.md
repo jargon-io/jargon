@@ -44,6 +44,8 @@ pnpm fixture
 The command uses the checked-in samples and prints the published dataset ID.
 It prints the pack directory on stderr. Pass a new directory as an argument
 to keep the pack at a specific path. See [the fixture sources](fixtures/).
+The fixture load preserves existing datasets by default. Set `JARGON_KEEP`
+to apply the loader's usual retention policy with that count.
 
 To run the database suite against the loaded fixture, set
 `JARGON_TEST_DATABASE_URL` to the same URL and `JARGON_TEST_FIXTURE_ID` to the

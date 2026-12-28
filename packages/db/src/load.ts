@@ -1,17 +1,15 @@
-import { readFile, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { analyzeDataset, connect, copyColumns, createDatasetSchema, deferConstraints, ensureVector } from "./dataset.ts";
 import { readCopy } from "./export.ts";
 import { buildSchema, datasetId, datasetSchema, datasetsKept, finishDataset, hasDataset, pruneDatasets, publishDataset, type FinishOptions, type Published } from "./finish.ts";
+import { checkPackFiles, packCopySuffix, packManifestFile, readPackManifest, type PackManifest } from "./pack.ts";
 import { tables } from "./schema.ts";
 import { schemaVersion } from "./versions.ts";
 
-const suffix = ".copy.zst";
-export const packManifestFile = "manifest.json";
-
 export interface LoadOptions extends FinishOptions {
   schemaVersion?: string;
-  keep?: number;
+  keep?: number | false;
 }
 
 function requireSchema(version: string): void {
@@ -28,28 +26,24 @@ function requireSchema(version: string): void {
 export async function loadDataset(url: string, directory: string, options: LoadOptions = {}): Promise<Published> {
   if (options.schemaVersion !== undefined) requireSchema(options.schemaVersion);
   const files = new Set<string>();
-  let hasManifest = false;
+  let manifest: PackManifest | undefined;
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (entry.name === packManifestFile && entry.isFile()) {
-      const manifest: unknown = JSON.parse(await readFile(join(directory, entry.name), "utf8"));
-      if (!manifest || typeof manifest !== "object" || !("schemaVersion" in manifest) || typeof manifest.schemaVersion !== "string") {
-        throw new Error("Pack manifest requires a schemaVersion");
-      }
-      requireSchema(manifest.schemaVersion);
-      hasManifest = true;
+      manifest = await readPackManifest(directory);
       continue;
     }
-    const table = entry.name.slice(0, -suffix.length);
-    if (!entry.name.endsWith(suffix) || !entry.isFile() || !tables.includes(table)) {
+    const table = entry.name.slice(0, -packCopySuffix.length);
+    if (!entry.name.endsWith(packCopySuffix) || !entry.isFile() || !tables.includes(table)) {
       throw new Error(`Invalid dataset member ${entry.name}`);
     }
     files.add(table);
   }
-  if (!hasManifest && options.schemaVersion === undefined) throw new Error("A schema version is required for bare COPY files");
+  if (!manifest && options.schemaVersion === undefined) throw new Error("A schema version is required for bare COPY files");
   if (files.size === 0) throw new Error(`No dataset COPY files in ${directory}`);
+  if (manifest) await checkPackFiles(directory, manifest, files);
 
   const { keep = datasetsKept, workers = 0, vectorIndexes = true } = options;
-  if (!Number.isSafeInteger(keep) || keep < 1) throw new Error("keep must be a positive integer");
+  if (keep !== false && (!Number.isSafeInteger(keep) || keep < 1)) throw new Error("keep must be a positive integer");
   if (!Number.isSafeInteger(workers) || workers < 0) throw new Error("workers must be a nonnegative integer");
 
   const sql = connect(url);
@@ -67,7 +61,12 @@ export async function loadDataset(url: string, directory: string, options: LoadO
         if (!files.has(table)) continue;
         const columns = await copyColumns(db, table);
         options.log?.(`load: ${table}`);
-        await readCopy(db, table, columns.map(({ sqlName }) => sqlName), join(directory, table + suffix));
+        const file = table + packCopySuffix;
+        await readCopy(db, table, columns.map(({ sqlName }) => sqlName), join(directory, file), manifest?.files[file]);
+        if (manifest) {
+          const [count] = await db<{ rows: number }[]>`SELECT count(*) AS rows FROM ${db(table)}`;
+          if (count?.rows !== manifest.rowCounts[table]) throw new Error(`Pack row count differs from the manifest for ${table}`);
+        }
         for (const { name } of columns.filter(({ identity }) => identity)) {
           await db`SELECT setval(pg_get_serial_sequence(${table}, ${name}), max(${db(name)})) FROM ${db(table)}`;
         }
@@ -83,6 +82,7 @@ export async function loadDataset(url: string, directory: string, options: LoadO
       await finishDataset(db, options);
       return await publishDataset(db, id);
     });
+    if (keep === false) return published;
     // Prune after commit so a reader of an old schema cannot roll back the completed load.
     try {
       await sql.begin("isolation level read committed", async (db) => {

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import { loadDataset, schemaVersion } from "@jargon/db";
+import { packContentHash } from "@jargon/db/build";
 import { buildFixture } from "./fixture.ts";
 
 const inputs = fileURLToPath(new URL("../../../fixtures/", import.meta.url));
@@ -28,6 +29,13 @@ test.skipIf(!url)("pinned samples produce a repeatable pack", async () => {
     expect(first.schemaVersion).toBe(schemaVersion);
     expect(first.contentHash).toMatch(/^[a-f0-9]{64}$/);
     expect(second).toEqual(first);
+
+    const { contentHash: originalHash, ...contents } = first;
+    expect(packContentHash(contents)).toBe(originalHash);
+    const changed = { ...contents, files: { ...contents.files, "source.copy.zst": "0".repeat(64) } };
+    const manifest = { ...changed, contentHash: packContentHash(changed) };
+    await writeFile(join(root, "a", "manifest.json"), JSON.stringify(manifest));
+    await expect(loadDataset(url!, join(root, "a"))).rejects.toThrow(/digest differs from the manifest for source/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -245,8 +245,8 @@ function entryRow(item: NodeListItem, context: WallContext = {}): ReactElement |
 }
 
 /**
- * The list: one stack filled row by row, so place 2 sits beside place 1 on a wide screen. A specimen spans both columns,
- * and so does a row too long for one (`NodeStack`). A phone reads the same order in one column.
+ * The list: one stack that fills down the left column first. An explanation spans both columns, and so does a row
+ * too long for one (`NodeStack`). A phone reads the same order in one column.
  */
 export function NodeWall({ items, label = "Around it", column = wideColumn, context }: { items: NodeListItem[]; label?: string; column?: number; context?: WallContext }) {
   const drawn = items.flatMap((item) => {
@@ -255,7 +255,7 @@ export function NodeWall({ items, label = "Around it", column = wideColumn, cont
   });
   if (drawn.length === 0) return null;
   return (
-    <NodeStack label={label} fill="rows" column={column} span={drawn.map(({ item }) => item.kind === "explanation")}>
+    <NodeStack label={label} column={column} span={drawn.map(({ item }) => item.kind === "explanation")} spanTrailingSingleton={false}>
       {drawn.map(({ row }) => row)}
     </NodeStack>
   );

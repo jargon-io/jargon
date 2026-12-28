@@ -720,7 +720,7 @@ export function SearchPage({ data }: { data: SearchResponse }) {
             pager={<Pager label="Result pages" page={data.page} path={wallHref(all, data.filter)} />}
           >
             {data.results.length > 0 && (
-              <NodeStack label="Results" fill="rows" column={readingColumn}>
+              <NodeStack label="Results" column={readingColumn} spanTrailingSingleton={false}>
                 {data.results.map((result) => (
                   <NodeRow key={nodeKey(result)} node={result}>
                     {matchReason(result)}

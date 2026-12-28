@@ -329,40 +329,38 @@ export function nodeKey(node: ListedNode): string {
  * Rows stacked, split by rules: every list of rows. One column on a phone, two on a wide screen, filled down the left
  * first, so the order reads the same as on a phone's one column. A row that would wrap past `spanLines` lines in one
  * column spans both (`rowLines` estimates it from the row's props and `column`), and so does a row that would be left without a
- * partner beside it before one that spans (`stackPlaces`). A ranked list fills row by row instead (`fill`), with the
- * same spans (`rowSpans`).
+ * partner beside it before one that spans (`stackPlaces`).
  */
 export function NodeStack({
   label,
   column = wideColumn,
-  fill = "columns",
   span,
+  spanTrailingSingleton = true,
   className,
   children,
 }: {
   label?: string;
   /** One column's width on a wide screen, in px, which the rows' lines are estimated in: a page narrower or wider than the wide pages' main column passes its own. */
   column?: number;
-  /** `rows` fills a wide screen row by row, place 2 beside place 1: a ranked list, read across. */
-  fill?: "columns" | "rows";
   /** The rows that span both columns whatever their length, by place: an item larger than a row, as a grammar point's explanation. */
   span?: readonly boolean[];
+  /** Let a lone short row after the last spanning row use both columns. */
+  spanTrailingSingleton?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   const rows = Children.toArray(children);
   const long = rows.map((row, i) => !!span?.[i] || rowLines(row, column) > spanLines);
-  const places = fill === "columns" ? stackPlaces(long) : undefined;
-  // Read across, the grid places each row in turn, and a row that spans takes a line of its own.
-  const wide = fill === "rows" ? rowSpans(long) : undefined;
+  const places = stackPlaces(long, spanTrailingSingleton);
   return (
-    <ol aria-label={label} className={cn("grid grid-cols-[minmax(0,1fr)] gap-x-8 lg:grid-cols-2", className)}>
+    // Keep list semantics in Safari with the list markers hidden.
+    <ol role="list" aria-label={label} className={cn("grid grid-cols-[minmax(0,1fr)] gap-x-8 lg:grid-cols-2", className)}>
       {rows.map((row, i) => (
         <li
           key={isValidElement(row) && row.key !== null ? row.key : i}
           // Placed on a wide screen only: on a phone the rows stack in the list's order.
-          style={places && ({ "--row": places[i]!.row, "--column": places[i]!.column } as CSSProperties)}
-          className={cn("border-b", places && "lg:[grid-column:var(--column)] lg:[grid-row:var(--row)]", wide?.[i] && "lg:col-span-2")}
+          style={{ "--row": places[i]!.row, "--column": places[i]!.column } as CSSProperties}
+          className="border-b lg:[grid-column:var(--column)] lg:[grid-row:var(--row)]"
         >
           {row}
         </li>
@@ -378,17 +376,17 @@ export const spanLines = 3;
  * Where each row of a stack sits on a wide screen, given which rows are too long for one column: its grid row, and its
  * column, `1 / -1` for both. The rows between two that span fill two columns down the left first, as a stack without
  * any does. A run of them that's odd before a row that spans would leave a gap beside its last row, so that row spans
- * too: two rows where the second is long both span. A lone row after the last that spans spans as well. A stack with
- * no long row is placed as two columns, the left holding the first half, rounded up.
+ * too: two rows where the second is long both span. A lone row after the last that spans may span as well. A stack
+ * with no long row is placed as two columns, the left holding the first half, rounded up.
  */
-export function stackPlaces(long: readonly boolean[]): { row: number; column: string }[] {
+function stackPlaces(long: readonly boolean[], spanTrailingSingleton: boolean): { row: number; column: string }[] {
   const wide = [...long];
   if (wide.some(Boolean)) {
     let start = 0;
     for (let i = 0; i <= wide.length; i++) {
       if (i < wide.length && !wide[i]) continue;
       const run = i - start;
-      if (run % 2 === 1 && (i < wide.length || run === 1)) wide[i - 1] = true;
+      if (run % 2 === 1 && (i < wide.length || (run === 1 && spanTrailingSingleton))) wide[i - 1] = true;
       start = i + 1;
     }
   }
@@ -409,21 +407,6 @@ export function stackPlaces(long: readonly boolean[]): { row: number; column: st
     i = end;
   }
   return places;
-}
-
-/**
- * Which rows of a stack read across span both columns, given which are too long for one: those, and a row that would
- * sit alone in the left column before one that spans, so no gap is left beside it. The last row may sit alone.
- */
-export function rowSpans(long: readonly boolean[]): boolean[] {
-  const wide = [...long];
-  let column = 0;
-  for (let i = 0; i < wide.length; i++) {
-    if (wide[i]) column = 0;
-    else if (column === 0 && wide[i + 1]) wide[i] = true;
-    else column = 1 - column;
-  }
-  return wide;
 }
 
 /**
@@ -792,7 +775,7 @@ export function SenseRow({ sense, n, lang = "ja", lead = false, level = false }:
 export function SenseList({
   senses,
   label,
-  fill,
+  spanTrailingSingleton,
   lang = "ja",
   lead = false,
   levels = false,
@@ -801,8 +784,7 @@ export function SenseList({
 }: {
   senses: EntrySense[];
   label?: string;
-  /** `rows` reads a wide screen across, place 2 beside place 1, as a ranked list does. */
-  fill?: "columns" | "rows";
+  spanTrailingSingleton?: boolean;
   lang?: string;
   lead?: boolean;
   levels?: boolean;
@@ -810,7 +792,7 @@ export function SenseList({
   className?: string;
 }) {
   return (
-    <NodeStack label={label} fill={fill} className={className}>
+    <NodeStack label={label} spanTrailingSingleton={spanTrailingSingleton} className={className}>
       {senses.map((sense, i) => {
         const n = sense.number ?? start + i;
         return <SenseRow key={n} sense={sense} n={n} lang={lang} lead={lead && n === 1} level={levels} />;

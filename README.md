@@ -10,7 +10,38 @@ for English speakers.
 
 ## Status
 
-Early. There is nothing to install yet.
+Early development. The workspace is ready for contributors.
+
+## Development
+
+Use the Node.js version in [`.nvmrc`](.nvmrc) and the pnpm version pinned in
+[`package.json`](package.json). Run `nvm use` if you use nvm. If you use
+Corepack to manage pnpm, install it with `npm install -g corepack` and run
+`corepack enable`.
+
+Run these commands from the repository root.
+
+```sh
+pnpm install
+pnpm typecheck
+pnpm lint
+pnpm test
+```
+
+Run `actionlint` when you change a GitHub Actions workflow. CI pins its version
+and checksum in [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+Follow the [actionlint installation guide](https://github.com/rhysd/actionlint/blob/main/docs/install.md) to install it locally.
+
+## Layout
+
+| Directory | Role |
+| --- | --- |
+| [`apps/web/`](apps/web/) | Pages, components and server. Its only workspace import is `@jargon/db`. |
+| [`packages/db/`](packages/db/) | Schema, queries and loader. Defines the app's data contract. |
+| [`packages/build/`](packages/build/) | Language-independent pack builder for ingest, provenance and export. |
+| [`packages/annotate/`](packages/annotate/) | Language-independent annotation prompts, schemas, validators, runner and gold scoring. |
+| [`languages/ja/`](languages/ja/) | Japanese lexicon sources, grammar points, frequency and level lists, and the gold set. |
+| [`corpora/`](corpora/) | One directory per corpus pack. |
 
 ## License
 

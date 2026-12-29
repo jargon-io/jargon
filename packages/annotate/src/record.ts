@@ -22,12 +22,15 @@ export const modelPattern = `${vendorPattern}(?!(?:${rollingAliases}|.*[-:@]${ig
 export const qualifiedModelPattern = new RegExp(vendorPattern + namePattern, "u");
 export type Annotation = Fields & {
   text: string;
-  by: { model: string; route?: FileRoute | "openrouter"; prompt: string; lexicon: string; grammarRule?: string };
+  by: { model: string; route?: FileRoute | "openrouter"; prompt: string; lexicon: string; grammarRule?: string;
+    lookupFrom?: string };
 };
 export type Reference = {
   entries: ReadonlyMap<string, { senses: number; readings: readonly string[] }>;
   points: ReadonlySet<string>;
   offered?: ReadonlyMap<string, ReadonlySet<string>>;
+  lookupFrom?: ReadonlyMap<string, string>;
+  wholeEntry?: ReadonlyMap<string, string>;
 };
 
 export function hash(text: string | Buffer): string {
@@ -81,7 +84,6 @@ const answerSchema = object({
     reading: { type: ["string", "null"] },
     reason: { enum: [...reasons, null], type: ["string", "null"] },
     lookup: array({ type: "string" }),
-    unsure: { type: "boolean" },
   })),
   grammar: array(grammarSchema),
 });
@@ -104,7 +106,7 @@ function span(value: unknown, length: number): Span {
   return [value[0], value[1]];
 }
 
-function unit(value: unknown, length: number, ref: Reference | undefined, offered: ReadonlySet<string> | undefined,
+function unit(value: unknown, length: number, ref: Reference | undefined, text: string,
   dropped?: DroppedField[]): Unit {
   const row = properties(value);
   const at = span(row.span, length);
@@ -128,13 +130,21 @@ function unit(value: unknown, length: number, ref: Reference | undefined, offere
     if (row.sense != null) discard("sense", "An unlinked unit cannot have a sense");
     if (row.reading != null) discard("reading", "An unlinked unit cannot have a reading");
     if (row.unsure === true) discard("unsure", "Only linked units can be unsure");
-    if (lookup.length && reason !== "no-entry") discard("lookup", "Only no-entry units can request lookups");
-    return { span: at, reason: reason ?? "no-entry", ...(lookup.length && reason === "no-entry" ? { lookup } : {}) };
+    const canRequest = reason === "no-entry" && !ref?.lookupFrom?.has(text);
+    if (lookup.length && !canRequest) discard("lookup", "Only first-pass no-entry units can request lookups");
+    return { span: at, reason: reason ?? "no-entry", ...(lookup.length && canRequest ? { lookup } : {}) };
   }
   if (typeof row.entry !== "string" || !row.entry) throw new Error("Invalid entry");
   const entry = ref?.entries.get(row.entry);
   if (ref && !entry) throw new Error("Entry does not exist");
-  if (offered && !offered.has(row.entry)) throw new Error("Entry was not offered for this text");
+  const offered = ref?.offered?.get(text);
+  if (row.entry === ref?.wholeEntry?.get(text)) {
+    if (at[0] !== 0 || at[1] !== length || !Array.isArray(row.children) || row.children.length < 2) {
+      throw new Error("The context entry can only label the whole text with parts");
+    }
+  } else if (offered && !offered.has(row.entry)) {
+    throw new Error("Entry was not offered for this text");
+  }
   const result: Unit = { span: at, entry: row.entry };
   if (row.unsure === true) result.unsure = true;
   if (lookup.length) discard("lookup", "A linked unit cannot request lookups");
@@ -162,12 +172,11 @@ export function validate(value: unknown, text: string, ref?: Reference, dropped?
   const row = properties(value);
   if (!Array.isArray(row.units)) throw new Error("Expected units");
   const length = [...text].length;
-  const offered = ref?.offered?.get(text);
   if (!length) throw new Error("Empty sentence");
   function tree(values: unknown[], [start, end]: Span): Unit[] {
     let cursor = start;
     const units = values.map((value) => {
-      const result = unit(value, length, ref, offered, dropped);
+      const result = unit(value, length, ref, text, dropped);
       if (result.span[0] !== cursor || result.span[1] > end) throw new Error("Units must tile the text in order");
       cursor = result.span[1];
       const { children = [] } = properties(value);
@@ -261,9 +270,11 @@ export function checkBatch(
       if (context.grammarBySense) {
         fields.grammar = addGrammarBySense(fields, context.grammarBySense, context.reference.points);
       }
+      const lookupFrom = context.reference.lookupFrom?.get(text);
       records.push({ key, annotation: { text, ...fields, by: {
         model, route, prompt: context.promptVersion, lexicon: context.lexiconVersion,
         ...(rule ? { grammarRule: rule } : {}),
+        ...(lookupFrom ? { lookupFrom } : {}),
       } }, ...(dropped.length ? { dropped } : {}) });
     } catch (error) {
       rejected.push({ key, error: error instanceof Error ? error.message : "Invalid annotation" });

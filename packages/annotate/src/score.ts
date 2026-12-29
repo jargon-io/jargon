@@ -174,14 +174,16 @@ export function scoreUnsure(gold: Gold, answers: Annotations) {
       const at = JSON.stringify(unit.span);
       const entry = expected.fields.entry.get(at);
       const sense = expected.fields.sense.get(at);
-      const knownUnlinked = expected.fields.segmentation.get(at) && !expected.fields.entry.has(at);
-      if (entry === null || (!entry && !sense && !knownUnlinked)) {
+      // A marked span without an entry row is reviewed as unlinked, including in partial gold.
+      const knownUnlinked = expected.fields.segmentation.get(at) != null && !expected.fields.entry.has(at);
+      if (entry == null && sense == null && !knownUnlinked) {
         result.unjudged++;
         continue;
       }
       result.judged++;
-      if (knownUnlinked || (entry !== undefined && entry !== unit.entry)
-          || (sense != null && sense !== JSON.stringify([unit.entry, unit.sense ?? null]))) result.wrong++;
+      const [senseEntry, senseNumber] = sense == null ? [] : JSON.parse(sense) as [string, number | null];
+      if (knownUnlinked || (entry != null && entry !== unit.entry)
+          || (sense != null && (senseEntry !== unit.entry || senseNumber !== (unit.sense ?? null)))) result.wrong++;
     }
   }
   const rate = (group: typeof marked) => ({ ...group, wrongRate: group.judged ? group.wrong / group.judged : null });

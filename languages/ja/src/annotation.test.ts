@@ -27,7 +27,7 @@ function result(prepared: ReturnType<typeof prepare>, texts: string[], units: un
 it("adds requested dictionary forms only to the text that requested them", () => {
   const first = prepare(input, input.samples);
   const span = [0, 8];
-  expect(first.reference.offered?.get("fragment")).toEqual(new Set());
+  expect(first.prompt([first.items[0]!])).not.toContain("dictionary/1");
   const baseline = result(first, ["fragment", "word"], [
     [{ span, reason: "no-entry", lookup: ["canonical", "reading", "missing"] }],
     [{ span: [0, 4], entry: "dictionary/2", unsure: true }],
@@ -44,13 +44,16 @@ it("adds requested dictionary forms only to the text that requested them", () =>
   expect(missing).toEqual([]);
   expect(records.get(hash("fragment"))?.annotation.units).toEqual([{ span, entry: "dictionary/1" }]);
   expect(records.get(hash("word"))?.annotation.units).toEqual([{ span: [0, 4], entry: "dictionary/2", unsure: true }]);
+  const stale = structuredClone(retried[0]!);
+  stale.annotation.by.lookupFrom = "different";
+  expect(() => applyLookupPass(before, new Map([[stale.key, stale]]))).toThrow("does not match");
 });
 
 it("scores marks only at reviewed link positions, including senses", () => {
   const key = hash("abc");
   const { gold } = readGold([{ key, text: "abc", split: "development", grammarAbsenceKnown: false, partial: true,
-    fields: { segmentation: [], entry: [["[0,1]", "dictionary/1"], ["[1,2]", "dictionary/2"]], reading: [], grammar: [],
-      sense: [["[0,1]", '["dictionary/1",2]']] } }]);
+    fields: { segmentation: [], entry: [["[0,1]", null], ["[1,2]", "dictionary/2"]], reading: [], grammar: [],
+      sense: [["[0,1]", '["dictionary/1", 2]']] } }]);
   const { marked, unmarked } = scoreUnsure(gold, new Map([[key, { units: [
     { span: [0, 1], entry: "dictionary/1", sense: 1, unsure: true },
     { span: [1, 2], entry: "dictionary/2" },
@@ -58,4 +61,14 @@ it("scores marks only at reviewed link positions, including senses", () => {
   ], grammar: [] }]]));
   expect(marked).toEqual({ wrong: 1, judged: 1, unjudged: 1, wrongRate: 1 });
   expect(unmarked).toEqual({ wrong: 0, judged: 1, unjudged: 0, wrongRate: 0 });
+});
+
+it("uses the word form as context for links to its parts", () => {
+  const compound = { ...sample("word"), wordForm: "dictionary/2" };
+  const prepared = prepare(input, [compound]);
+  const span = [0, 4];
+  expect(result(prepared, ["word"], [[{ span, entry: "dictionary/2" }]]).rejected).toHaveLength(1);
+  expect(result(prepared, ["word"], [[{ span, entry: "dictionary/2", children: [
+    { span: [0, 2], reason: "no-entry" }, { span: [2, 4], reason: "no-entry" },
+  ] }]]).records).toHaveLength(1);
 });

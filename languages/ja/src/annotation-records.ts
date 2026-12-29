@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { allUnits, hash, validate, type Annotation, type DroppedField } from "@jargon/annotate";
-import { lexiconVersion, lookupPromptVersion, promptVersion, type Input, type LookupRequests } from "./annotation.ts";
+import { lexiconVersion, lookupDigest, promptVersion, type Input, type LookupRequests } from "./annotation.ts";
 
 export type AnnotationRecord = { key: string; annotation: Annotation; dropped?: DroppedField[] };
 
@@ -49,8 +49,10 @@ export function applyLookupPass(before: Map<string, AnnotationRecord>, after: Ma
     requestedLookups(annotation).length && !after.has(key)).map(({ key }) => key);
   for (const [key, { annotation }] of after) {
     const previous = before.get(key)?.annotation;
-    if (!previous || !requestedLookups(previous).length || annotation.by?.prompt !== lookupPromptVersion
-        || annotation.by.lexicon !== previous.by?.lexicon) {
+    const requests = previous && requestedLookups(previous);
+    if (!requests?.length || !previous?.by?.prompt || annotation.by?.prompt !== `${previous.by.prompt}-lookup`
+        || annotation.by.lexicon !== previous.by.lexicon
+        || annotation.by.lookupFrom !== lookupDigest(requests)) {
       throw new Error(`Second-pass record does not match a first-pass request: ${key}`);
     }
   }

@@ -264,8 +264,7 @@ measures coverage of the listed occurrences. Extra occurrences are unreviewed.
 ### Resolve lookup requests
 
 The first pass uses the usual exact candidate search. A unit with reason
-`no-entry` can include up to three dictionary forms in `lookup`. A linked
-unit can include `unsure: true` when the model doubts the entry or sense.
+`no-entry` can include up to three dictionary forms in `lookup`.
 Export first-pass records before starting the second pass.
 
 ```sh
@@ -290,16 +289,27 @@ pnpm --silent --filter @jargon/ja annotate:review compare --records "$FIRST_RECO
   --after "$SECOND_RECORDS" --gold "$GOLD"
 pnpm --silent --filter @jargon/ja annotate:review merge --records "$FIRST_RECORDS" \
   --after "$SECOND_RECORDS" > "$MERGED_RECORDS"
-pnpm --silent --filter @jargon/ja annotate:review marks --records "$MERGED_RECORDS"
 ```
 
 The comparison reports both `no-entry` totals over the same texts and
 lists every link added at a previously unlinked span. A null
 `priorReason` means the span did not exist in the first pass. Missing
 second-pass records are listed and retain their first-pass annotation in
-the comparison. The merge requires a complete second pass. With
-`--gold`, the report gives wrong, judged and unjudged link counts split
-by the unsure mark. A reviewed entry or sense mismatch counts as wrong.
+the comparison. The merge requires a complete second pass.
+
+To find doubtful choices, annotate the same texts with a second model
+and compare the exports. The report lists unpaired texts and the spans
+where the models differ.
+
+```sh
+pnpm --silent --filter @jargon/ja annotate:disagreements \
+  --left "$MERGED_RECORDS" --right "$OTHER_RECORDS"
+```
+
+For archived trial records with an `unsure` field, `annotate:review marks`
+lists the model's marks. The comparison with `--gold` gives wrong, judged
+and unjudged link counts by mark. A reviewed entry or sense mismatch counts
+as wrong, including a missing reviewed sense.
 
 To try the same workflow on dictionary parts, prepare an input from a
 sampler input with the dictionary and one or more entry IDs with

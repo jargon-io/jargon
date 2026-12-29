@@ -84,11 +84,19 @@ commit. An image loads only packs built for its schema version.
 
 The default Compose setup loads `tatoeba-annotations` with the exact `ja`
 and `tatoeba` packs listed in its manifest. The [annotation input release](https://github.com/jargon-io/jargon/releases/tag/tatoeba-annotations-2026-12-29)
-contains the model records, the sampler input and their SHA-256s. See
+contains the model records, the sampler input, the original pack manifests and their SHA-256s. See
 [Build a Tatoeba annotation pack](../languages/ja/ANNOTATION.md#build-a-tatoeba-annotation-pack).
-When either dependency's content hash changes, prepare matching records
-and sampler input and update the [annotation pin](../languages/ja/src/annotation-pin.ts)
-before running Release packs.
+
+Release packs builds `ja`, `kanjivg` and `kradfile` from the branch's source.
+When a dependency's content hash changes, the annotation builder compares
+these tables' file hashes with the original manifests:
+
+- `ja` uses `lexeme`, `sense`, `gloss`, `reading` and `written_form`.
+- `tatoeba` uses `sentence`, `sentence_hidden` and `translation`.
+
+New records are needed only when one of these tables changes. In that case,
+publish matching records, sampler input and manifests and update the
+[annotation pin](../languages/ja/src/annotation-pin.ts) before running Release packs.
 
 ## Explicit sentences
 

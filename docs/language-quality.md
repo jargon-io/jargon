@@ -28,6 +28,9 @@ Use `languages/<LANGUAGE>/ANNOTATION.md` to assemble it from pinned public
 sources if needed. Match sentence rows by the SHA-256 of the exact text and
 keep their credits and analyzer tokens. Use fresh answers from the rebuilt
 input for both vendors if its pins differ from the archive.
+Read only keys and source text during setup. After `batch keys`, filter any
+archived answers to `development.keys` before opening them. Exclude any exposed
+key from the held-out decision and report it.
 
 Run the file queue on development. Set `SPLIT=development`, `QUEUE` to the
 queue directory and `RECORDS` to the export's JSONL path.

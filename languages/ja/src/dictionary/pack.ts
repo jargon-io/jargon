@@ -13,6 +13,7 @@ import { LexiconRows } from "./lexicon.ts";
 import { license, pins, release } from "./pins.ts";
 import { ingestWordParts } from "./word-parts.ts";
 import { decodeWordfreq, ingestWordfreq, shareWordfreq, wordfreq } from "./wordfreq.ts";
+import { ingestZipfEstimates, zipfEstimates } from "./zipf-estimates.ts";
 
 export async function ingestDictionary(db: Db, read: {
   kanjidic2: () => Kanjidic2File;
@@ -45,11 +46,12 @@ export async function buildJapanesePacks(
   const componentsOutput = `${output}-${kradfile.id}`;
   await Promise.all([output, strokesOutput, componentsOutput].map(requireNewDirectory));
   const joyo = pinnedJoyo();
-  const [kanji, words, names, strokes, components, frequencies, levels] = await Promise.all([
+  const [kanji, words, names, strokes, components, frequencies, levels, estimates] = await Promise.all([
     fetchPinned(pins.kanjidic2, options), fetchPinned(pins.jmdict, options), fetchPinned(pins.jmnedict, options),
     fetchPinned(kanjivg, options), fetchPinned(kradfile, options),
     fetchPinned(wordfreq, options),
     Promise.all(jlpt.files.map(async (file) => ({ level: file.level, csv: (await fetchPinned(file, options)).toString("utf8") }))),
+    fetchPinned(zipfEstimates, options),
   ]);
   let known = new Set<number>();
   const ja = await buildPack(url, output, { id: "ja", version: release, license, dependencies: [] }, async (db) => {
@@ -71,6 +73,7 @@ export async function buildJapanesePacks(
       `${wordfreq.id}: ${sharesReport.lexemes} entries with frequency, ${spellingReport.multiForm} with multiple counted spellings, ` +
       `${sharesReport.shared} shared spellings across ${sharesReport.sharing} entries`,
     );
+    console.log(`Zipf estimates: ${await ingestZipfEstimates(db, estimates)} entries`);
   });
   const dependencies = [{ id: ja.id, contentHash: ja.contentHash }];
   const written = [output];

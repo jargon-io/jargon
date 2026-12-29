@@ -326,12 +326,16 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
   });
   const [firstSenseId] = allSenseIds;
   const levels = levelRows.map((l) => ({ scheme: str(l.scheme), level: str(l.level), rank: Number(l.rank), sourceId: str(l.source_id) }));
-  const frequencies = frequencyRows.map((f) => ({
-    scheme: str(f.scheme),
-    value: Number(f.value),
-    sourceId: str(f.source_id),
-    ...(f.form == null ? {} : { form: str(f.form) }),
-  }));
+  const hasEstimate = frequencyRows.some((f) => f.scheme === "zipf-estimate");
+  const hideUnlistedZipf = hasEstimate || frequencyRows.some((f) => f.scheme === "zipf" && f.form != null);
+  const frequencies = frequencyRows
+    .filter((f) => f.scheme !== "zipf-estimate" && (!hideUnlistedZipf || f.scheme !== "zipf" || f.form != null))
+    .map((f) => ({
+      scheme: str(f.scheme),
+      value: Number(f.value),
+      sourceId: str(f.source_id),
+      ...(f.form == null ? {} : { form: str(f.form) }),
+    }));
 
   const lexemeSource = str(lexeme.source_id);
   const [source] = selectSources(ctx, [lexemeSource]);
@@ -360,7 +364,7 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
     ? undefined
     : zipf !== undefined
       ? { ...stats.word(zipf.value), ...(zipf.form === undefined ? { derived: { from: "sentences" as const } } : {}) }
-      : rating !== undefined
+      : rating !== undefined && !hasEstimate
         ? { ...stats.word(zipfOfRating(rating)), derived: ratingBasis }
         : undefined;
   // The headword's characters first, for its reading character by character, then the other forms', for their furigana.

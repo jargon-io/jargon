@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import type { TransactionSql } from "postgres";
 import { analyzeDataset, copy, insertSource, type Db } from "./dataset.ts";
-import { characterRating, grammarRating, isKana, kanaUseRating, sentenceCuts, sentenceRating, wordRating, zipfOfLevels, type Level } from "./difficulty.ts";
+import { characterRating, grammarRating, isKana, kanaUseRating, sentenceCuts, sentenceRating, wordRating, type Level } from "./difficulty.ts";
 import { listedGrammarExamples } from "./grammar-examples.ts";
 import { KanjiRanks, countedSpellings, countedSpellingsSql, kanjiWords, kanjiWordsParams, kanjiWordsSql } from "./kanji-ranks.ts";
 import { tables } from "./schema.ts";
@@ -323,12 +323,15 @@ async function rate(db: Db): Promise<void> {
     task: "difficulty-ratings",
     method: "packages/db/src/difficulty.ts, run by finishDataset in packages/db/src/finish.ts",
     methodVersion: String(finishVersion()),
-    given: "a lexeme's Zipf frequency and levels, a grammar point's levels, and a sentence's linked words, matched grammar points and name kanji",
+    given: "a lexeme's listed or model-estimated Zipf frequency and levels, a grammar point's levels, and a sentence's linked words, matched grammar points and name kanji",
   });
   const levels = (rows: { scheme: string; rank: number }[] | null): Level[] => (rows ?? []).map((l) => ({ scheme: l.scheme, rank: Number(l.rank) }));
   const lexemes = await db<{ id: number; zipf: number | null; levels: { scheme: string; rank: number }[] | null }[]>`
     SELECT l.id,
-      (SELECT max(f.value) FROM lexeme_frequency f WHERE f.lexeme_id = l.id AND f.scheme = 'zipf' AND f.written_form_id IS NOT NULL) AS zipf,
+      (SELECT coalesce(
+         max(f.value) FILTER (WHERE f.scheme = 'zipf' AND f.written_form_id IS NOT NULL),
+         max(f.value) FILTER (WHERE f.scheme = 'zipf-estimate' AND f.written_form_id IS NULL)
+       ) FROM lexeme_frequency f WHERE f.lexeme_id = l.id AND f.scheme IN ('zipf', 'zipf-estimate')) AS zipf,
       (SELECT json_agg(json_build_object('scheme', v.scheme, 'rank', v.rank)) FROM lexeme_level v WHERE v.lexeme_id = l.id) AS levels
     FROM lexeme l`;
   await db.unsafe("CREATE UNLOGGED TABLE lexeme_rating (lexeme_id integer PRIMARY KEY, source_id text COLLATE \"C\" NOT NULL, rating real NOT NULL)");
@@ -338,8 +341,6 @@ async function rate(db: Db): Promise<void> {
     ["lexeme_id", "source_id", "rating"],
     lexemes.map((l) => [l.id, r.id, wordRating(l.zipf ?? undefined, levels(l.levels))]),
   );
-  const unknown = lexemes.filter((l) => l.zipf === null && zipfOfLevels(levels(l.levels)) === undefined).map((l) => l.id);
-  await db.unsafe(rateByParts, [unknown]);
 
   const points = await db<{ id: number; levels: { scheme: string; rank: number }[] | null }[]>`
     SELECT p.id, (SELECT json_agg(json_build_object('scheme', v.scheme, 'rank', v.rank)) FROM grammar_point_level v WHERE v.grammar_point_id = p.id) AS levels
@@ -471,16 +472,6 @@ async function rate(db: Db): Promise<void> {
 // A span's length counts its tokens, even when their stored positions have gaps.
 const spanTokens = `SELECT t.surface, t.position, t.lexeme_id FROM sentence_token t
   WHERE t.sentence_id = p.sentence_id AND t.position >= p.position ORDER BY t.position LIMIT p.length`;
-
-// An expression with no frequency or level of its own ($1) is as hard as its hardest word, in the easiest sentence that
-// spells it out. Without this, one made of common words would rate as rare.
-const rateByParts = `UPDATE lexeme_rating r SET rating = least(r.rating, e.rating) FROM (
-    SELECT lexeme_id, min(hardest) AS rating FROM (
-      SELECT p.lexeme_id, max(w.rating) AS hardest FROM sentence_span p CROSS JOIN LATERAL (${spanTokens}) t
-      JOIN lexeme_rating w ON w.lexeme_id = t.lexeme_id
-      WHERE p.lexeme_id = ANY($1::int[]) AND p.length > 1 GROUP BY p.lexeme_id, p.sentence_id, p.position, p.length
-    ) spelled GROUP BY lexeme_id
-  ) e WHERE e.lexeme_id = r.lexeme_id`;
 
 const wordUses = `SELECT sentence_id, position, 1 AS length, lexeme_id, surface AS text
   FROM sentence_token WHERE lexeme_id IS NOT NULL

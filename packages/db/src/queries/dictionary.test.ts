@@ -100,6 +100,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
         { number: 2, glosses: [{ text: "feline" }] }],
       leadGlosses: [{ text: "cat" }],
       frequencies: [{ scheme: "zipf", value: 5, sourceId: "helper" }],
+      frequency: { value: 5 },
       dictionaryEntries: [{ sourceId: "records", ref: "entry", senses: [{ glosses: [{ text: "a small feline" }] }] }],
     });
     expect(word?.senses?.[0]?.labels).toEqual({ register: ["informal"] });
@@ -261,14 +262,20 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     ]);
   });
 
-  test("rates an expression nothing counted by its hardest word, and keeps a counted one's own rating", async () => {
+  test("rates words from lists first and keeps model estimates out of frequency ranks", async () => {
     const sql = connect(url, { schema: datasetSchema(dataset) });
     try {
       const rows = await sql<{ lexeme_id: number; rating: number }[]>`SELECT lexeme_id, rating FROM lexeme_rating WHERE lexeme_id IN (2, 5) ORDER BY 1`;
-      expect(rows).toEqual([{ lexeme_id: 2, rating: wordRating(4) }, { lexeme_id: 5, rating: wordRating(5) }]);
+      expect(rows).toEqual([{ lexeme_id: 2, rating: wordRating(4) }, { lexeme_id: 5, rating: wordRating(2) }]);
     } finally {
       await sql.end();
     }
+    const listed = await dictionary.word("lexicon", "two");
+    expect(listed).toMatchObject({ frequencies: [{ scheme: "zipf", value: 4 }], frequency: { value: 4 } });
+    const estimated = await dictionary.word("lexicon", "phrase");
+    expect(estimated?.frequencies).toEqual([]);
+    expect(estimated?.frequency).toBeUndefined();
+    expect(estimated?.levels).toMatchObject([{ scheme: "jlpt", level: "N1" }]);
   });
 
   test("reads character data, the first containing form, and reading facets", async () => {
@@ -412,7 +419,8 @@ const fixture = `
   INSERT INTO written_form (id, source_id, lexeme_id, position, text, script) VALUES
     (1, 'lexicon', 1, 0, '猫', 'Jpan'), (2, 'lexicon', 1, 1, 'ネコ', 'Kana'),
     (3, 'lexicon', 2, 0, '猫達', 'Jpan'), (4, 'lexicon', 3, 0, 'ネコ', 'Kana'),
-    (5, 'lexicon', 3, 1, '猫子', 'Jpan'), (6, 'lexicon', 4, 0, '猫組', 'Jpan'), (7, 'lexicon', 4, 1, '猫達', 'Jpan');
+    (5, 'lexicon', 3, 1, '猫子', 'Jpan'), (6, 'lexicon', 4, 0, '猫組', 'Jpan'), (7, 'lexicon', 4, 1, '猫達', 'Jpan'),
+    (8, 'lexicon', 5, 0, '猫語', 'Jpan');
   INSERT INTO reading (id, source_id, lexeme_id, position, language, system, text) VALUES
     (1, 'lexicon', 1, 0, 'ja', 'kana', 'ねこ'), (2, 'lexicon', 2, 0, 'ja', 'kana', 'ねこたち'),
     (3, 'lexicon', 3, 0, 'ja', 'kana', 'ねこ'), (4, 'lexicon', 4, 0, 'ja', 'kana', 'ねこたち');
@@ -453,8 +461,10 @@ const fixture = `
     ('characters', 33495, 'ja', 0, 'en', 'seedling');
   INSERT INTO character_level VALUES ('characters', 29483, 'ja', 'fixture-level', 'A', 1);
   INSERT INTO character_stroke_count VALUES ('characters', 29483, 'ja', 11);
-  INSERT INTO lexeme_level VALUES ('helper', 4, 'jlpt', 'N1', 5);
+  INSERT INTO lexeme_level VALUES ('helper', 4, 'jlpt', 'N1', 5), ('helper', 5, 'jlpt', 'N1', 5);
   INSERT INTO lexeme_frequency VALUES ('helper', 1, 'zipf', 5, 1), ('helper', 2, 'zipf', 4, 3);
+  INSERT INTO lexeme_frequency VALUES ('vectors', 2, 'zipf-estimate', 6, NULL), ('vectors', 5, 'zipf-estimate', 2, NULL);
+  INSERT INTO lexeme_frequency VALUES ('examples', 1, 'zipf', 7, NULL), ('examples', 5, 'zipf', 7, NULL);
   INSERT INTO written_form_frequency (source_id, written_form_id, scheme, key, value) VALUES
     ('counts', 1, 'zipf', '猫', 6), ('helper', 1, 'zipf', '猫', 5),
     ('counts', 3, 'zipf', '猫達', 4), ('helper', 3, 'zipf', '猫達', 4);

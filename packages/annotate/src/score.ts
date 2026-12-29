@@ -164,7 +164,7 @@ export function goldSummary(gold: Gold, keys: readonly string[]) {
 function alternatives(expected: GoldRecord, actual: Positions) {
   const known = [...expected.fields.segmentation].filter(([, value]) => value != null)
     .map(([at]) => ({ at, span: JSON.parse(at) as Span }));
-  const matched = known.filter(({ at }) => actual.segmentation.has(at)).sort((a, b) => compareSpans(a.span, b.span));
+  const matched = known.filter(({ at }) => actual.segmentation.has(at)).sort((a, b) => a.span[0] - b.span[0] || b.span[1] - a.span[1]);
   const optional = new Set<string>();
   for (const { at, span: [start, end] } of known) {
     if (actual.segmentation.has(at)) continue;
@@ -241,7 +241,8 @@ function agreement(trials: Trials, keys: readonly string[], gold?: Gold) {
     const a = positions(first);
     const b = positions(second);
     const expected = gold?.get(key);
-    const skip = expected && alternatives(expected, a);
+    const skipFirst = expected && alternatives(expected, a);
+    const skipSecond = expected && alternatives(expected, b);
     const agreed = sameRecord(first, second);
     if (agreed) agreedRecords++;
     if (agreed && expected) agreedRecordsOnGold++;
@@ -255,7 +256,7 @@ function agreement(trials: Trials, keys: readonly string[], gold?: Gold) {
           compared[field].total++;
           if (same) compared[field].correct++;
         }
-        if (!expected || skip?.(field, at)) continue;
+        if (!expected || (skipFirst?.(field, at) && skipSecond?.(field, at))) continue;
         const want = goldValue(expected, field, at);
         if (want === null || (left === undefined && want === undefined)) continue;
         if (same && left !== undefined) {

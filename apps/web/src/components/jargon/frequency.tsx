@@ -218,6 +218,7 @@ export function LevelNote({ children }: { children: string }) {
 export function FrequencyPanel({ frequency, noun, className }: { frequency: FrequencyRank; noun: "words" | "kanji"; className?: string }) {
   const share = frequency.rank / frequency.total;
   const end = nearerEnd(share);
+  const estimated = frequency.derived?.from === "estimate" ? " (estimate)" : "";
   // A word always has a value: its own or the one its rating stands for.
   const level = noun === "words" ? zipfLevel(frequency.value!) : ratingLevel(characterRating(frequency.rank)!);
   return (
@@ -227,7 +228,7 @@ export function FrequencyPanel({ frequency, noun, className }: { frequency: Freq
       scale="root"
       level={level}
       names="frequency"
-      label={`Among the ${end.far ? "rarest" : "most common"} ${end.within} of ${noun}`}
+      label={`Among the ${end.far ? "rarest" : "most common"} ${end.within} of ${noun}${estimated}`}
       className={className}
     />
   );

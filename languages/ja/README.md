@@ -48,21 +48,26 @@ Both character source packs declare the exact `ja` content hash they use.
 Each spelling's wordfreq count is shared among the JMdict entries that count it.
 An entry marked common in JMdict or listed in JLPT gets weight 10. Every
 other entry gets weight 1. An entry's frequency sums its spelling shares
-before conversion to Zipf. The loader uses that frequency or the JLPT
-level for word difficulty. An entry without either gets the default difficulty.
+before conversion to Zipf. The loader uses that frequency for word difficulty.
+JMdict entries that wordfreq does not count use the model's Zipf estimate.
+Entries without either frequency use their JLPT level or the default difficulty.
+The [estimates release](https://github.com/jargon-io/jargon/releases/tag/zipf-estimates-2026-12-29)
+records the model, prompt version and register for each estimate and includes
+its calibration.
 
 ## Pinned files
 
 The build verifies the SHA-256 of each pinned file
 ([dictionary archives](src/dictionary/pins.ts),
 [wordfreq](src/dictionary/wordfreq.ts),
+[Zipf estimates](src/dictionary/zipf-estimates.ts),
 [JLPT lists](src/dictionary/jlpt.ts),
 [KanjiVG](src/dictionary/kanjivg.ts) and
 [KRADFILE](src/dictionary/kradfile.ts)).
 If a download fails or the upstream bytes change, set `JARGON_SOURCE_MIRROR`
 to the base URL of an HTTP mirror that serves the original compressed files
 at `sha256/<digest>`. For an offline build, set `JARGON_SOURCE_DIR` to a directory
-with the eleven files under the filenames in the pins. The same
+with the twelve files under the filenames in the pins. The same
 hash checks apply to mirror and local files.
 
 ## Word parts

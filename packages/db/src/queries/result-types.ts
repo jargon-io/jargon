@@ -153,11 +153,11 @@ export interface FrequencyRank {
 
 /**
  * What a word's or a kanji's place was derived from when no count of its own covers it. A word can use a
- * sentence-based estimate, its listed level, or the rating floor. A kanji can use its words, the most common
+ * model estimate, its listed level, or the rating floor. A kanji can use its words, the most common
  * first, or have no words written with it.
  */
 export type LevelBasis =
-  | { from: "sentences" }
+  | { from: "estimate" }
   | { from: "level" }
   | { from: "none" }
   | { from: "words"; words: { text: string; zipf: number }[]; total: number }

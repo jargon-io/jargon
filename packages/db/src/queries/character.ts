@@ -418,7 +418,8 @@ export function firstCharacterForm(lexeme: string, codepoint: string): string {
 export async function characterWords(ctx: QueryContext, codepoint: number): Promise<Row[]> {
   return ctx.all(
     `SELECT * FROM (SELECT u.lexeme_id, l.kind, r.rating, f.form, f.reading,
-     coalesce(sr.zipf, (SELECT max(lf.value) FROM lexeme_frequency lf WHERE lf.lexeme_id = u.lexeme_id AND lf.scheme = 'zipf')) AS zipf, sr.counted_nth AS nth,
+     coalesce(sr.zipf, (SELECT lf.value FROM lexeme_frequency lf WHERE lf.lexeme_id = u.lexeme_id AND lf.scheme = 'zipf'
+       ORDER BY lf.written_form_id IS NULL, lf.value DESC LIMIT 1)) AS zipf, sr.counted_nth AS nth,
      EXISTS (SELECT 1 FROM lexeme_frequency lf WHERE lf.lexeme_id = u.lexeme_id AND lf.scheme = 'common') AS common
      FROM (SELECT DISTINCT lexeme_id FROM (${characterLexemes}) f) u
      JOIN lexeme l ON l.id = u.lexeme_id LEFT JOIN lexeme_rating r ON r.lexeme_id = u.lexeme_id
@@ -437,7 +438,8 @@ export async function characterWordDetails(ctx: QueryContext, ids: number[], cod
     wordLabels(ctx, ids),
     ctx.all(
       `SELECT l.id, l.source_id, l.source_ref, l.language, f.form, f.reading, ${firstSenseGloss("lead.id")} AS gloss, ${partsOfSpeech("lead.id")} AS pos,
-       (SELECT max(value) FROM lexeme_frequency lf WHERE lf.lexeme_id = l.id AND lf.scheme = 'zipf') AS zipf,
+       (SELECT lf.value FROM lexeme_frequency lf WHERE lf.lexeme_id = l.id AND lf.scheme = 'zipf'
+        ORDER BY lf.written_form_id IS NULL, lf.value DESC LIMIT 1) AS zipf,
        (SELECT r.rating FROM lexeme_rating r WHERE r.lexeme_id = l.id) AS rating
        FROM lexeme l JOIN LATERAL (${firstCharacterForm("l.id", "$2")}) f ON true
        LEFT JOIN LATERAL (${leadSenseQuery("l.id")}) lead ON true

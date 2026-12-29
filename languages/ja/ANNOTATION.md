@@ -259,21 +259,10 @@ the released sampler's `dataset`. Record any changed pins. Run
 `--size 1` and a pinned grammar catalogue. The sampler exports the dictionary
 for the whole pack. The queue selects candidates for each sentence from it.
 The released sampler omits the historical grammar catalogue. For a fresh
-round, you can use the [fixture grammar](../../fixtures/README.md#sources-and-licenses)
-in the `POINTS.json` format above. It has 24 points and no summaries. Report
-that scope when scoring grammar.
-
-```sh
-node --input-type=module -e '
-  import { readFileSync } from "node:fs";
-  const rows = readFileSync("fixtures/tables/grammar_point.copy", "utf8").trimEnd().split("\n");
-  const points = rows.map(row => {
-    const [, , slug, , pattern] = row.split("\t");
-    return { slug, pattern, summary: null };
-  });
-  console.log(JSON.stringify(points));
-' > /data/points.json
-```
+round, you can build `POINTS.json` from the 24 rows of
+`fixtures/tables/grammar_point.copy` ([fixture grammar](../../fixtures/README.md#sources-and-licenses)),
+mapping tab-separated column 3 to `slug`, column 5 to `pattern`, and `summary`
+to `null`. Report that scope when scoring grammar.
 
 For a fixed cohort, compute the SHA-256 of each released row's exact text.
 Require one match per cohort key before replacing `samples`. Keep the

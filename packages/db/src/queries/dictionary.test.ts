@@ -100,7 +100,8 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     });
     expect(word?.senses?.[0]?.labels).toEqual({ register: ["informal"] });
     expect(word?.sources.map((source) => source.id)).toContain("helper");
-    expect(word?.senses?.map((sense) => sense.usage)).toEqual([undefined, undefined]);
+    // Sentence 2 has each sense chosen on a different span, so it counts once for both.
+    expect(word?.senses?.map((sense) => sense.usage)).toEqual([{ sentences: 1, share: 1 }, { sentences: 1, share: 1 }]);
     expect(word?.tokenized).toBeUndefined();
     expect(word?.headwordParts).toBeUndefined();
     expect((await dictionary.word("lexicon", "two"))?.senses?.[0]?.usage).toEqual({ sentences: 1, share: 1 });

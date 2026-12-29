@@ -106,6 +106,8 @@ const stemVerb = [
    ON CONFLICT DO NOTHING`,
 ];
 
+const chosenSenses = `FROM lexeme_sentence ls JOIN sense s ON s.lexeme_id = ls.lexeme_id
+   JOIN sentence_sense ss ON ss.sentence_id = ls.sentence_id AND ss.sense_id = s.id`;
 // Counts and sources for the deduplicated sentence lists, including the sources of their translations.
 const summaries = [
   `CREATE UNLOGGED TABLE lexeme_sentence_summary AS
@@ -125,9 +127,15 @@ const summaries = [
    WHERE NOT EXISTS (SELECT 1 FROM sentence_hidden h WHERE h.sentence_id = m.sentence_id)
    GROUP BY m.grammar_point_id`,
   `ALTER TABLE grammar_point_match_summary ADD PRIMARY KEY (grammar_point_id)`,
-  `CREATE UNLOGGED TABLE sense_sentence_summary (sense_id integer PRIMARY KEY, sentences integer NOT NULL)`,
-  `CREATE UNLOGGED TABLE lexeme_sense_summary
-     (lexeme_id integer PRIMARY KEY, sentences integer NOT NULL, source_ids text[] NOT NULL)`,
+  // Count each listed sentence once for every sense chosen in it, and once for its word.
+  `CREATE UNLOGGED TABLE sense_sentence_summary AS
+   SELECT ss.sense_id, count(DISTINCT ss.sentence_id)::integer AS sentences
+   ${chosenSenses} GROUP BY ss.sense_id`,
+  `ALTER TABLE sense_sentence_summary ADD PRIMARY KEY (sense_id)`,
+  `CREATE UNLOGGED TABLE lexeme_sense_summary AS
+   SELECT ls.lexeme_id, count(DISTINCT ss.sentence_id)::integer AS sentences, array_agg(DISTINCT ss.source_id ORDER BY ss.source_id) AS source_ids
+   ${chosenSenses} GROUP BY ls.lexeme_id`,
+  `ALTER TABLE lexeme_sense_summary ADD PRIMARY KEY (lexeme_id)`,
 ];
 
 // Rank each counted spelling by common status, use, part of speech and level.

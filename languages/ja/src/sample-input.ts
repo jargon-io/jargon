@@ -102,7 +102,9 @@ async function main() {
         SELECT sense_id, array_agg(text ORDER BY position, id) AS texts
         FROM sample_gloss WHERE language = 'en' GROUP BY sense_id
       ), senses AS (
-        SELECT s.lexeme_id, jsonb_agg(jsonb_build_object('pos', coalesce(p.tags, '{}'), 'glosses', coalesce(g.texts, '{}'))
+        SELECT s.lexeme_id, jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+          'pos', coalesce(p.tags, '{}'), 'glosses', coalesce(g.texts, '{}'),
+          'info', nullif(s.source_data::jsonb -> 'info', '[]'::jsonb)))
           ORDER BY s.position, s.id) AS senses
         FROM sample_sense s LEFT JOIN pos p ON p.sense_id = s.id LEFT JOIN gloss g ON g.sense_id = s.id GROUP BY s.lexeme_id
       )

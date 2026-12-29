@@ -3,13 +3,14 @@ import { parseArgs } from "node:util";
 import { annotationOutputSchema, answerSchema, batchSchema, BatchQueue, hash, validateBatchAnswer } from "@jargon/annotate";
 import particlePoints from "../particle-points.json" with { type: "json" };
 import { prepare, type Input } from "./annotation.ts";
+import { readLookups } from "./annotation-records.ts";
 
 const { positionals: [command], values } = parseArgs({
   allowPositionals: true,
   options: {
     input: { type: "string" }, out: { type: "string" }, "gold-only": { type: "boolean" },
     "batch-size": { type: "string" }, batch: { type: "string" }, "batch-id": { type: "string" },
-    answer: { type: "string" },
+    answer: { type: "string" }, "lookup-from": { type: "string" },
   },
 });
 
@@ -47,12 +48,11 @@ async function main() {
   if ((command !== "check" && !samples.length) || new Set(samples.map(({ text }) => text)).size !== samples.length) {
     throw new Error("Expected distinct sample sentences");
   }
-  const prepared = prepare(input, samples);
-  if (prepared.items.length !== samples.length || prepared.items.some(({ text }, index) => text !== samples[index]?.text)) {
-    throw new Error("Prepared sentences do not match the input order");
-  }
+  const lookup = values["lookup-from"] === undefined ? undefined : readLookups(values["lookup-from"], input);
+  const prepared = prepare(input, samples, lookup?.lookups);
   const items = new Map(prepared.items.map((item) => [hash(item.text), item]));
-  const source = { ...prepared, inputVersion: hash(bytes), grammarBySense: particlePoints,
+  const inputVersion = lookup ? hash(JSON.stringify([hash(bytes), lookup.digest])) : hash(bytes);
+  const source = { ...prepared, inputVersion, grammarBySense: particlePoints,
     texts: new Map([...items].map(([key, { text }]) => [key, text])),
     prompt: (keys: readonly string[]) => prepared.prompt(keys.map((key) => items.get(key)!)),
   };

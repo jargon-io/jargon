@@ -66,7 +66,7 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
     const by = { model: "test/model-1", prompt: "fixture", lexicon: `ja@${words.contentHash}` };
     const part = (start: number, end: number) => ({ span: [start, end], entry: "jmdict/1", sense: 1 });
     const storedRecords = [
-      { by: { ...by, model: "test/model-2" }, text: "猫猫猫。", units: [
+      { by: { ...by, prompt: "fixture-lookup" }, text: "猫猫猫。", units: [
         { ...part(0, 3), reading: "ねこ", children: [
           { ...part(0, 2), children: [part(0, 1), part(1, 2)] }, part(2, 3),
         ] }, { span: [3, 4], reason: "punctuation" },

@@ -38,7 +38,7 @@ export function auditJournal(path: string, fingerprint: string) {
   let firstPassAttempted = 0;
   let firstPassAccepted = 0;
   let releasedCalls = 0;
-  const droppedFields = { sense: 0, reading: 0, grammar: 0, reason: 0 };
+  const droppedFields: Record<DroppedField["kind"], number> = { sense: 0, reading: 0, grammar: 0, reason: 0, lookup: 0, unsure: 0 };
   let spent = 0;
   let overruns = 0;
   for (const event of events) {

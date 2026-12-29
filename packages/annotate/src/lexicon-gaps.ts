@@ -20,7 +20,7 @@ export function lexiconGaps(
       const surface = chars.slice(start, end).join("");
       let match = bySurface.get(surface);
       if (!match) {
-        const entries = entriesForSurface(surface);
+        const entries = [...new Set(entriesForSurface(surface))];
         if (!entries.length) continue;
         match = { surface, entries, occurrences: [] };
         bySurface.set(surface, match);
@@ -30,6 +30,10 @@ export function lexiconGaps(
     }
   }
   const matches = [...bySurface.values()].map((match) => ({ ...match, count: match.occurrences.length }));
-  matches.sort((a, b) => b.count - a.count || a.surface.localeCompare(b.surface));
+  matches.sort((a, b) => {
+    if (a.count !== b.count) return b.count - a.count;
+    if (a.surface === b.surface) return 0;
+    return a.surface < b.surface ? -1 : 1;
+  });
   return { unlinked, matched, matches };
 }

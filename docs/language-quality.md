@@ -12,7 +12,8 @@ code. A second rule written to repair the first is a sign to stop.
 
 Use Bash at the repo root. Set `LANGUAGE` to the language package name,
 `INPUT` to its pinned sample JSON, and `WORK` to a directory outside the repo.
-Use absolute paths. Install dependencies as described in [AGENTS.md](../AGENTS.md).
+Use absolute file and directory paths in commands.
+Install dependencies as described in [AGENTS.md](../AGENTS.md).
 
 ### 1. Find faults
 
@@ -22,7 +23,8 @@ and expressions with parts. Pin source and translation credits, candidate
 dictionary, grammar catalogue and sample keys in the language's annotation
 input format. Keep held-out judgments sealed until the fix is frozen.
 
-Run the file queue on development. Set `SPLIT=development`.
+Run the file queue on development. Set `SPLIT=development`, `QUEUE` to the
+queue directory and `RECORDS` to the export's JSONL path.
 Build `scope` again when changing the queue, input or split.
 
 ```sh
@@ -56,8 +58,9 @@ with entry IDs and spans. Inspect the common matches. Check whether each
 entry was offered in the saved batch and fits the context. A form match is a
 lead for review. The check covers spans present in the export.
 
-Repeat the file workflow with a different model vendor, the same input and
-a separate queue. Set `LEFT` and `RIGHT` to the two development exports.
+Repeat the file workflow with a different model vendor and the same input.
+Set separate `QUEUE` and `RECORDS` paths. Set `LEFT` and `RIGHT` to the two
+development exports.
 
 ```sh
 pnpm --silent --filter "@jargon/$LANGUAGE" annotate:disagreements \

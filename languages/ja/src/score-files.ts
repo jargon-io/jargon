@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { buildGold, goldSummary, readAnnotations, readGold, rows, scoreAgainstGold, splitSentenceKeys } from "@jargon/annotate";
+import { buildGold, goldSummary, readAnnotations, readGold, rows, scoreAgainstGold,
+  splitSentenceKeysByRank } from "@jargon/annotate";
 import { normalizeReadings } from "./scoring.ts";
 
 const { values } = parseArgs({ options: {
@@ -14,7 +15,7 @@ function readGoldRuns(directory: string) {
   if (!all.length || reviewers.some((reviewer) => reviewer.size !== all.length)) {
     throw new Error("Expected the same nonempty set of sentence keys in all three gold runs");
   }
-  return { gold: buildGold(all, reviewers), all, heldOut: splitSentenceKeys(all)["held-out"] };
+  return { gold: buildGold(all, reviewers), all, heldOut: splitSentenceKeysByRank(all)["held-out"] };
 }
 
 function main() {

@@ -28,6 +28,8 @@ Build `scope` again when changing the queue, input or split.
 
 ```sh
 batch() { pnpm --silent --filter "@jargon/$LANGUAGE" annotate:batch "$@"; }
+batch keys --input "$INPUT" --split development > "$WORK/development.keys"
+batch keys --input "$INPUT" --split held-out > "$WORK/held-out.keys"
 scope=(--input "$INPUT" --out "$QUEUE" --split "$SPLIT")
 batch claim "${scope[@]}"
 batch check --input "$INPUT" --batch "$BATCH" --answer "$ANSWER"
@@ -35,6 +37,7 @@ batch import "${scope[@]}" --batch-id "$ID" --answer "$ANSWER"
 batch records "${scope[@]}" > "$RECORDS"
 ```
 
+Run `keys` once before opening answers. It prints the frozen key lists.
 `claim` prints the batch path and ID. Send the batch's messages and schema to
 the model. Save its answer with the batch metadata, full model ID and route.
 `check` and `import` list accepted, rejected and repaired answers. Repeat until
@@ -57,11 +60,11 @@ Save the evidence and the first cause worth counting.
 
 ### 2. Count one cause
 
-Use the current annotator's records as the baseline. Export a development run
-if neither vendor supplied it. Freeze a query over baseline and source rows.
-Distinguish missing candidates,
-wrong choices, source errors and display errors. Count across the whole
-development split, including agreements. The [worked query](#worked-japanese-example)
+Export the current annotator's development run with `batch records` for the
+baseline. Freeze a query over baseline, independent exports and source rows.
+Distinguish missing candidates, wrong choices, source errors and display errors.
+Count across the whole development split, including agreements. The
+[worked query](#worked-japanese-example)
 prints the eligible count, the fault count and the matching keys and spans.
 
 Blind a fresh judge to the answer origins. Mix at least two known correct and
@@ -78,9 +81,11 @@ instruction. Use one change. Record a cause that needs a special rule as a known
 limit. Add verified or provisional development cases with source credits to the
 language's gold set. Keep those cases out of the frozen held-out reference.
 
-Repeat `batch claim`, `check`, `import` and `records` with the changed input or
-prompt and a fresh queue. Hold the sentence keys, model and other settings
-fixed. Re-run the count query. Freeze the fix before opening held-out judgments.
+With the changed input or prompt, pipe `batch keys --input "$INPUT" --split
+"$SPLIT"` to `diff "$WORK/$SPLIT.keys" -` for each split. An empty diff confirms
+the frozen keys. Repeat the file workflow on development with a fresh queue.
+Keep the model and other settings fixed. Rerun the count query. Freeze the fix
+before opening held-out judgments.
 
 ### 4. Score held-out results
 
@@ -91,10 +96,12 @@ the baseline calls. Keep the model and settings fixed except for the change
 under test. Save their exports as
 `$WORK/{before-a,before-b,after}.jsonl`.
 
-Use the same `GOLD` file for all three scores. Use the language's
-[per-field gold format](../packages/annotate/src/score.ts) with held-out keys
-marked `held-out`. Record independent judgments and leave uncertain positions
-open. Use a reference independent of the tested answers.
+Run the two independent vendors on the original held-out input too. Use their
+exports and `before-a` to freeze eligible occurrences for both sides of the
+count. Record keys missing from either reference. For all three scores, use the
+same `GOLD` in the [per-field gold format](../packages/annotate/src/score.ts).
+Include one `held-out` row per key in `$WORK/held-out.keys`. Record judgments
+independent of the tested answers and leave uncertain positions open.
 
 ```sh
 for run in before-a before-b after; do
@@ -111,7 +118,7 @@ held-out occurrences. Record denominators, missing keys and sparse fields.
 
 Compare the three score files. For each field, use the absolute difference
 between the two baseline fractions as the noise allowance. A field regresses
-only if its fraction falls below `before-a` by more than that allowance. A
+only if its fraction falls below their mean by more than that allowance. A
 field with zero reviewed items supplies no evidence. Treat sparse fields or
 too few occurrences of the target cause as inconclusive and enlarge the
 sample if the budget allows.
@@ -129,16 +136,18 @@ Replay the [public annotation sample](https://github.com/jargon-io/jargon/releas
 Unpack it at `SAMPLE` and verify its checksums. The archive holds 90 sentences
 answered by three independent vendors, a baseline and a revised run. It
 records the model, lexicon and prompt IDs. The exact historical prompts and
-candidate lists are unavailable.
+candidate lists are unavailable. The example uses the archive's ranked split
+to reproduce its 45 development and 45 held-out keys.
+Use `sha256sum -c` if `shasum` is unavailable.
 
 ```sh
 LANGUAGE=ja
 (cd "$SAMPLE" && shasum -a 256 -c SHA256SUMS)
 sample_records() {
   node --input-type=module -e '
-    import { rows, splitSentenceKeys } from "./packages/annotate/src/index.ts";
+    import { rows, splitSentenceKeysByRank } from "./packages/annotate/src/index.ts";
     const [roster, file, split] = process.argv.slice(1);
-    const keys = new Set(splitSentenceKeys([...rows(roster)].map(row => row.key))[split]);
+    const keys = new Set(splitSentenceKeysByRank([...rows(roster)].map(row => row.key))[split]);
     for (const row of rows(file)) if (keys.has(row.key)) console.log(JSON.stringify(row));
   ' "$SAMPLE/gold-1.jsonl" "$1" "$2"
 }
@@ -194,7 +203,9 @@ left, right, baseline, answers = map(keyed, sys.argv[1:5])
 mapping, dictionary = (json.loads(Path(path).read_text()) for path in sys.argv[5:])
 words = {f"jmdict/{word['id']}": word for word in dictionary["words"]}
 rows = []
+missing_reference = sorted(baseline.keys() - (left.keys() & right.keys()))
 for key, before in baseline.items():
+    if key not in left or key not in right: continue
     text = before["annotation"]["text"]
     for (a, b), entry, sense in sorted(links(before) & links(left[key]) & links(right[key])):
         point = mapping.get(entry, {}).get(sense)
@@ -204,7 +215,8 @@ for key, before in baseline.items():
         if kana(text[a:b]) in forms and "prt" in word["sense"][int(sense) - 1]["partOfSpeech"]:
             rows.append(dict(key=key, span=[a, b], point=point, humanChecked=False,
                              result=result(answers.get(key), point, a, b)))
-print(json.dumps(dict(eligible=len(rows), counts=Counter(r["result"] for r in rows), rows=rows)))
+print(json.dumps(dict(eligible=len(rows), counts=Counter(r["result"] for r in rows),
+                      missingReference=missing_reference, rows=rows)))
 ```
 
 After freezing the query, compare both archive runs on both splits. Join

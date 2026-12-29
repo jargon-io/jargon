@@ -67,9 +67,9 @@ The queue commands take `--input` and `--out`. Use the same pinned input file
 and queue directory across invocations. Add `--gold-only` to each command when
 the queue is scoped to the gold rows.
 Use `--split development` or `--split held-out` with a separate queue for each
-split. The command sorts SHA-256 sentence keys after applying `--gold-only` and
-assigns the first half, rounded up, to development. `check` uses the batch's
-keys directly.
+split. After applying `--gold-only`, the command assigns SHA-256 sentence keys
+beginning with `0` through `7` to development and `8` through `f` to held-out.
+`check` uses the batch's keys directly.
 
 - `claim [--batch-size N]` writes one batch file and prints its path and ID.
   Workers can claim concurrently from the same queue on a shared filesystem.
@@ -85,6 +85,8 @@ keys directly.
   worker stops. Completed sentences stay out of new batches.
 - `records` writes the stored records as JSONL to stdout. Pass `--silent`
   to pnpm when redirecting stdout to a file.
+- `keys` prints the selected sentence keys in sorted order, one per line.
+  It takes `--input` and the same selection flags as the queue.
 
 Run `check --input INPUT --batch BATCH_FILE --answer ANSWER_FILE` on its own to
 validate before sending the answer file back for import. Use the pinned input

@@ -3,6 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { lfLines, readPackManifest, stagePackTable, tatoebaExcludedRefs, withPackSchema } from "@jargon/build";
 import { pickSample } from "./sample-coverage.ts";
+import { snapshotHints } from "./snapshot-hints.ts";
 import type { Input, Lexeme, Point, Sample, Token } from "./annotation.ts";
 
 const segmenter = new Intl.Segmenter("ja", { granularity: "word" });
@@ -27,13 +28,15 @@ async function main() {
   const { positionals: [ja, tatoeba, output], values } = parseArgs({
     allowPositionals: true, options: {
       size: { type: "string", default: "7000" }, grammar: { type: "string" }, hints: { type: "string" },
+      "snapshot-hints": { type: "string" },
     },
   });
   const url = process.env.DATABASE_URL;
   const size = Number(values.size);
   if (!url || !ja || !tatoeba || !output || !values.grammar || !Number.isSafeInteger(size) || size < 1) {
-    throw new Error("Set DATABASE_URL and pass JA_PACK TATOEBA_PACK OUTPUT --grammar POINTS.json [--size 7000] [--hints TOKENS.jsonl]");
+    throw new Error("Set DATABASE_URL and pass JA_PACK TATOEBA_PACK OUTPUT --grammar POINTS.json [--size 7000] [--hints TOKENS.jsonl | --snapshot-hints SNAPSHOT.jsonl.gz]");
   }
+  if (values.hints && values["snapshot-hints"]) throw new Error("Use either --hints or --snapshot-hints");
   const [dictionary, corpus] = await Promise.all([readPackManifest(ja), readPackManifest(tatoeba)]);
   if (dictionary.id !== "ja" || corpus.id !== "tatoeba") throw new Error("Expected ja and Tatoeba packs");
   const grammar = JSON.parse(await readFile(values.grammar, "utf8")) as Point[];
@@ -77,7 +80,8 @@ async function main() {
       LEFT JOIN sample_sentence_hidden h ON h.sentence_id = e.id
       WHERE s.id = ANY(${sample.map(({ id }) => id)}::int[]) AND h.sentence_id IS NULL
       GROUP BY s.id, s.source_id, s.source_ref, s.text, s.author, s.license`;
-    const hints = await analyzerHints(values.hints, chosen);
+    const hints = values["snapshot-hints"]
+      ? await snapshotHints(values["snapshot-hints"], chosen) : await analyzerHints(values.hints, chosen);
     const byId = new Map(chosen.map(({ id, ...row }) => [id, row]));
     const samples = sample.map(({ id }): Sample => {
       const sentence = byId.get(id)!;

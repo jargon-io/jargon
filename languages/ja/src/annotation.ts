@@ -80,7 +80,7 @@ export function candidates(sample: Sample, { spellings, longest }: ReturnType<ty
   return [...result.values()].sort((a, b) => a.entry < b.entry ? -1 : a.entry > b.entry ? 1 : 0);
 }
 
-export function tokenSpans(sample: Sample): Span[] {
+export function tokenSpans(sample: Pick<Sample, "corpus" | "sourceRef" | "text" | "tokens">): Span[] {
   let end = 0;
   if (sample.tokens.map(({ surface }) => surface).join("") !== sample.text) {
     throw new Error(`Token surfaces do not reproduce ${sample.corpus}/${sample.sourceRef}`);

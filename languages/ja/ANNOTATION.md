@@ -190,13 +190,19 @@ Set `DATABASE_URL` and use absolute paths. `POINTS.json` lists the grammar
 points by `slug`, `pattern` and `summary`. An optional `--hints` file supplies
 analyzer tokens as JSONL rows with `sourceRef`, `text` and `tokens`.
 The sampler reuses hints only for the same source reference and exact text.
-Other sentences use Japanese word boundaries from `Intl.Segmenter`.
+Otherwise, the sampler uses Japanese word boundaries from `Intl.Segmenter`.
+The Tatoeba pack has sentences and translations. Analyzer lemmas and lemma
+readings are supplied separately. Use `--snapshot-hints` with the analyzed
+[December 5, 2026 Tatoeba snapshot](https://github.com/jargon-io/jargon/releases/tag/tatoeba-2026-12-05)
+to load Lindera and UniDic tokens, including lemmas and lemma readings.
+This option requires an exact ID and text match for every selected sentence.
+Keep the original snapshot and its SHA-256 with the annotation inputs.
 The output keeps the selected sentence and translation credits and pins both
 pack hashes. A sample without gold rows can run with `--run annotator`.
 
 ```sh
 pnpm --filter @jargon/ja annotate:sample /packs/ja /packs/tatoeba /data/input.json \
-  --grammar /data/points.json --hints /data/tokens.jsonl --size 7000
+  --grammar /data/points.json --snapshot-hints /data/tatoeba-jpn-eng-2026-12-05.jsonl.gz --size 7000
 ```
 
 Keep the resulting JSONL records and their input. The records name the full

@@ -27,6 +27,12 @@ unrecognized license. It removes links to skipped sentences and includes an
 English sentence only when it translates an included Japanese sentence. A
 Japanese sentence can have zero English translations.
 
+The base pack excludes marked sentences, their links, and English translations
+linked only to a marked sentence. To build the opt-in pack as well, run
+`pnpm pack:tatoeba ./pack-tatoeba ./pack-tatoeba-explicit` and load both.
+See [the review process](moderation/README.md) and
+[pack options](../../docs/packs.md#explicit-sentences).
+
 ## Refresh the snapshot
 
 Install `bzip2` and run this command from the repository root.
@@ -46,7 +52,9 @@ HTTP server that serves the same `jpn/` and `eng/` paths with the original
 `Last-Modified` dates. The pack uses the exported sentences and translations
 without tokenization.
 
-The command prints the snapshot's path and SHA-256. Publish that gzip as a
+The command prints the snapshot's path and SHA-256. Complete
+[explicit sentence review](moderation/README.md) for the new snapshot.
+Publish that gzip as a
 GitHub release asset under `tatoeba-<yyyy-mm-dd>`. Credit Tatoeba and its
 contributors in the release notes, and include the export date and licenses.
 In [`pin.ts`](src/pin.ts), set `release` to that date, set

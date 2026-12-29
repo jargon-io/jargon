@@ -129,6 +129,10 @@ importers:
       '@jargon/build':
         specifier: workspace:*
         version: link:../../packages/build
+    devDependencies:
+      '@jargon/db':
+        specifier: workspace:*
+        version: link:../../packages/db
 
   languages/ja:
     dependencies:

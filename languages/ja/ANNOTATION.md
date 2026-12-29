@@ -66,6 +66,10 @@ position in `sentences`. The answer may omit sentences a worker could not finish
 The queue commands take `--input` and `--out`. Use the same pinned input file
 and queue directory across invocations. Add `--gold-only` to each command when
 the queue is scoped to the gold rows.
+Use `--split development` or `--split held-out` with a separate queue for each
+split. The command sorts SHA-256 sentence keys after applying `--gold-only` and
+assigns the first half, rounded up, to development. `check` uses the batch's
+keys directly.
 
 - `claim [--batch-size N]` writes one batch file and prints its path and ID.
   Workers can claim concurrently from the same queue on a shared filesystem.

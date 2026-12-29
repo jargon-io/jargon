@@ -1,166 +1,239 @@
 # Check a language's annotations
 
-Run one round on a small, frozen sample. Use the Node and pnpm versions in
-[AGENTS.md](../AGENTS.md) and run `pnpm install` at the repo root. In the commands
-below, `LANGUAGE` is the language package name (for example, `ja`) and file
-paths are absolute. Use Bash and keep the run files outside the checkout.
+1. Find faults by comparing independent answers and spot-checking agreements.
+2. Count one cause on a frozen development sample.
+3. Fix the cause with one general change.
+4. Score two baseline runs and the change on held-out sentences.
+5. Stop when the change passes or the round reaches a known limit.
 
-### 1. Pin the sample and its answers
+A model judges the language. Code only moves rows. Pin the model's answer as a
+file. Turn a fault into a gold case. Keep specific words and sentences out of
+code. A second rule written to repair the first is a sign to stop.
 
-Save the input, translations, candidate dictionary version, grammar catalogue,
-sentence keys, and attribution. Choose common words with examples first.
-Include contrasting uses of the same spelling and expressions with parts.
-Freeze development and held-out keys before reading answers. Use development
-to choose and count faults. Open the held-out answers after the fix is frozen.
+Use Bash at the repo root. Set `LANGUAGE` to the language package name,
+`INPUT` to its pinned sample JSON, and `WORK` to a directory outside the repo.
+Use absolute paths. Install dependencies as described in [AGENTS.md](../AGENTS.md).
 
-For a fresh run, prepare `INPUT` in the format in the language's annotation
-guide. Include the sample metadata, analyzer tokens, lexicon and grammar.
-Keep sense order and entry IDs from the pinned source. Run this command on
-the same input for each vendor, with a new `QUEUE` for each.
+### 1. Find faults
+
+Start with at least 200 distinct sentences for a decision, about 100 per split.
+Use a smaller sample for discovery. Include common words, contrasting senses,
+and expressions with parts. Pin source and translation credits, candidate
+dictionary, grammar catalogue and sample keys in the language's annotation
+input format. Keep held-out judgments sealed until the fix is frozen.
+
+Run the file queue on development with two different model vendors and a
+separate `QUEUE` per run. Use the same input for both. Set `SPLIT=development`.
+Build `scope` again when changing the queue, input or split.
 
 ```sh
-pnpm --filter "@jargon/$LANGUAGE" annotate:batch claim --input "$INPUT" --out "$QUEUE"
+batch() { pnpm --silent --filter "@jargon/$LANGUAGE" annotate:batch "$@"; }
+scope=(--input "$INPUT" --out "$QUEUE" --split "$SPLIT")
+batch claim "${scope[@]}"
+batch check --input "$INPUT" --batch "$BATCH" --answer "$ANSWER"
+batch import "${scope[@]}" --batch-id "$ID" --answer "$ANSWER"
+batch records "${scope[@]}" > "$RECORDS"
 ```
 
-The claim prints a batch path and ID. Give each model only its batch, then
-check, import and export its answers as described in the
-[file workflow](../languages/ja/ANNOTATION.md#work-from-files). Use at least
-two different vendors. Save the model IDs, prompts, raw answers and dropped
-fields. A paid or subscription route stays within the contributor's budget.
-This step is done when both exports contain the same sentence keys, or the
-missing keys are recorded.
+`claim` prints the batch path and ID. Send the batch's messages and schema to
+the model. Save its answer with the batch metadata, full model ID and route.
+`check` and `import` list accepted, rejected and repaired answers. Repeat until
+both exports have the same keys or the missing keys are recorded. Pin the
+input, prompt, model settings, raw answers and exports.
 
-For a Japanese replay, set `LANGUAGE=ja`. Download and unpack the
-[public annotation sample](https://github.com/jargon-io/jargon/releases/tag/annotation-sample-2026-12-28)
-and verify `SHA256SUMS` with `shasum -a 256 -c SHA256SUMS` in the extracted
-directory. Set `SAMPLE` to its absolute path. Freeze the first 45 of the 90
-sorted keys for development.
+Set `LEFT` and `RIGHT` to the development exports.
 
 ```sh
-node --input-type=module - "$SAMPLE" "$WORK" <<'JS'
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-const [sample, work] = process.argv.slice(2)
-const rows = (name) => readFileSync(`${sample}/${name}.jsonl`, "utf8")
-  .trim().split("\n").map((line) => JSON.parse(line))
-const keys = rows("gold-1").map(({ key }) => key).sort()
-const development = new Set(keys.slice(0, 45))
-mkdirSync(`${work}/development`, { recursive: true })
-for (const name of ["gold-1", "gold-2", "gold-3", "annotator"]) {
-  const subset = rows(name).filter(({ key }) => development.has(key))
-  writeFileSync(`${work}/development/${name}.jsonl`, subset.map((row) => JSON.stringify(row)).join("\n") + "\n")
+pnpm --silent --filter "@jargon/$LANGUAGE" annotate:disagreements \
+  --left "$LEFT" --right "$RIGHT" > "$WORK/differences.json"
+```
+
+Inspect the paired count, missing keys and competing labels by field. Join
+samples to the pinned dictionary, translations and source credits. Check some
+agreements too. Both models can miss the same occurrence, and an expression
+and its parts can both be valid. For a display fault, use `pnpm dev` with the
+[fixture](../AGENTS.md#web) or [load the matching packs](packs.md#load-built-packs).
+Save the evidence and the first cause worth counting.
+
+### 2. Count one cause
+
+Use the current annotator's records as the baseline. Export a development run
+if neither vendor supplied it. Freeze a query over baseline and source rows.
+Distinguish missing candidates,
+wrong choices, source errors and display errors. Count across the whole
+development split, including agreements. The [worked query](#worked-japanese-example)
+prints the eligible count, the fault count and the matching keys and spans.
+
+Blind a fresh judge to the answer origins. Mix at least two known correct and
+two known wrong controls into each judged field. Use fluent review or published
+examples for the key. Ask for `correct`, `wrong` or `unclear` with source evidence.
+Require every control to match. Count abstentions as misses. Save the
+verdicts and control scores. Leave fields with failed controls unresolved.
+Mark every judgment a person has yet to check with `humanChecked: false`.
+
+### 3. Fix the cause
+
+Correct source data, improve candidate retrieval, or clarify a general prompt
+instruction. Use one change. Record a cause that needs a special rule as a known
+limit. Add verified or provisional development cases with source credits to the
+language's gold set. Keep those cases out of the frozen held-out reference.
+
+Repeat `batch claim`, `check`, `import` and `records` with the changed input or
+prompt and a fresh queue. Hold the sentence keys, model and other settings
+fixed. Re-run the count query. Freeze the fix before opening held-out judgments.
+
+### 4. Score held-out results
+
+Set `SPLIT=held-out`. Run the file workflow with separate queues for two
+independent calls of the unchanged baseline (`before-a`, `before-b`) and one
+call of the frozen change (`after`). Use the original checkout and input for
+the baseline calls. Keep the model and settings fixed except for the change
+under test. Save their exports as
+`$WORK/{before-a,before-b,after}.jsonl`.
+
+Use the same `GOLD` file for all three scores. Use the language's
+[per-field gold format](../packages/annotate/src/score.ts) with held-out keys
+marked `held-out`. Record independent judgments and leave uncertain positions
+open. Use a reference independent of the tested answers.
+
+```sh
+for run in before-a before-b after; do
+  pnpm --silent --filter "@jargon/$LANGUAGE" annotate:score \
+    --gold "$GOLD" --records "$WORK/$run.jsonl" > "$WORK/$run.score.json"
+done
+```
+
+Read `heldOut` coverage, each field's `correct/total`, and grammar recall for
+partial grammar keys. Rerun the frozen cause query on the same eligible
+held-out occurrences. Record denominators, missing keys and sparse fields.
+
+### 5. Stop
+
+Compare the three score files. For each field, use the absolute difference
+between the two baseline fractions as the noise allowance. A field regresses
+only if its fraction falls below `before-a` by more than that allowance. A
+field with zero reviewed items supplies no evidence. Treat sparse fields or
+too few occurrences of the target cause as inconclusive and enlarge the
+sample if the budget allows.
+
+Keep the fix when held-out omissions or errors for the cause fall, coverage
+holds on the same keys, and no measured field regresses beyond its allowance.
+Otherwise stop and record the limit. Stop at the budget or when the next change needs an
+exception. The PR links the pinned inputs, records and source evidence. Give
+the cause query, before and after counts and denominators, all five held-out
+field scores, coverage, model IDs, control scores and remaining limits.
+
+## Worked Japanese example
+
+Replay the [public annotation sample](https://github.com/jargon-io/jargon/releases/tag/annotation-sample-2026-12-28).
+Unpack it at `SAMPLE` and verify its checksums. The archive holds 90 sentences
+answered by three independent vendors, a baseline and a revised run. It
+records the model, lexicon and prompt IDs. The exact historical prompts and
+candidate lists are unavailable.
+
+```sh
+LANGUAGE=ja
+(cd "$SAMPLE" && shasum -a 256 -c SHA256SUMS)
+sample_records() {
+  node --input-type=module -e '
+    import { rows, splitSentenceKeys } from "./packages/annotate/src/index.ts";
+    const [roster, file, split] = process.argv.slice(1);
+    const keys = new Set(splitSentenceKeys([...rows(roster)].map(row => row.key))[split]);
+    for (const row of rows(file)) if (keys.has(row.key)) console.log(JSON.stringify(row));
+  ' "$SAMPLE/gold-1.jsonl" "$1" "$2"
 }
-writeFileSync(`${work}/development.keys`, [...development].join("\n") + "\n")
-writeFileSync(`${work}/held-out.keys`, keys.slice(45).join("\n") + "\n")
-JS
+mkdir -p "$WORK/development"
+for file in gold-1 gold-3 annotator; do
+  sample_records "$SAMPLE/$file.jsonl" development > "$WORK/development/$file.jsonl"
+done
+pnpm --silent --filter "@jargon/$LANGUAGE" annotate:disagreements \
+  --left "$WORK/development/gold-1.jsonl" --right "$WORK/development/gold-3.jsonl" \
+  > "$WORK/differences.json"
 ```
 
-Use `$WORK/development/gold-1.jsonl` for `LEFT` and the matching
-`gold-3.jsonl` for `RIGHT`. Use the development `annotator.jsonl` as the
-baseline and join `$SAMPLE/attribution.jsonl` for evidence. The release contains
-saved answers. Exact historical prompts and candidate lists require their
-original input, which this release omits.
+The query found baseline dictionary links with the same span, entry and sense
+in both independent exports. It kept matching `prt` senses in pinned JMdict
+that have a grammar point in [the particle map](../languages/ja/particle-points.json).
+Run the same predicate on before and after records. Freeze eligibility from
+the baseline. Count overlapping spans, dropped grammar and missing records
+apart from omissions. Every linguistic judgment here has `humanChecked: false`.
 
-### 2. Find and count one cause
+Download the [pinned JMdict archive](https://github.com/scriptin/jmdict-simplified/releases/download/3.6.2%2B20261201004531/jmdict-eng-3.6.2%2B20261201004531.json.tgz)
+to `JMDICT`. Verify it against the [dictionary pin](../languages/ja/src/dictionary/pins.ts)
+and extract `jmdict-eng-3.6.2.json` to `WORK`. Save this query as `$WORK/count-particles.py`.
+
+```python
+import json, sys, unicodedata
+from collections import Counter
+from pathlib import Path
+
+def keyed(path): return {row["key"]: row for row in map(json.loads, Path(path).open())}
+def units(nodes):
+    for unit in nodes:
+        yield unit
+        yield from units(unit.get("children", []))
+
+def links(row):
+    dropped = {tuple(f["span"]) for f in row.get("dropped", []) if f["kind"] == "sense"}
+    return {(tuple(u["span"]), u["entry"], str(u["sense"])) for u in units(row["annotation"]["units"])
+            if u.get("entry") and u.get("sense") and tuple(u["span"]) not in dropped}
+
+def kana(text):
+    return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c
+                   for c in unicodedata.normalize("NFKC", text))
+
+def result(row, point, a, b):
+    if row is None: return "missing-record"
+    spans = [g["spans"] for g in row["annotation"]["grammar"] if g["point"] == point]
+    if [[a, b]] in spans: return "exact"
+    if any(f["kind"] == "grammar" for f in row.get("dropped", [])): return "unknown"
+    if any(s < b and a < e for group in spans for s, e in group): return "overlap"
+    return "omitted"
+
+left, right, baseline, answers = map(keyed, sys.argv[1:5])
+mapping, dictionary = (json.loads(Path(path).read_text()) for path in sys.argv[5:])
+words = {f"jmdict/{word['id']}": word for word in dictionary["words"]}
+rows = []
+for key, before in baseline.items():
+    text = before["annotation"]["text"]
+    for (a, b), entry, sense in sorted(links(before) & links(left[key]) & links(right[key])):
+        point = mapping.get(entry, {}).get(sense)
+        if point is None: continue
+        word = words[entry]
+        forms = {kana(form["text"]) for kind in ("kana", "kanji") for form in word[kind]}
+        if kana(text[a:b]) in forms and "prt" in word["sense"][int(sense) - 1]["partOfSpeech"]:
+            rows.append(dict(key=key, span=[a, b], point=point, humanChecked=False,
+                             result=result(answers.get(key), point, a, b)))
+print(json.dumps(dict(eligible=len(rows), counts=Counter(r["result"] for r in rows), rows=rows)))
+```
+
+After freezing the query, compare both archive runs on both splits. Join
+`attribution.jsonl` by `key` for the source sentence and translation.
 
 ```sh
-pnpm --silent --filter "@jargon/$LANGUAGE" annotate:disagreements --left "$LEFT" --right "$RIGHT" > "$WORK/differences.json"
+printf '%s  %s\n' 7cfd77275c340adce8bd71041a6f5d36a3f27c8b459f7a650c8f74b87ce0c5c1 "$JMDICT" | shasum -a 256 -c -
+tar -xzf "$JMDICT" -C "$WORK" jmdict-eng-3.6.2.json
+for split in development held-out; do
+  mkdir -p "$WORK/$split"
+  for file in gold-1 gold-3 annotator; do
+    sample_records "$SAMPLE/$file.jsonl" "$split" > "$WORK/$split/$file.jsonl"
+  done
+  sample_records "$SAMPLE/annotator-2/annotator.jsonl" "$split" > "$WORK/$split/after.jsonl"
+  for run in annotator after; do
+    python3 "$WORK/count-particles.py" "$WORK/$split/gold-1.jsonl" \
+      "$WORK/$split/gold-3.jsonl" "$WORK/$split/annotator.jsonl" "$WORK/$split/$run.jsonl" \
+      languages/ja/particle-points.json "$WORK/jmdict-eng-3.6.2.json" > "$WORK/$split/$run.count.json"
+  done
+done
+for file in annotator annotator-2/annotator; do
+  pnpm --silent --filter "@jargon/$LANGUAGE" annotate:score --gold-runs "$SAMPLE" \
+    --records "$SAMPLE/$file.jsonl" > "$WORK/${file//\//-}.score.json"
+done
 ```
 
-`paired` counts shared sentences. `onlyLeft` and `onlyRight` list missing
-answers. Inspect `differences` by field. Each row gives
-the sentence, spans, surfaces and competing labels. A dropped label is
-unknown. A complete expression and its parts can both be valid.
-For a baseline score during discovery, run the step 4 command with the
-development reference and records and read `allGold`. In the replay, set
-`gold=(--gold-runs "$WORK/development")` for this score.
-
-- For entry and sense faults, join on the sentence key to its translation.
-  Check the exact sense and its restrictions in the pinned dictionary. Compare
-  conflicting uses of a spelling and look for entries that never get linked.
-  A translation can omit meaning, so count suspicion only after checking the
-  original sentence and competing entries.
-- Start the fixture site with `pnpm dev` after starting
-  [Postgres with pgvector](../AGENTS.md#web), or
-  [load the corpus packs](packs.md#load-built-packs) and serve that dataset.
-  Open common-word and sentence pages from search. If the fixture lacks a
-  page, try the [public site](https://jargon.io) and record its dataset
-  separately. Give a strong model the built pages and source records. Ask
-  which examples link to an unrelated meaning and which distinct meanings
-  lack examples. Record page URLs, dataset, sample size and missing pages.
-
-Write a predicate that identifies the cause without naming a word or a
-sentence. Run it across the development sample, including unanimous answers.
-Keep the count, denominator and evidence per occurrence. Distinguish a
-missing candidate, a wrong choice among available candidates, a source
-problem and a display error. Keep the exact count command so it can run on
-both record files. For a local Node query, run
-`node "$WORK/count-cause.mjs" "$RECORDS" "$KEYS"` with the same key list.
-The output gives matching occurrences, eligible occurrences and source keys.
-
-### Check the judge
-
-Shuffle independently confirmed correct and incorrect controls into the
-review rows. Use a fluent reader's labels or unambiguous published examples
-with their dictionary senses and translations. Include controls from each
-field you judge. Give a fresh model rows with an ID, field, source text,
-translation, spans, proposed annotation and source evidence. Keep the answer
-key and origins in a separate file. Ask for the ID, `correct`, `wrong` or
-`unclear`, and the evidence for each verdict. Compare with the key. Report
-correct verdicts over total controls by label and field. Count abstentions
-as missed controls.
-
-Set the pass bar before asking the judge. For a small check, use at least two
-correct and two incorrect controls per field and require all four verdicts.
-Leave the field unresolved if controls fail or evidence or a judge is
-unavailable. Two vendor answers can agree and still be wrong. In the review
-and gold records, use `humanChecked: false` for every answer that a person
-has yet to check. This includes judgments grounded in a published source.
-
-### 3. Make one general fix
-
-Change source data when it is wrong, the candidate selection when the right
-choice is unavailable, or the prompt when the model has the right choice and
-misses it. Keep specific words and sentences out of code. Record any cause
-that needs a special-case rule as a known limit. Add reviewed development
-cases to the gold set with source attribution and verification status.
-
-Re-run step 1 with the patched input or prompt and a new queue. Keep the
-model, evaluation keys and other settings fixed. Export the changed records.
-
-```sh
-pnpm --silent --filter "@jargon/$LANGUAGE" annotate:batch records --input "$INPUT" --out "$QUEUE" > "$AFTER"
-```
-
-In the replay, freeze the cause query and use
-`$SAMPLE/annotator-2/annotator.jsonl` as the changed records. Compare the
-historical runs by their recorded model, prompt and lexicon IDs. Exact
-settings for both calls cannot be verified from the archive.
-
-### 4. Score again and stop
-
-```sh
-pnpm --silent --filter "@jargon/$LANGUAGE" annotate:score "${gold[@]}" --records "$RECORDS" > "$SCORE"
-```
-
-Run this for the baseline and the changed records with the same reference.
-Set `gold=(--gold "$GOLD")` for a per-field file. In the replay use
-`gold=(--gold-runs "$SAMPLE")` and the two full annotator files. The scorer
-builds majority gold from all three `gold-N.jsonl` model runs. The archived
-`report.json` and `gold.jsonl` cover the old unanimous reference.
-The checked-in
-`languages/ja/gold.jsonl` is a separate 60-sentence provisional reference
-for runs that cover those sentences. Match keys before scoring. Never grade a
-model against its own answer as the sole reference.
-
-Compare `heldOut` coverage and the `correct/total` fractions for segmentation,
-entry, sense, reading and grammar. For partial grammar keys report recall.
-Rerun the cause query on the same before and after cohort. Keep the fix when
-the cause count falls, coverage holds, and no scored held-out field gets
-worse. A field with zero reviewed items supplies no evidence. If one change
-misses that bar, uses up the budget or needs an exception, stop and record the
-limit.
-
-The pull request includes the cause and its query, before and after counts
-with denominators, held-out scores for all five fields, coverage, model IDs,
-control results and the limits that remain. Link the pinned inputs, records
-and source evidence. Label provisional judgments.
+The grammar omissions fell from 62/85 to 5/85 on development and from 57/80
+to 11/80 on held-out. Held-out grammar rose from 72/239 to 146/275. Reading
+went from 135/171 to 135/174, a drop of 1.36 percentage points with the same
+number correct. The archive has only one baseline and 45 held-out sentences.
+It shows the finding and the count. It cannot establish a noise allowance or a
+promotion decision.

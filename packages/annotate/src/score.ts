@@ -2,6 +2,13 @@ import { allUnits, type Span, compareSpans, hash, type DroppedField, type Fields
 
 export const fieldNames = ["segmentation", "entry", "sense", "reading", "grammar"] as const;
 export type Field = typeof fieldNames[number];
+
+export function splitSentenceKeys(keys: readonly string[]) {
+  const sorted = [...keys].sort();
+  const middle = Math.ceil(sorted.length / 2);
+  return { development: sorted.slice(0, middle), "held-out": sorted.slice(middle) };
+}
+
 type Count = { correct: number; total: number };
 type FieldValue = string | null | undefined;
 type Positions = Record<Field, Map<string, FieldValue>>;

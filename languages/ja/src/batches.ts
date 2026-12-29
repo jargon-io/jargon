@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { annotationOutputSchema, answerSchema, batchSchema, BatchQueue, hash, validateBatchAnswer } from "@jargon/annotate";
+import { annotationOutputSchema, answerSchema, batchSchema, BatchQueue, hash, splitSentenceKeys,
+  validateBatchAnswer } from "@jargon/annotate";
 import particlePoints from "../particle-points.json" with { type: "json" };
 import { prepare, type Input } from "./annotation.ts";
 import { readLookups } from "./annotation-records.ts";
@@ -10,7 +11,7 @@ const { positionals: [command], values } = parseArgs({
   options: {
     input: { type: "string" }, out: { type: "string" }, "gold-only": { type: "boolean" },
     "batch-size": { type: "string" }, batch: { type: "string" }, "batch-id": { type: "string" },
-    answer: { type: "string" }, "lookup-from": { type: "string" },
+    answer: { type: "string" }, split: { type: "string" }, "lookup-from": { type: "string" },
   },
 });
 
@@ -43,10 +44,18 @@ async function main() {
   const bytes = readFileSync(required("input"));
   const input = JSON.parse(bytes.toString()) as Input;
   const batch = command === "check" ? read(required("batch")) : undefined;
-  const samples = command === "check" ? batchSamples(input, batch)
+  let samples = command === "check" ? batchSamples(input, batch)
     : input.samples.filter(({ gold }) => !values["gold-only"] || gold);
   if ((command !== "check" && !samples.length) || new Set(samples.map(({ text }) => text)).size !== samples.length) {
     throw new Error("Expected distinct sample sentences");
+  }
+  const split = values.split;
+  if (split !== undefined) {
+    if (command === "check") throw new Error("Check reads the sentence keys from the batch file");
+    if (split !== "development" && split !== "held-out") throw new Error("Pass development or held-out to --split");
+    const keys = new Set(splitSentenceKeys(samples.map(({ text }) => hash(text)))[split]);
+    if (!keys.size) throw new Error(`No sentences in the ${split} split`);
+    samples = samples.filter(({ text }) => keys.has(hash(text)));
   }
   const lookup = values["lookup-from"] === undefined ? undefined : readLookups(values["lookup-from"], input);
   const prepared = prepare(input, samples, lookup?.lookups);

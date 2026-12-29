@@ -3,7 +3,7 @@ set -euo pipefail
 
 image=${1:?usage: scripts/check-pack-release.sh IMAGE RELEASE_DIRECTORY}
 packs=$(realpath "${2:?usage: scripts/check-pack-release.sh IMAGE RELEASE_DIRECTORY}/packs")
-pack_names=${JARGON_PACKS:-ja,kanjivg,kradfile,tatoeba}
+pack_names=${JARGON_PACKS:-ja,kanjivg,kradfile,tatoeba,tatoeba-annotations}
 : "${DATABASE_URL:?Set DATABASE_URL to an empty Postgres database}"
 
 docker run --rm --network host -e DATABASE_URL -e "JARGON_PACKS=$pack_names" \
@@ -23,6 +23,22 @@ for path in '/entry/jmdict/1000320' '/character/%E4%B8%80' '/sentence/tatoeba/12
   printf '%s %s\n' "$status" "$path"
   [[ $status == 200 ]]
 done
+
+if [[ ",${pack_names//[[:space:]]/}," == *,tatoeba-annotations,* ]]; then
+  word_path='/entry/jmdict/1157170?kind=sentence'
+  sentence_path='/sentence/tatoeba/165582'
+  word_page=$(curl --fail --silent --show-error --max-time 10 "$origin$word_path")
+  if [[ "$word_page" != *'href="/sentence/tatoeba/'* ]]; then
+    printf 'Tatoeba examples missing from %s\n' "$word_path" >&2
+    exit 1
+  fi
+  sentence_page=$(curl --fail --silent --show-error --max-time 10 "$origin$sentence_path")
+  if [[ "$sentence_page" != *'href="/entry/jmdict/1157170"'* ]]; then
+    printf 'Annotated word link missing from %s\n' "$sentence_path" >&2
+    exit 1
+  fi
+  printf 'Tatoeba examples and annotated word links found on %s and %s\n' "$word_path" "$sentence_path"
+fi
 
 if [[ ",${pack_names//[[:space:]]/}," == *,embeddings,* ]]; then
   page=$(curl --fail --silent --show-error --max-time 10 "$origin/models/embeddings")

@@ -3,7 +3,10 @@ import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { gunzipSync } from "node:zlib";
 import { allUnits, hash, isFullModelId, validate, type Annotation } from "@jargon/annotate";
-import { buildPack, CopyRows, insertSource, readPackManifest, stagePackTable, tatoebaExcludedRefs, type Db, type PackManifest } from "@jargon/build";
+import {
+  buildPack, CopyRows, insertSource, packContentHash, packCopySuffix, readPackManifest, stagePackTable,
+  tatoebaExcludedRefs, type Db, type PackManifest,
+} from "@jargon/build";
 import { kanaKey, type Input } from "./annotation.ts";
 
 const license = "CC-BY-SA-4.0";
@@ -15,10 +18,16 @@ const kanaOnly = /^[\u3041-\u309f\u30a1-\u30ff]+$/u;
 const tokenColumns = ["source_id", "sentence_id", "position", "surface", "reading", "lexeme_id"] as const;
 const spanColumns = ["source_id", "sentence_id", "position", "length", "lexeme_id"] as const;
 const senseColumns = ["source_id", "sentence_id", "position", "length", "sense_id"] as const;
+const annotationTables = {
+  ja: ["lexeme", "sense", "gloss", "reading", "written_form"],
+  tatoeba: ["sentence", "sentence_hidden", "translation"],
+} as const;
+type Dependency = keyof typeof annotationTables;
 
 type Record = { key: string; annotation: Annotation };
+type AnalyzerInput = Pick<Input, "dataset" | "samples">;
 
-function readRecords(input: Buffer, dictionary: PackManifest): Annotation[] {
+function readRecords(input: Buffer): Annotation[] {
   const seen = new Set<string>();
   let producer: string | undefined;
   const records = input.toString("utf8").trimEnd().split("\n").map((line, i) => {
@@ -27,8 +36,9 @@ function readRecords(input: Buffer, dictionary: PackManifest): Annotation[] {
       throw new Error(`Invalid or duplicate sentence key on line ${i + 1}`);
     }
     const { by } = annotation;
-    if (!isFullModelId(by?.model) || typeof by.prompt !== "string" || !by.prompt || by.lexicon !== `ja@${dictionary.contentHash}`) {
-      throw new Error(`Line ${i + 1} needs a full model ID, a prompt version and the exact ja pack hash`);
+    if (!isFullModelId(by?.model) || typeof by.prompt !== "string" || !by.prompt ||
+        typeof by.lexicon !== "string" || !/^ja@[0-9a-f]{64}$/u.test(by.lexicon)) {
+      throw new Error(`Line ${i + 1} needs a full model ID, a prompt version and a ja pack hash`);
     }
     const now = JSON.stringify([by.prompt, by.lexicon, by.route, by.grammarRule]);
     producer ??= now;
@@ -37,6 +47,22 @@ function readRecords(input: Buffer, dictionary: PackManifest): Annotation[] {
     return { ...validate(annotation, annotation.text), by, text: annotation.text };
   });
   return records;
+}
+
+function checkDependency(id: Dependency, current: PackManifest, expected: string, original?: PackManifest) {
+  if (current.contentHash === expected) return;
+  if (!original) throw new Error(`Expected the original ${id} manifest at ${expected}`);
+  const { contentHash, ...content } = original;
+  if (contentHash !== expected || packContentHash(content) !== expected) {
+    throw new Error(`Expected the original ${id} manifest at ${expected}`);
+  }
+  for (const table of annotationTables[id]) {
+    const file = table + packCopySuffix;
+    // Packs omit COPY files for empty tables, including sentence_hidden.
+    if (current.files[file] !== original.files[file]) {
+      throw new Error(`Annotation dependency ${id} differs in the ${table} table`);
+    }
+  }
 }
 
 async function stageDependencies(db: Db, ja: string, dictionary: PackManifest, tatoeba: string, corpus: PackManifest) {
@@ -52,16 +78,22 @@ async function stageDependencies(db: Db, ja: string, dictionary: PackManifest, t
 }
 
 export async function writeAnnotationPack(
-  url: string, output: string, ja: string, tatoeba: string, input: Buffer, distribution = "", analyzerInput?: Input,
+  url: string, output: string, ja: string, tatoeba: string, input: Buffer, distribution = "", analyzerInput?: AnalyzerInput,
+  originals?: Partial<{ [P in Dependency]: PackManifest }>,
 ) {
   const [dictionary, corpus] = await Promise.all([readPackManifest(ja), readPackManifest(tatoeba)]);
   if (dictionary.id !== "ja" || corpus.id !== "tatoeba" || dictionary.rowCounts.sentence ||
       corpus.rowCounts.lexeme || corpus.rowCounts.sense || corpus.rowCounts.sentence_token) {
     throw new Error("Expected separate ja dictionary and unannotated Tatoeba sentence packs");
   }
-  const records = readRecords(input, dictionary);
-  const dataset = `${dictionary.id}@${dictionary.contentHash}/${corpus.id}@${corpus.contentHash}`;
-  if (analyzerInput && analyzerInput.dataset !== dataset) throw new Error("Analyzer input names different dependency packs");
+  const records = readRecords(input);
+  const lexicon = records[0]!.by.lexicon;
+  checkDependency("ja", dictionary, lexicon.slice("ja@".length), originals?.ja);
+  if (analyzerInput) {
+    const dataset = /^(ja@[0-9a-f]{64})\/tatoeba@([0-9a-f]{64})$/u.exec(analyzerInput.dataset);
+    if (!dataset || dataset[1] !== lexicon) throw new Error("Analyzer input names different dependency packs");
+    checkDependency("tatoeba", corpus, dataset[2]!, originals?.tatoeba);
+  }
   const hints = new Map(analyzerInput?.samples.map((sample) => [sample.text, sample.tokens]));
   const inputHash = hash(input);
   const analyzerHash = analyzerInput && hash(JSON.stringify(analyzerInput.samples));
@@ -195,17 +227,25 @@ export async function writeAnnotationPack(
 
 async function main() {
   const { positionals: [output, ja, tatoeba, records], values } = parseArgs({
-    allowPositionals: true, options: { distribution: { type: "string" }, input: { type: "string" } },
+    allowPositionals: true, options: {
+      distribution: { type: "string" }, input: { type: "string" },
+      "original-ja-manifest": { type: "string" }, "original-tatoeba-manifest": { type: "string" },
+    },
   });
   const url = process.env.DATABASE_URL;
   if (!url || !output || !ja || !tatoeba || !records) {
     throw new Error("Set DATABASE_URL and pass OUTPUT JA_PACK TATOEBA_PACK ANNOTATIONS.jsonl[.gz]");
   }
+  if (values["original-tatoeba-manifest"] && !values.input) {
+    throw new Error("--original-tatoeba-manifest requires --input");
+  }
   const input = await readFile(records);
+  const readOriginal = async (path?: string) => path ? JSON.parse(await readFile(path, "utf8")) as PackManifest : undefined;
   await mkdir(dirname(output), { recursive: true });
   const { counts } = await writeAnnotationPack(url, output, ja, tatoeba,
     records.endsWith(".gz") ? gunzipSync(input) : input, values.distribution,
-    values.input ? JSON.parse(await readFile(values.input, "utf8")) as Input : undefined);
+    values.input ? JSON.parse(await readFile(values.input, "utf8")) as AnalyzerInput : undefined,
+    { ja: await readOriginal(values["original-ja-manifest"]), tatoeba: await readOriginal(values["original-tatoeba-manifest"]) });
   console.log(JSON.stringify(counts, null, 2));
 }
 

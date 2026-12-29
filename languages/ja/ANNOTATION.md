@@ -212,9 +212,22 @@ gives the download URL of the record file. Pass the saved sampler output
 as `--input` to use analyzer readings for exact token spans where the
 model's dictionary reading differs from the inflected surface.
 
+To rebuild the released sample, download the records, sampler and original pack manifests from the
+[annotation input release](https://github.com/jargon-io/jargon/releases/tag/tatoeba-annotations-2026-12-29).
+The sampler asset keeps the dataset identifier and the original sample rows
+for the 4,496 stored annotations.
+Run `sha256sum -c SHA256SUMS SHA256SUMS.manifests` beside the downloaded
+files and decompress the sampler with `gzip -d tatoeba-sampler-2026-12-29.json.gz`. Use the
+records' download URL as `--distribution` to reproduce the released
+pack's source row. The manifest records the dependency packs used in the build.
+
 ```sh
 pnpm --filter @jargon/ja annotate:pack /packs/tatoeba-annotations /packs/ja \
-  /packs/tatoeba /data/annotator.jsonl --input /data/input.json
+  /packs/tatoeba /data/tatoeba-annotations-2026-12-29.jsonl \
+  --input /data/tatoeba-sampler-2026-12-29.json \
+  --original-ja-manifest /data/ja-manifest.json \
+  --original-tatoeba-manifest /data/tatoeba-manifest.json \
+  --distribution https://github.com/jargon-io/jargon/releases/download/tatoeba-annotations-2026-12-29/tatoeba-annotations-2026-12-29.jsonl
 JARGON_PACKS=ja,tatoeba,tatoeba-annotations pnpm --filter @jargon/db dataset:load /packs
 ```
 

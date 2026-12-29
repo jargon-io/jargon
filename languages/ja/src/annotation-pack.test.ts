@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hash } from "@jargon/annotate";
-import { buildPack, insertSource } from "@jargon/build";
+import { buildPack, insertSource, readPackManifest } from "@jargon/build";
 import { connect, Dictionary, loadDataset } from "@jargon/db";
 import { expect, test } from "vitest";
 import { writeAnnotationPack } from "./annotation-pack.ts";
@@ -39,15 +39,20 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
   let dictionary: Dictionary | undefined;
   try {
     await admin`CREATE DATABASE ${admin(name)}`;
-    const words = await buildPack(url, ja, metadata("ja"), async (db) => {
+    const buildWords = (output: string, revision?: "added table" | "changed sense") => buildPack(url, output, metadata("ja"), async (db) => {
       await insertSource(db, source("jmdict"), { language: "ja", corpus: null });
       await db`INSERT INTO lexeme (id, source_id, source_ref, language) VALUES (10, 'jmdict', '1', 'ja')`;
       await db`INSERT INTO written_form (source_id, lexeme_id, position, text, script) VALUES ('jmdict', 10, 0, '猫', 'Jpan')`;
       await db`INSERT INTO reading (source_id, lexeme_id, position, language, system, text)
         VALUES ('jmdict', 10, 0, 'ja', 'kana', 'ねこ'), ('jmdict', 10, 1, 'ja', 'kana', 'キャット')`;
-      await db`INSERT INTO sense (id, source_id, lexeme_id, position) VALUES (40, 'jmdict', 10, 0)`;
+      await db`INSERT INTO sense (id, source_id, lexeme_id, position) VALUES (40, 'jmdict', 10, ${revision === "changed sense" ? 1 : 0})`;
       await db`INSERT INTO gloss (source_id, sense_id, position, language, text) VALUES ('jmdict', 40, 0, 'en', 'cat')`;
+      if (revision === "added table") {
+        await db`INSERT INTO lexeme_frequency (source_id, lexeme_id, scheme, value) VALUES ('jmdict', 10, 'fixture', 1)`;
+      }
     });
+    await buildWords(ja);
+    const words = await readPackManifest(ja);
     const sentences = await buildPack(url, corpus, metadata("tatoeba"), async (db) => {
       await insertSource(db, source("tatoeba"), { language: null, corpus: "tatoeba" });
       await db`INSERT INTO sentence (id, source_id, source_ref, language, text, license) VALUES
@@ -82,10 +87,9 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
     ];
     const input = Buffer.from(storedRecords.map((annotation) => JSON.stringify({ key: hash(annotation.text), annotation })).join("\n"));
     await expect(writeAnnotationPack(url, annotations, ja, corpus,
-      Buffer.from(input.toString().replace(by.lexicon, `ja@${"0".repeat(64)}`)))).rejects.toThrow("exact ja pack hash");
-    const { manifest, counts } = await writeAnnotationPack(url, annotations, ja, corpus, input, "", {
+      Buffer.from(input.toString().replaceAll(by.lexicon, `ja@${"0".repeat(64)}`)))).rejects.toThrow("original ja manifest");
+    const analyzerInput: NonNullable<Parameters<typeof writeAnnotationPack>[6]> = {
       dataset: `ja@${words.contentHash}/tatoeba@${sentences.contentHash}`,
-      counts: [], sources: [], lexicon: [], grammar: [],
       samples: [{
         text: example, corpus: "tatoeba", sourceRef: "3", license, author: null, gold: false, translations: [],
         tokens: [
@@ -98,12 +102,21 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
           { surface: "ー", reading: "ー" }, { surface: "゛", reading: "ダクテン" }, { surface: "。", reading: null },
         ].map((token, position) => ({ ...token, position, pos: null, inflection: null })),
       }],
-    });
+    };
+    const extendedJa = join(directory, "extended-ja");
+    const changedJa = join(directory, "changed-ja");
+    const extendedWords = await buildWords(extendedJa, "added table");
+    await buildWords(changedJa, "changed sense");
+    await expect(writeAnnotationPack(url, annotations, changedJa, corpus, input, "", analyzerInput, { ja: words }))
+      .rejects.toThrow("ja differs in the sense table");
+    const { manifest, counts } = await writeAnnotationPack(url, annotations, extendedJa, corpus, input, "", analyzerInput, { ja: words });
     expect(counts).toEqual({ records: 5, annotated: 2, missingSentence: 1, missingEntry: 1, invalidReference: 1, grammarOmitted: 1, readingsOmitted: 1, words: 1 });
-    expect(manifest.dependencies.map(({ contentHash }) => contentHash)).toEqual([words.contentHash, sentences.contentHash]);
+    expect(extendedWords.files).toMatchObject(words.files);
+    expect(extendedWords.rowCounts.lexeme_frequency).toBe(1);
+    expect(manifest.dependencies.map(({ contentHash }) => contentHash)).toEqual([extendedWords.contentHash, sentences.contentHash]);
     expect(manifest.rowCounts).toEqual({ source: 2, producer: 2, sentence_token: 19, sentence_span: 2, sentence_sense: 8 });
 
-    const { id } = await loadDataset(url, [annotations, corpus, ja]);
+    const { id } = await loadDataset(url, [annotations, corpus, extendedJa]);
     dictionary = await Dictionary.open(url, { dataset: id });
     const annotated = await dictionary.sentence("tatoeba", "3");
     expect(annotated?.words).toMatchObject([

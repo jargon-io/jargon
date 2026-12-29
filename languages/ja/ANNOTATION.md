@@ -220,13 +220,6 @@ model's dictionary reading differs from the inflected surface.
 
 To rebuild the released sample, download the records, sampler and original pack manifests from the
 [annotation input release](https://github.com/jargon-io/jargon/releases/tag/tatoeba-annotations-2026-12-29).
-The sampler asset keeps the dataset identifier and the original sample rows
-for the 4,496 stored annotations. It preserves credits and analyzer tokens.
-To use these rows in a new annotation queue, use `annotate:sample` with the
-matching packs and a pinned grammar catalogue to produce the full input.
-For a fixed cohort, join the released sample rows to its keys by SHA-256 of
-the exact sentence text and replace the new input's `samples` with those
-rows. Record the selected counts and input checksum.
 Run `sha256sum -c SHA256SUMS SHA256SUMS.manifests` beside the downloaded
 files and decompress the sampler with `gzip -d tatoeba-sampler-2026-12-29.json.gz`. Use the
 records' download URL as `--distribution` to reproduce the released
@@ -249,6 +242,42 @@ readings where the text matches a dictionary form or an analyzer token. It resol
 `ja`, and skips and counts records for missing sentences, entries, senses or readings. The
 JSONL retains grammar occurrences for a pack with grammar points. The output
 prints record and coverage counts.
+
+### Reuse released sentence rows
+
+For a fresh queue, download the sampler and manifests from the
+[annotation input release](https://github.com/jargon-io/jargon/releases/tag/tatoeba-annotations-2026-12-29).
+Keep archived answers sealed. Verify the sampler against `SHA256SUMS` before
+decompressing it. It holds `dataset` and `samples`, including credits and
+analyzer tokens. The `lexicon` and `grammar` come from the new queue input.
+
+Get `ja` and `tatoeba` from [pack releases](../../docs/packs.md#release-packs)
+or build them from the pinned sources in [Data packs](../../docs/packs.md).
+Check the manifest `contentHash` values against the sampler's `dataset` or
+record which pins changed. Run `annotate:sample` as above with both packs,
+`--size 1` and a pinned grammar catalogue. The sampler exports the dictionary
+for the whole pack. The queue selects candidates for each sentence from it.
+The released sampler omits the historical grammar catalogue. For a fresh
+round, you can use the [fixture grammar](../../fixtures/README.md#sources-and-licenses)
+in the `POINTS.json` format above. It has 24 points and no summaries. Report
+that scope when scoring grammar.
+
+```sh
+node --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  const rows = readFileSync("fixtures/tables/grammar_point.copy", "utf8").trimEnd().split("\n");
+  const points = rows.map(row => {
+    const [, , slug, , pattern] = row.split("\t");
+    return { slug, pattern, summary: null };
+  });
+  console.log(JSON.stringify(points));
+' > /data/points.json
+```
+
+For a fixed cohort, compute each released row's key from its exact text.
+Require one match per cohort key before replacing `samples`. Keep the
+generated input's pack identifiers and update its sampled and gold counts.
+Record the selected keys and the new input checksum.
 
 ### Score nested expressions
 

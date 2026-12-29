@@ -25,15 +25,12 @@ input format. Keep held-out judgments sealed until the fix is frozen.
 
 When starting from an annotation export, get the matching queue input too.
 Use `languages/<LANGUAGE>/ANNOTATION.md` to assemble it from pinned public
-sources if needed. Match sentence rows by the SHA-256 of the exact text and
-keep their credits and analyzer tokens. Use fresh answers from the rebuilt
-input for both vendors if its pins differ from the archive.
-Read only keys and source text during setup. After `batch keys`, filter any
-archived answers to `development.keys` before opening them. Exclude any exposed
-key from the held-out decision and report it.
+sources if needed. Join on the SHA-256 of exact sentence text in a script and
+keep the credits and analyzer tokens. Inspect provenance separately from the
+answers. Use fresh answers from both vendors if the input pins differ.
 
 Run the file queue on development. Set `SPLIT=development`, `QUEUE` to the
-queue directory and `RECORDS` to the export's JSONL path.
+queue directory and `RECORDS` to a new JSONL path for its export.
 Build `scope` again when changing the queue, input or split.
 
 ```sh
@@ -47,7 +44,9 @@ batch import "${scope[@]}" --batch-id "$ID" --answer "$ANSWER"
 batch records "${scope[@]}" > "$RECORDS"
 ```
 
-Run `keys` once before opening answers. It prints the frozen key lists.
+Run `keys` once to save the frozen key lists. Before opening any archived
+answers, filter them to `$WORK/development.keys` as in the worked example.
+Report any held-out answer you saw during development and exclude its key.
 `claim` prints the batch path and ID. Send the batch's messages and schema to
 the model. Save its answer with the batch metadata, full model ID and route.
 Start with a single claim to verify that the model can return a complete answer.
@@ -120,6 +119,8 @@ Distinguish missing candidates, wrong choices, source errors and display errors.
 Count across the whole development split, including agreements. The
 [worked query](#worked-japanese-example)
 prints the eligible count, the fault count and the matching keys and spans.
+Confirm the fault in the current baseline before writing a fix. If it only
+appears in archived answers, count a different cause or stop.
 
 Blind a fresh judge to the answer origins. Mix at least two known correct and
 two known wrong controls into each judged field. Use fluent review or published

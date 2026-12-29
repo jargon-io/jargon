@@ -7,7 +7,7 @@ export function sentenceSplit(key: string) {
   return key[0]! < "8" ? "development" : "held-out";
 }
 
-// Keep the published scoring split for legacy gold runs.
+// Split the sorted sentence keys in half, rounding the development count up.
 export function splitSentenceKeysByRank(keys: readonly string[]) {
   const sorted = [...keys].sort();
   const middle = Math.ceil(sorted.length / 2);

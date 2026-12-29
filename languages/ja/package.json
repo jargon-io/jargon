@@ -11,6 +11,7 @@
     "annotate:word-parts": "node src/word-part-input.ts",
     "annotate:review": "node src/annotation-review.ts",
     "annotate:disagreements": "node src/disagreements-files.ts",
+    "annotate:lexicon-gaps": "node src/lexicon-gaps-files.ts",
     "annotate:score": "node src/score-files.ts",
     "typecheck": "tsc --project tsconfig.json"
   },

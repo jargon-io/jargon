@@ -1,6 +1,6 @@
 # Check a language's annotations
 
-1. Find faults by comparing independent answers and spot-checking agreements.
+1. Find faults by checking unlinked words, comparing independent answers and spot-checking agreements.
 2. Count one cause on a frozen development sample.
 3. Fix the cause with one general change.
 4. Score two baseline runs and the change on held-out sentences.
@@ -22,8 +22,7 @@ and expressions with parts. Pin source and translation credits, candidate
 dictionary, grammar catalogue and sample keys in the language's annotation
 input format. Keep held-out judgments sealed until the fix is frozen.
 
-Run the file queue on development with two different model vendors and a
-separate `QUEUE` per run. Use the same input for both. Set `SPLIT=development`.
+Run the file queue on development. Set `SPLIT=development`.
 Build `scope` again when changing the queue, input or split.
 
 ```sh
@@ -40,11 +39,25 @@ batch records "${scope[@]}" > "$RECORDS"
 Run `keys` once before opening answers. It prints the frozen key lists.
 `claim` prints the batch path and ID. Send the batch's messages and schema to
 the model. Save its answer with the batch metadata, full model ID and route.
-`check` and `import` list accepted, rejected and repaired answers. Repeat until
-both exports have the same keys or the missing keys are recorded. Pin the
-input, prompt, model settings, raw answers and exports.
+`check` and `import` list accepted, rejected and repaired answers. Repeat
+until the export covers the frozen keys or the missing keys are recorded.
+Pin the input, prompt, model settings, raw answers and exports.
 
-Set `LEFT` and `RIGHT` to the development exports.
+Run the lexicon check on the first development export.
+
+```sh
+pnpm --silent --filter "@jargon/$LANGUAGE" annotate:lexicon-gaps \
+  --input "$INPUT" --records "$RECORDS" > "$WORK/lexicon-gaps.json"
+```
+
+The report gives `matched` out of `unlinked` units, including parts of
+expressions. It lists matching surfaces by occurrence count, commonest first,
+with entry IDs and spans. Inspect the common matches. Check whether each
+entry was offered in the saved batch and fits the context. A form match is a
+lead for review. The check covers spans present in the export.
+
+Repeat the file workflow with a different model vendor, the same input and
+a separate queue. Set `LEFT` and `RIGHT` to the two development exports.
 
 ```sh
 pnpm --silent --filter "@jargon/$LANGUAGE" annotate:disagreements \
@@ -148,13 +161,12 @@ LANGUAGE=ja
 sample_records() {
   node --input-type=module -e '
     import { rows, splitSentenceKeysByRank } from "./packages/annotate/src/index.ts";
-    const [sample, file, split, output] = process.argv.slice(1);
+    const [sample, file, split] = process.argv.slice(1);
     const roster = new Set([1, 2, 3].flatMap(n =>
       [...rows(`${sample}/gold-${n}.jsonl`)].map(row => row.key)));
     const keys = new Set(splitSentenceKeysByRank([...roster])[split]);
-    if (output === "keys") for (const key of keys) console.log(key);
-    else for (const row of rows(file)) if (keys.has(row.key)) console.log(JSON.stringify(row));
-  ' "$SAMPLE" "$1" "$2" "${3:-records}"
+    for (const row of rows(file)) if (keys.has(row.key)) console.log(JSON.stringify(row));
+  ' "$SAMPLE" "$1" "$2"
 }
 mkdir -p "$WORK/development"
 for file in gold-1 gold-3 annotator; do
@@ -165,88 +177,36 @@ pnpm --silent --filter "@jargon/$LANGUAGE" annotate:disagreements \
   > "$WORK/differences.json"
 ```
 
-The query found baseline dictionary links with the same span, entry and sense
-in both independent exports. It kept matching `prt` senses in pinned JMdict
-that have a grammar point in [the particle map](../languages/ja/particle-points.json).
-The archive reports overlaps, dropped grammar and missing records alongside
-omissions. Every linguistic judgment here has `humanChecked: false`. The
-counts describe a cohort selected for having confirmed baseline links. The
-archive has one baseline, so use these counts to illustrate the diagnosis.
-
-Download the [pinned JMdict archive](https://github.com/scriptin/jmdict-simplified/releases/download/3.6.2%2B20261201004531/jmdict-eng-3.6.2%2B20261201004531.json.tgz)
-to `JMDICT`. Verify it against the [dictionary pin](../languages/ja/src/dictionary/pins.ts)
-and extract `jmdict-eng-3.6.2.json` to `WORK`. Save this query as `$WORK/count-particles.py`.
+The count joins baseline and independent links by sentence key. Each link
+is a `(span, entry, sense)` tuple. `points` maps entry and sense pairs to
+[particle grammar points](../languages/ja/particle-points.json).
+`particle_links` holds links whose surface matches a form and whose sense
+is `prt` in [pinned JMdict](../languages/ja/src/dictionary/pins.ts).
+`grammar` holds the scored run's single-span `(point, span)` pairs by key.
+Join `attribution.jsonl` by key for the source sentence and translation.
 
 ```python
-import json, sys, unicodedata
-from collections import Counter
-from pathlib import Path
-
-def keyed(path): return {row["key"]: row for row in map(json.loads, Path(path).open())}
-def units(nodes):
-    for unit in nodes:
-        yield unit
-        yield from units(unit.get("children", []))
-
-def links(row):
-    dropped = {tuple(f["span"]) for f in row.get("dropped", []) if f["kind"] == "sense"}
-    return {(tuple(u["span"]), u["entry"], str(u["sense"])) for u in units(row["annotation"]["units"])
-            if u.get("entry") and u.get("sense") and tuple(u["span"]) not in dropped}
-
-def kana(text):
-    return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c
-                   for c in unicodedata.normalize("NFKC", text))
-
-def result(row, point, a, b):
-    if row is None: return "missing-record"
-    spans = [g["spans"] for g in row["annotation"]["grammar"] if g["point"] == point]
-    if [[a, b]] in spans: return "exact"
-    if any(f["kind"] == "grammar" for f in row.get("dropped", [])): return "unknown"
-    if any(s < b and a < e for group in spans for s, e in group): return "overlap"
-    return "omitted"
-
-keys = Path(sys.argv[1]).read_text().splitlines()
-left, right, baseline, answers = map(keyed, sys.argv[2:6])
-mapping, dictionary = (json.loads(Path(path).read_text()) for path in sys.argv[6:])
-words = {f"jmdict/{word['id']}": word for word in dictionary["words"]}
-rows = []
-available = baseline.keys() & left.keys() & right.keys()
-missing_reference = sorted(set(keys) - available)
-for key in keys:
-    if key not in available: continue
-    before = baseline[key]
-    text = before["annotation"]["text"]
-    for (a, b), entry, sense in sorted(links(before) & links(left[key]) & links(right[key])):
-        point = mapping.get(entry, {}).get(sense)
-        if point is None: continue
-        word = words[entry]
-        forms = {kana(form["text"]) for kind in ("kana", "kanji") for form in word[kind]}
-        if kana(text[a:b]) in forms and "prt" in word["sense"][int(sense) - 1]["partOfSpeech"]:
-            rows.append(dict(key=key, span=[a, b], point=point, humanChecked=False,
-                             result=result(answers.get(key), point, a, b)))
-print(json.dumps(dict(eligible=len(rows), counts=Counter(r["result"] for r in rows),
-                      missingReference=missing_reference, rows=rows)))
+def count_omissions(keys, baseline, left, right, particle_links, points, grammar):
+    eligible = 0
+    omissions = []
+    for key in keys:
+        agreed = baseline[key] & left[key] & right[key]
+        for span, entry, sense in sorted(agreed & particle_links[key]):
+            point = points.get((entry, sense))
+            if point is None:
+                continue
+            eligible += 1
+            if (point, span) not in grammar[key]:
+                omissions.append(dict(key=key, span=span, point=point, humanChecked=False))
+    return {"eligible": eligible, "omitted": len(omissions), "rows": omissions}
 ```
 
-After freezing the query, compare both archive runs on both splits. Join
-`attribution.jsonl` by `key` for the source sentence and translation.
+The full count normalized dictionary forms, excluded dropped senses and
+reported overlaps, dropped grammar and missing records separately.
+The same eligible baseline links supply the denominator for both runs.
+Score both archive runs against the same gold exports.
 
 ```sh
-printf '%s  %s\n' 7cfd77275c340adce8bd71041a6f5d36a3f27c8b459f7a650c8f74b87ce0c5c1 "$JMDICT" | shasum -a 256 -c -
-tar -xzf "$JMDICT" -C "$WORK" jmdict-eng-3.6.2.json
-for split in development held-out; do
-  mkdir -p "$WORK/$split"
-  sample_records "$SAMPLE/gold-1.jsonl" "$split" keys > "$WORK/$split.keys"
-  for file in gold-1 gold-3 annotator; do
-    sample_records "$SAMPLE/$file.jsonl" "$split" > "$WORK/$split/$file.jsonl"
-  done
-  sample_records "$SAMPLE/annotator-2/annotator.jsonl" "$split" > "$WORK/$split/after.jsonl"
-  for run in annotator after; do
-    python3 "$WORK/count-particles.py" "$WORK/$split.keys" "$WORK/$split/gold-1.jsonl" \
-      "$WORK/$split/gold-3.jsonl" "$WORK/$split/annotator.jsonl" "$WORK/$split/$run.jsonl" \
-      languages/ja/particle-points.json "$WORK/jmdict-eng-3.6.2.json" > "$WORK/$split/$run.count.json"
-  done
-done
 for file in annotator annotator-2/annotator; do
   pnpm --silent --filter "@jargon/$LANGUAGE" annotate:score --gold-runs "$SAMPLE" \
     --records "$SAMPLE/$file.jsonl" > "$WORK/${file//\//-}.score.json"

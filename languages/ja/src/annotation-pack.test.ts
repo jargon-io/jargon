@@ -43,14 +43,14 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
       await db`INSERT INTO lexeme (id, source_id, source_ref, language) VALUES (10, 'jmdict', '1', 'ja')`;
       await db`INSERT INTO written_form (source_id, lexeme_id, position, text, script) VALUES ('jmdict', 10, 0, '猫', 'Jpan')`;
       await db`INSERT INTO reading (source_id, lexeme_id, position, language, system, text)
-        VALUES ('jmdict', 10, 0, 'ja', 'kana', 'ねこ')`;
+        VALUES ('jmdict', 10, 0, 'ja', 'kana', 'ねこ'), ('jmdict', 10, 1, 'ja', 'kana', 'キャット')`;
       await db`INSERT INTO sense (id, source_id, lexeme_id, position) VALUES (40, 'jmdict', 10, 0)`;
       await db`INSERT INTO gloss (source_id, sense_id, position, language, text) VALUES ('jmdict', 40, 0, 'en', 'cat')`;
     });
     const sentences = await buildPack(url, corpus, metadata("tatoeba"), async (db) => {
       await insertSource(db, source("tatoeba"), { language: null, corpus: "tatoeba" });
       await db`INSERT INTO sentence (id, source_id, source_ref, language, text, license) VALUES
-        (2, 'tatoeba', '2', 'ja', '猫。', ${license}), (3, 'tatoeba', '3', 'ja', '猫。', ${license}),
+        (2, 'tatoeba', '2', 'ja', '猫、ネコ、キャット。', ${license}), (3, 'tatoeba', '3', 'ja', '猫、ネコ、キャット。', ${license}),
         (4, 'tatoeba', '4', 'ja', '犬。', ${license}), (5, 'tatoeba', '5', 'en', 'An animal.', ${license}),
         (8, 'tatoeba', '8', 'en', 'Three cats.', ${license}),
         (7, 'tatoeba', '7', 'ja', '猫猫猫。', ${license}), (6, 'tatoeba', '6', 'ja', '猫！', ${license})`;
@@ -65,8 +65,11 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
           { ...part(0, 2), children: [part(0, 1), part(1, 2)] }, part(2, 3),
         ] }, { span: [3, 4], reason: "punctuation" },
       ], grammar: [] },
-      { by, text: "猫。", units: [{ span: [0, 1], entry: "jmdict/1", sense: 1, reading: "ねこ" }, { span: [1, 2], reason: "punctuation" }],
-        grammar: [{ point: "unavailable", spans: [[0, 1]] }] },
+      { by, text: "猫、ネコ、キャット。", units: [
+        { ...part(0, 1), reading: "ねこ" }, { span: [1, 2], reason: "punctuation" },
+        { ...part(2, 4), reading: "ねこ" }, { span: [4, 5], reason: "punctuation" },
+        { ...part(5, 9), reading: "キャット" }, { span: [9, 10], reason: "punctuation" },
+      ], grammar: [{ point: "unavailable", spans: [[0, 1]] }] },
       { by, text: "犬。", units: [{ span: [0, 1], entry: "jmdict/2" }, { span: [1, 2], reason: "punctuation" }], grammar: [] },
       { by, text: "猫！", units: [{ span: [0, 1], entry: "jmdict/1", sense: 7 }, { span: [1, 2], reason: "punctuation" }], grammar: [] },
       { by: { ...by, model: "test/model-3" }, text: "鳥。", units: [{ span: [0, 1], reason: "no-entry" }, { span: [1, 2], reason: "punctuation" }], grammar: [] },
@@ -74,16 +77,33 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
     const input = Buffer.from(storedRecords.map((annotation) => JSON.stringify({ key: hash(annotation.text), annotation })).join("\n"));
     await expect(writeAnnotationPack(url, annotations, ja, corpus,
       Buffer.from(input.toString().replace(by.lexicon, `ja@${"0".repeat(64)}`)))).rejects.toThrow("exact ja pack hash");
-    const { manifest, counts } = await writeAnnotationPack(url, annotations, ja, corpus, input);
+    const { manifest, counts } = await writeAnnotationPack(url, annotations, ja, corpus, input, "", {
+      dataset: `ja@${words.contentHash}/tatoeba@${sentences.contentHash}`,
+      counts: [], sources: [], lexicon: [], grammar: [],
+      samples: [{
+        text: "猫、ネコ、キャット。", corpus: "tatoeba", sourceRef: "3", license, author: null, gold: false, translations: [],
+        tokens: [
+          { surface: "猫", reading: "ネコ" }, { surface: "、", reading: null },
+          { surface: "ネコ", reading: "ネコ" }, { surface: "、", reading: null },
+          { surface: "キャット", reading: "キャット" }, { surface: "。", reading: null },
+        ].map((token, position) => ({ ...token, position, pos: null, inflection: null })),
+      }],
+    });
     expect(counts).toEqual({ records: 5, annotated: 2, missingSentence: 1, missingEntry: 1, invalidReference: 1, grammarOmitted: 1, readingsOmitted: 1, words: 1 });
     expect(manifest.dependencies.map(({ contentHash }) => contentHash)).toEqual([words.contentHash, sentences.contentHash]);
-    expect(manifest.rowCounts).toEqual({ source: 2, producer: 2, sentence_token: 6, sentence_span: 2, sentence_sense: 6 });
+    expect(manifest.rowCounts).toEqual({ source: 2, producer: 2, sentence_token: 10, sentence_span: 2, sentence_sense: 8 });
 
     const { id } = await loadDataset(url, [annotations, corpus, ja]);
     dictionary = await Dictionary.open(url, { dataset: id });
     const annotated = await dictionary.sentence("tatoeba", "3");
-    expect(annotated?.words).toMatchObject([{ sourceId: "jmdict", ref: "1", sense: { index: 0, by: "model" } }]);
-    expect(annotated?.tokens).toMatchObject([{ text: "猫", reading: "ねこ" }, { text: "。" }]);
+    expect(annotated?.words).toMatchObject([
+      { sourceId: "jmdict", ref: "1", positions: [0, 2, 4], sense: { index: 0, by: "model" } },
+    ]);
+    expect(annotated?.tokens).toMatchObject([
+      { text: "猫", reading: "ねこ" }, { text: "、" }, { text: "ネコ" }, { text: "、" }, { text: "キャット" }, { text: "。" },
+    ]);
+    expect(annotated?.tokens[2]?.reading).toBeUndefined();
+    expect(annotated?.tokens[4]?.reading).toBeUndefined();
     expect(annotated?.sources).toEqual(expect.arrayContaining([expect.objectContaining({ producer: expect.objectContaining({ model: by.model }) })]));
     expect((await dictionary.sentence("tatoeba", "2"))?.words).toEqual([]);
     expect((await dictionary.entry("jmdict", "1"))?.senses).toMatchObject([{ usage: { sentences: 2 } }]);

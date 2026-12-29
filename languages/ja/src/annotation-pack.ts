@@ -176,7 +176,8 @@ export async function writeAnnotationPack(
           const shown = reading && (surface === reading || word?.forms.includes(surface))
             ? reading : surfaces.get(unit.span.join(":"));
           if (reading && !shown) counts.readingsOmitted++;
-          rows.add("sentence_token", tokenColumns, source, sentence, position, surface, shown, word?.id);
+          const storedReading = shown && kanaKey(surface) === kanaKey(shown) ? undefined : shown;
+          rows.add("sentence_token", tokenColumns, source, sentence, position, surface, storedReading, word?.id);
         }
         if (sense !== undefined) rows.add("sentence_sense", senseColumns, source, sentence, position, length, sense);
         if (word) linked.add(word.id);

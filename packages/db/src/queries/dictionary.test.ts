@@ -249,9 +249,11 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
       { kind: "word", word: { ref: "two" } },
       { kind: "word", word: { ref: "pair" } },
     ]);
-    expect(sentence?.sources.map((source) => source.id)).toContain("compound-rule");
+    expect(sentence?.sources.filter((source) => source.id === "compound-rule")).toHaveLength(1);
     const onlySentences = await dictionary.sentence("examples", "a", { kind: "sentence" });
-    expect(onlySentences?.sources.map((source) => source.id)).not.toContain("compound-rule");
+    const sentenceSourceIds = onlySentences?.sources.map((source) => source.id);
+    expect(sentenceSourceIds).toContain("span-rule");
+    expect(sentenceSourceIds).not.toContain("compound-rule");
 
     const withCompound = await dictionary.sentence("examples", "b", { kind: "word" });
     expect(withCompound?.list?.items.filter((item) => item.relation === "builtFromPart")).toMatchObject([

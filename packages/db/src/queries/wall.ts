@@ -48,6 +48,7 @@ export interface Ranked {
   span?: boolean;
   /** One of a sentence's own parts, which its outline already shows: placed after every other item (`rankWall`). */
   part?: boolean;
+  compoundOnly?: boolean;
   /** How it ties to the node, when its kind on its page doesn't say: a grammar point that links the word, not one built on it. */
   relation?: NodeListRelation;
 }
@@ -182,8 +183,10 @@ export const score = (item: Pick<Ranked, "kind" | "level" | "tie">, page: keyof 
 /** An item with its `score`. */
 export const scored = <T extends Ranked>(item: T, page: keyof typeof prior): T & { score: number } => ({ ...item, score: score(item, page) });
 
-/** Best first: by score, then in its own list's order. */
-export const byScore = (a: { score: number; place: number }, b: { score: number; place: number }) => b.score - a.score || a.place - b.place;
+type Scored = Pick<Ranked, "place" | "compoundOnly"> & { score: number };
+/** Standalone uses first, then by score and position. */
+export const byScore = (a: Scored, b: Scored) =>
+  Number(!!a.compoundOnly) - Number(!!b.compoundOnly) || b.score - a.score || a.place - b.place;
 
 function placeAll<T extends Ranked>(items: T[], page: keyof typeof prior, limit: number, near: Nearness<T>): (T & { score: number })[] {
   const all = items.map((item) => scored(item, page));
@@ -213,7 +216,10 @@ function placeAll<T extends Ranked>(items: T[], page: keyof typeof prior, limit:
     while (at < queue.length && taken.has(queue[at]!)) at++;
     cursors.set(kind, at);
     const open: typeof all = [];
-    for (let i = at; i < queue.length && open.length < placementWindow; i++) if (!taken.has(queue[i]!)) open.push(queue[i]!);
+    for (let i = at; i < queue.length && open.length < placementWindow; i++) {
+      if (!!queue[i]!.compoundOnly !== !!queue[at]!.compoundOnly) break;
+      if (!taken.has(queue[i]!)) open.push(queue[i]!);
+    }
     return open;
   };
   while (placed.length < Math.min(limit, placementDepth, all.length)) {

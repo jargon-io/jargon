@@ -208,7 +208,20 @@ const lexemeLinks = (where = "true") =>
    UNION SELECT lexeme_id, sentence_id FROM sentence_span WHERE ${where}`;
 const sentenceLists = [
   laterCopies(lexemeLinks, "lexeme_id", "lexeme_copy"),
-  `CREATE UNLOGGED TABLE lexeme_sentence AS ${deduplicated(lexemeLinks(), "lexeme_id", "lexeme_copy")}`,
+  `CREATE UNLOGGED TABLE lexeme_sentence AS
+   WITH tokens AS (SELECT sentence_id, position, lexeme_id,
+     row_number() OVER (PARTITION BY sentence_id ORDER BY position) AS token_index
+     FROM sentence_token WHERE sentence_id IN (SELECT sentence_id FROM sentence_span)
+   ), spans AS (
+     SELECT p.sentence_id, p.lexeme_id, t.token_index, p.length FROM sentence_span p JOIN tokens t USING (sentence_id, position)
+   ), contained AS (SELECT u.lexeme_id, u.sentence_id, bool_and(p.lexeme_id IS NOT NULL) AS compound_only
+     FROM (SELECT sentence_id, lexeme_id, token_index, 1 AS length FROM tokens WHERE lexeme_id IS NOT NULL
+       UNION ALL SELECT * FROM spans) u
+     LEFT JOIN spans p ON p.sentence_id = u.sentence_id AND p.lexeme_id <> u.lexeme_id
+       AND p.length > u.length AND p.token_index <= u.token_index AND p.token_index + p.length >= u.token_index + u.length
+     GROUP BY u.lexeme_id, u.sentence_id)
+   SELECT l.*, coalesce(c.compound_only, false) AS compound_only
+   FROM (${deduplicated(lexemeLinks(), "lexeme_id", "lexeme_copy")}) l LEFT JOIN contained c USING (lexeme_id, sentence_id)`,
   `ALTER TABLE lexeme_sentence ADD PRIMARY KEY (lexeme_id, position)`,
   `CREATE UNLOGGED TABLE grammar_point_match_sentence AS ${listedGrammarExamples}`,
   `ALTER TABLE grammar_point_match_sentence ADD PRIMARY KEY (grammar_point_id, position)`,

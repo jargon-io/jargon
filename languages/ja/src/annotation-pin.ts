@@ -1,6 +1,4 @@
 export const annotationRelease = "tatoeba-annotations-2026-12-29";
-export const annotationDictionaryRelease: string | undefined =
-  "packs-49aa78f7b1fdae05ceb64a4d942c266f79d833223da3b05f38ccdf8fc0c7a2f8";
 const recordsFilename = `${annotationRelease}.jsonl`;
 
 export const annotationRecords = {

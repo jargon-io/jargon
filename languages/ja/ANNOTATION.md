@@ -212,7 +212,9 @@ pnpm --filter @jargon/ja annotate:pack /packs/tatoeba-annotations /packs/ja \
 JARGON_PACKS=ja,tatoeba,tatoeba-annotations pnpm --filter @jargon/db dataset:load /packs
 ```
 
-The builder uses the records' code-point spans as token boundaries and keeps
+The builder stores leaves as tokens and each linked parent as a span over
+its descendant tokens. Both can carry senses. Each sentence credits its
+record's model. The builder keeps
 readings where the text matches a dictionary form or an analyzer token. It resolves entries and one-based sense numbers against
 `ja`, and skips and counts records for missing sentences, entries, senses or readings. The
 JSONL retains grammar occurrences for a pack with grammar points. The output

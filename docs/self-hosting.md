@@ -46,10 +46,11 @@ After a crash or power loss, run
   `ja,kanjivg,kradfile,tatoeba,tatoeba-annotations,embeddings`. Set `OPENROUTER_API_KEY` on `web`,
   then [reload the dataset](#update). The default Compose setup serves text search.
   The pack adds a 241 MiB download. On a VM with 4 vCPUs (AMD Ryzen 7 4800U)
-  and 8 GiB RAM, a fresh load of `ja`, `kanjivg`, `kradfile` and `tatoeba` took 5 min 42 s
-  and left a 1.63 GiB database. With `embeddings`, the load took 39 min 44 s
-  and left a 3.45 GiB database. Timing starts after the pack archives are
-  downloaded and unpacked. Allow extra disk space for downloaded and unpacked
+  and 8 GiB RAM, a fresh load of `ja`, `kanjivg`, `kradfile` and `tatoeba`
+  took 5 min 42 s and left a 1.63 GiB database. A fresh load of those four packs
+  plus `embeddings` took 39 min 44 s and left a 3.45 GiB database.
+  Timing starts after the pack archives are downloaded and unpacked.
+  Allow extra disk space for downloaded and unpacked
   packs, PostgreSQL WAL, temporary files, and any datasets retained from earlier
   loads.
   Both vector indexes built with the defaults of 1 GiB of database shared

@@ -69,8 +69,8 @@ Run [Release packs](../.github/workflows/pack-release.yml) from the Actions tab.
 It builds the packs, loads the release assets into an empty database and
 checks the word, character, sentence and search pages. The check verifies
 that a word page shows Tatoeba examples and a sentence page links to an
-annotated word. The release contains one
-asset per pack and lists its version, content hash, license, source credits, size,
+annotated word. The release contains one asset per pack and lists its version,
+content hash, license, source credits, size,
 dependencies and schema. A run with the same pack content leaves the existing
 release in place.
 
@@ -86,6 +86,9 @@ The default Compose setup loads `tatoeba-annotations` with the exact `ja`
 and `tatoeba` packs listed in its manifest. The [annotation input release](https://github.com/jargon-io/jargon/releases/tag/tatoeba-annotations-2026-12-29)
 contains the model records, the sampler input and their SHA-256s. See
 [Build a Tatoeba annotation pack](../languages/ja/ANNOTATION.md#build-a-tatoeba-annotation-pack).
+When either dependency's content hash changes, prepare matching records
+and sampler input and update the [annotation pin](../languages/ja/src/annotation-pin.ts)
+before running Release packs.
 
 ## Explicit sentences
 

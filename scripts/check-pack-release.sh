@@ -17,6 +17,12 @@ for ((attempt=0; attempt<60; attempt++)); do
   if curl --fail --silent --max-time 2 "$origin/readyz" >/dev/null; then break; fi
   sleep 1
 done
+curl --fail --silent --show-error --max-time 2 "$origin/readyz" >/dev/null
+for path in '/entry/jmdict/1000320' '/character/%E4%B8%80' '/sentence/tatoeba/1297' '/search?q=%E5%BD%BC%E5%87%A6'; do
+  status=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' "$origin$path")
+  printf '%s %s\n' "$status" "$path"
+  [[ $status == 200 ]]
+done
 
 if [[ ",${pack_names//[[:space:]]/}," == *,tatoeba-annotations,* ]]; then
   word_path='/entry/jmdict/1157170?kind=sentence'
@@ -33,12 +39,6 @@ if [[ ",${pack_names//[[:space:]]/}," == *,tatoeba-annotations,* ]]; then
   fi
   printf 'Tatoeba examples and annotated word links found on %s and %s\n' "$word_path" "$sentence_path"
 fi
-curl --fail --silent --show-error --max-time 2 "$origin/readyz" >/dev/null
-for path in '/entry/jmdict/1000320' '/character/%E4%B8%80' '/sentence/tatoeba/1297' '/search?q=%E5%BD%BC%E5%87%A6'; do
-  status=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' "$origin$path")
-  printf '%s %s\n' "$status" "$path"
-  [[ $status == 200 ]]
-done
 
 if [[ ",${pack_names//[[:space:]]/}," == *,embeddings,* ]]; then
   page=$(curl --fail --silent --show-error --max-time 10 "$origin/models/embeddings")

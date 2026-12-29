@@ -65,8 +65,8 @@ jobs:
           ')
           mkdir "$RUNNER_TEMP/annotation-source"
           cd "$RUNNER_TEMP/annotation-source"
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$records" --output records.jsonl
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$sample" --output sample.json.gz
+          gh release download "$tag" --repo jargon-io/jargon --pattern "$records" --output records.jsonl
+          gh release download "$tag" --repo jargon-io/jargon --pattern "$sample" --output sample.json.gz
           printf '%s  %s\n' "$records_sha256" records.jsonl "$sample_sha256" sample.json.gz | sha256sum -c -
           gzip -dc sample.json.gz > sample.json
           printf 'distribution=%s\n' "$url" >> "$GITHUB_OUTPUT"

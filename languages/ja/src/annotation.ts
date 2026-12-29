@@ -28,6 +28,7 @@ export type Sample = {
 };
 export type Input = {
   dataset: string;
+  lexiconContentHash?: string;
   counts: { corpus: string; available: number; sampled: number; gold: number }[];
   sources: { id: string; url: string; license: string; attribution: string }[];
   samples: Sample[];
@@ -35,7 +36,7 @@ export type Input = {
   grammar: Point[];
 };
 
-function kanaKey(text: string): string {
+export function kanaKey(text: string): string {
   return text.normalize("NFKC").replace(/[ァ-ヶ]/gu, (letter) => String.fromCodePoint(letter.codePointAt(0)! - 0x60));
 }
 
@@ -79,7 +80,7 @@ export function candidates(sample: Sample, { spellings, longest }: ReturnType<ty
   return [...result.values()].sort((a, b) => a.entry < b.entry ? -1 : a.entry > b.entry ? 1 : 0);
 }
 
-export function tokenSpans(sample: Sample): Span[] {
+export function tokenSpans(sample: Pick<Sample, "corpus" | "sourceRef" | "text" | "tokens">): Span[] {
   let end = 0;
   if (sample.tokens.map(({ surface }) => surface).join("") !== sample.text) {
     throw new Error(`Token surfaces do not reproduce ${sample.corpus}/${sample.sourceRef}`);
@@ -104,6 +105,9 @@ For each lexical unit choose the contextual entry from that sentence's candidate
 List each grammar occurrence using the exact slug from the point list and the minimal spans that express the pattern. Leave out any pattern that has no slug in the point list. Give multiple spans in one occurrence for a discontinuous pattern. List repeat occurrences separately and include overlapping points when both apply. A unit can carry a dictionary link and participate in a grammar occurrence. Return only the structured annotations.`;
 
 export function prepare(input: Input, items: Sample[]) {
+  if (input.lexiconContentHash !== undefined && !/^[0-9a-f]{64}$/u.test(input.lexiconContentHash)) {
+    throw new Error("Invalid dictionary pack content hash");
+  }
   const index = indexLexicon(input.lexicon);
   const reference: Reference = {
     entries: new Map(input.lexicon.map((word) => [word.entry, { senses: word.senses.length, readings: word.readings }])),
@@ -138,8 +142,8 @@ export function prepare(input: Input, items: Sample[]) {
   const system = `Grammar [slug, pattern, summary]\n${grammar}\n\n${instructions}`;
   return {
     items: items.map(({ text, tokens }) => ({ text, hints: tokens.length })),
+    promptVersion, reference, lexiconVersion: `ja@${input.lexiconContentHash ?? hash(JSON.stringify(input.lexicon))}`,
     prompt, system,
-    promptVersion, reference, lexiconVersion: `ja@${hash(JSON.stringify(input.lexicon))}`,
     comparisonPrompt: { system, promptVersion: "annotate-5-comparison" },
   };
 }

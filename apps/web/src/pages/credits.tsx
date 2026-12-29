@@ -339,6 +339,9 @@ export function SourcesPage({ sources, current }: { sources: Credit[]; current?:
           <section className="flex flex-col gap-2">
             <h2 className="text-lg font-semibold tracking-tight">Made by a model</h2>
             <p className="text-sm"><Link href={modelsPath}>{tasks === 1 ? "1 task" : `${tasks} tasks`}</Link></p>
+            {sources.filter((item) => item.producer?.task === "sentence-annotations").map((item) => (
+              <p key={item.id} className="text-sm">Sentence annotations by <Link href={modelPath(item.id)}>{modelName(item)}</Link>.</p>
+            ))}
           </section>
         )}
       </Index>

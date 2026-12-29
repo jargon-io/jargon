@@ -1,3 +1,4 @@
+import { lfLines } from "@jargon/build";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -6,7 +7,6 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promise
 import { basename, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
-import { lfLines } from "./lines.ts";
 import { cc0, license } from "./pin.ts";
 
 const publisher = "https://downloads.tatoeba.org/exports/per_language/";

@@ -5,6 +5,8 @@
   "exports": "./src/index.ts",
   "scripts": {
     "annotate": "node src/experiment.ts",
+    "annotate:sample": "node src/sample-input.ts",
+    "annotate:pack": "node src/annotation-pack.ts",
     "annotate:batch": "node src/batches.ts",
     "annotate:score": "node src/score-files.ts",
     "typecheck": "tsc --project tsconfig.json"
@@ -13,5 +15,8 @@
     "@jargon/annotate": "workspace:*",
     "@jargon/build": "workspace:*",
     "@msgpack/msgpack": "^3.1.3"
+  },
+  "devDependencies": {
+    "@jargon/db": "workspace:*"
   }
 }

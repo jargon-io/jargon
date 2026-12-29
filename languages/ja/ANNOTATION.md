@@ -173,6 +173,59 @@ pnpm --silent --filter @jargon/ja annotate:score \
 
 With either gold source, add `--baseline` when `--records` is a flat baseline JSONL file.
 
+## Build a Tatoeba annotation pack
+
+`annotate:sample` reads the `ja` and `tatoeba` pack directories. It selects
+distinct visible Japanese texts with at least one visible English translation.
+The December 2026 snapshot uses its own exclusion list because it predates
+visibility metadata. Other snapshots use their pack's visibility rows.
+It walks words in descending dictionary frequency. For each uncovered word,
+it picks the sentence with the largest weighted gain in uncovered words
+matched by exact written form. A tie goes to the shorter sentence and then
+the lower Tatoeba ID. If the coverage pass exhausts the written-form matches,
+it fills the sample in the same length and ID order. These matches only
+guide selection. The annotation supplies the links.
+
+Set `DATABASE_URL` and use absolute paths. `POINTS.json` lists the grammar
+points by `slug`, `pattern` and `summary`. An optional `--hints` file supplies
+analyzer tokens as JSONL rows with `sourceRef`, `text` and `tokens`.
+The sampler reuses hints only for the same source reference and exact text.
+Otherwise, the sampler uses Japanese word boundaries from `Intl.Segmenter`.
+The Tatoeba pack has sentences and translations. Analyzer lemmas and lemma
+readings are supplied separately. Use `--snapshot-hints` with the analyzed
+[December 5, 2026 Tatoeba snapshot](https://github.com/jargon-io/jargon/releases/tag/tatoeba-2026-12-05)
+to load Lindera and UniDic tokens, including lemmas and lemma readings.
+This option requires an exact ID and text match for every selected sentence.
+Keep the original snapshot and its SHA-256 with the annotation inputs.
+The output keeps the selected sentence and translation credits and pins both
+pack hashes. A sample without gold rows can run with `--run annotator`.
+
+```sh
+pnpm --filter @jargon/ja annotate:sample /packs/ja /packs/tatoeba /data/input.json \
+  --grammar /data/points.json --snapshot-hints /data/tatoeba-jpn-eng-2026-12-05.jsonl.gz --size 7000
+```
+
+Keep the resulting JSONL records and their input. The records name the full
+model, prompt version and dictionary content hash. Build the dependent pack
+from those records without calling a model. The optional `--distribution`
+gives the download URL of the record file. Pass the saved sampler output
+as `--input` to use analyzer readings for exact token spans where the
+model's dictionary reading differs from the inflected surface.
+
+```sh
+pnpm --filter @jargon/ja annotate:pack /packs/tatoeba-annotations /packs/ja \
+  /packs/tatoeba /data/annotator.jsonl --input /data/input.json
+JARGON_PACKS=ja,tatoeba,tatoeba-annotations pnpm --filter @jargon/db dataset:load /packs
+```
+
+The builder stores leaves as tokens and each linked parent as a span over
+its descendant tokens. Both can carry senses. Each sentence credits its
+record's model. The builder keeps
+readings where the text matches a dictionary form or an analyzer token. It resolves entries and one-based sense numbers against
+`ja`, and skips and counts records for missing sentences, entries, senses or readings. The
+JSONL retains grammar occurrences for a pack with grammar points. The output
+prints record and coverage counts.
+
 ### Score nested expressions
 
 Each root covers a dictionary expression. Its `children` can partition it into

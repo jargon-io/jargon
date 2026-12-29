@@ -274,7 +274,8 @@ export function SourcesFooter({
   const stated = sources.filter((s) => s.kind !== "model");
   // A model that did two tasks, such as links and senses, is two sources. The footer names it once, linked to its task's
   // page, or for several tasks to its first line in the index, which lists them all.
-  const made = sources.filter((s) => s.kind === "model");
+  const annotations = sources.filter((s) => s.producer?.task === "sentence-annotations");
+  const made = sources.filter((s) => s.kind === "model" && s.producer?.task !== "sentence-annotations");
   const models = [...new Set(made.map(modelName))].map((name) => {
     const [first, ...others] = made.filter((s) => modelName(s) === name);
     return { name, href: others.length > 0 ? modelAnchor(first!.id) : modelPath(first!.id) };
@@ -291,6 +292,13 @@ export function SourcesFooter({
         {models.length > 0 && (
           <>
             Made with <Names items={models.map(({ name, href }) => <Link key={name} href={href} className="whitespace-nowrap no-underline hover:underline">{name}</Link>)} />.{" "}
+          </>
+        )}
+        {annotations.length > 0 && (
+          <>
+            Sentence annotations by <Names items={annotations.map((source) => (
+              <Link key={source.id} href={modelPath(source.id)}>{modelName(source)}</Link>
+            ))} />.{" "}
           </>
         )}
         <Link href="/sources" aria-current={current === "sources" ? "page" : undefined}>

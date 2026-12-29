@@ -2,9 +2,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import { createGunzip } from "node:zlib";
-import { buildPack, CopyRows, fetchPinned, insertSource, type Db, type PackManifest } from "@jargon/build";
+import { lfLines, buildPack, CopyRows, fetchPinned, insertSource, type Db, type PackManifest } from "@jargon/build";
 import review from "../moderation/review.json" with { type: "json" };
-import { lfLines } from "./lines.ts";
 import { cc0, license, pin, release } from "./pin.ts";
 
 const sourceId = "tatoeba";

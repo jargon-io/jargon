@@ -58,16 +58,44 @@ with entry IDs and spans. Inspect the common matches. Check whether each
 entry was offered in the saved batch and fits the context. A form match is a
 lead for review. The check covers spans present in the export.
 
-Repeat the file workflow with a different model vendor and the same input.
-Set separate `QUEUE` and `RECORDS` paths. Set `LEFT` and `RIGHT` to the two
-development exports.
+Check what the model received before changing the prompt. Inspect the saved
+batch's candidate IDs and glossary fields, including sense usage notes where
+available. Two models can agree because both lacked the same entry or field.
+
+If the language supports lookup requests, run the second pass on the same input.
+Set `FIRST` to the first-pass export, `SECOND_QUEUE` to a fresh directory,
+and `SECOND` and `MERGED` to new export paths.
 
 ```sh
+review() { pnpm --silent --filter "@jargon/$LANGUAGE" annotate:review "$@"; }
+lookup=(--lookup-from "$FIRST")
+second_scope=(--input "$INPUT" --out "$SECOND_QUEUE" --split "$SPLIT" "${lookup[@]}")
+batch claim "${second_scope[@]}"
+batch check --input "$INPUT" "${lookup[@]}" --batch "$BATCH" --answer "$ANSWER"
+batch import "${second_scope[@]}" --batch-id "$ID" --answer "$ANSWER"
+batch records "${second_scope[@]}" > "$SECOND"
+review compare --records "$FIRST" --after "$SECOND" > "$WORK/lookup.json"
+review merge --records "$FIRST" --after "$SECOND" > "$MERGED"
+```
+
+Answer the second-pass claims until the queue is complete. This pass includes
+only sentences with lookup requests. Its glossary adds exact matches for the
+requested forms. The comparison lists missing retries and newly linked spans.
+The merge requires all requested sentences and produces the export for comparison
+and scoring. Keep both passes for inspection.
+
+Repeat the file workflow with a different model vendor and the same input.
+Use separate paths for each vendor. Set `LEFT` and `RIGHT` to their final
+development exports. If the model marked uncertain links, inspect those too.
+
+```sh
+review marks --records "$LEFT" > "$WORK/marks.jsonl"
 pnpm --silent --filter "@jargon/$LANGUAGE" annotate:disagreements \
   --left "$LEFT" --right "$RIGHT" > "$WORK/differences.json"
 ```
 
-Inspect the paired count, missing keys and competing labels by field. Join
+The marks file lists uncertain links with keys, surfaces and spans. Inspect the
+paired count, missing keys and competing labels by field. Join
 samples to the pinned dictionary, translations and source credits. Check some
 agreements too. Both models can miss the same occurrence, and an expression
 and its parts can both be valid. For a display fault, use `pnpm dev` with the
@@ -112,6 +140,11 @@ the baseline calls. Keep the model and settings fixed except for the change
 under test. Save their exports as
 `$WORK/{before-a,before-b,after}.jsonl`.
 
+For a prompt change, use a random draw of sentences that never informed prompt
+edits. Run `annotate:disagreements --left "$WORK/before-b.jsonl" --right
+"$WORK/after.jsonl"` through the language package. Read every changed link in
+context. A fix can drop a different class of links without moving a field score.
+
 Run the two independent vendors on the original held-out input too. Freeze
 eligible occurrences from those exports. If eligibility needs a baseline
 answer, use `before-a` to freeze it and compare `before-b` with `after` for
@@ -131,6 +164,8 @@ done
 Read `heldOut` coverage, each field's `correct/total`, and grammar recall for
 partial grammar keys. Rerun the frozen cause query on the same eligible
 held-out occurrences. Record denominators, missing keys and sparse fields.
+A partial gold file can count a correct extra link as wrong. When a rate falls,
+inspect the extra links and the raw correct counts before calling it a regression.
 
 ### 5. Stop
 

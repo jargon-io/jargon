@@ -2,46 +2,58 @@ import { readFileSync } from "node:fs";
 import { hash, validate, type Annotation } from "./record.ts";
 import { type ScoredFields } from "./score.ts";
 
-export function* rows<T>(file: string): Generator<T> {
-  for (const [index, line] of readFileSync(file, "utf8").split("\n").entries()) {
+function* jsonLines(bytes: Buffer, source: string): Generator<unknown> {
+  for (const [index, line] of bytes.toString("utf8").split("\n").entries()) {
     if (!line.trim()) continue;
     try {
-      yield JSON.parse(line) as T;
-    } catch {
-      throw new Error(`Invalid JSON in ${file} on line ${index + 1}`);
+      yield JSON.parse(line) as unknown;
+    } catch (error) {
+      throw new Error(`${source} line ${index + 1}: invalid JSON`, { cause: error });
     }
   }
 }
 
-export type Answer = ScoredFields & { text: string };
-type Candidate = { key: string; annotation: Annotation; dropped?: ScoredFields["dropped"] };
-type Baseline = Answer & { key: string };
+export function rows(file: string) {
+  return jsonLines(readFileSync(file), file);
+}
 
-export function readAnnotations(file: string, { baseline, keys, normalize }: {
-  baseline?: boolean;
-  keys?: ReadonlySet<string>;
-  normalize?: (text: string, fields: ScoredFields) => ScoredFields;
-} = {}) {
-  const answers = new Map<string, Answer>();
+type StoredAnnotation = Omit<Annotation, "by"> & { by?: Annotation["by"] };
+type AnnotationRecord = { key: string; annotation: StoredAnnotation; dropped?: ScoredFields["dropped"] };
+type FlatBaseline = StoredAnnotation & Pick<AnnotationRecord, "key" | "dropped">;
+type Selection = { baseline?: boolean; keys?: ReadonlySet<string> };
+
+export function readRecords(bytes: Buffer, { baseline, keys }: Selection = {}, source = "Record") {
+  const records = new Map<string, AnnotationRecord>();
   const seen = new Set<string>();
-  for (const row of rows<Candidate | Baseline>(file)) {
-    if (!row || typeof row.key !== "string") throw new Error(`${file}: expected a keyed annotation record`);
-    const { key } = row;
-    if (seen.has(key)) throw new Error(`${file}: duplicate annotation ${key}`);
+  for (const row of jsonLines(bytes, source)) {
+    const record = row as AnnotationRecord | FlatBaseline | null;
+    if (!record || typeof record.key !== "string") throw new Error(`${source}: expected a keyed annotation record`);
+    const { key, dropped } = record;
+    if (seen.has(key)) throw new Error(`${source}: duplicate annotation ${key}`);
     seen.add(key);
     if (keys && !keys.has(key)) continue;
-    const fields = baseline ? row as Baseline : (row as Candidate).annotation;
-    if (!fields || typeof fields.text !== "string" || hash(fields.text) !== key) {
-      throw new Error(`${file}: annotation key does not match its text (${key})`);
+    const annotation = baseline ? record as FlatBaseline : (record as AnnotationRecord).annotation;
+    if (typeof annotation?.text !== "string" || key !== hash(annotation.text)) {
+      throw new Error(`${source}: annotation key does not match its text (${key})`);
     }
-    const { text } = fields;
     try {
-      const checked = { ...validate(fields, text), dropped: row.dropped };
-      answers.set(key, { ...(normalize ? normalize(text, checked) : checked), text });
+      records.set(key, { ...record, annotation: { ...annotation, ...validate(annotation, annotation.text) }, dropped });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`${file}: invalid annotation ${key}: ${message}`, { cause: error });
+      throw new Error(`${source}: invalid annotation ${key}: ${message}`, { cause: error });
     }
   }
-  return answers;
+  return records;
+}
+
+export type Answer = ScoredFields & { text: string };
+
+export function readAnnotations(file: string, { normalize, ...selection }: Selection & {
+  normalize?: (text: string, fields: ScoredFields) => ScoredFields;
+} = {}) {
+  const records = readRecords(readFileSync(file), selection, file);
+  return new Map([...records].map(([key, { annotation: { text, units, grammar }, dropped }]) => {
+    const fields = { units, grammar, dropped };
+    return [key, { ...(normalize ? normalize(text, fields) : fields), text } satisfies Answer];
+  }));
 }

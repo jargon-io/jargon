@@ -1,28 +1,12 @@
 import { readFileSync } from "node:fs";
-import { allUnits, hash, validate, type Annotation, type DroppedField } from "@jargon/annotate";
+import { allUnits, hash, readRecords, type Annotation } from "@jargon/annotate";
 import { lexiconVersion, lookupDigest, promptVersion, type Input, type LookupRequests } from "./annotation.ts";
 
-export type AnnotationRecord = { key: string; annotation: Annotation; dropped?: DroppedField[] };
+export { readRecords };
 
-export function readRecords(bytes: Buffer) {
-  const records = new Map<string, AnnotationRecord>();
-  for (const [index, line] of bytes.toString("utf8").split("\n").entries()) {
-    if (!line.trim()) continue;
-    try {
-      const record = JSON.parse(line) as AnnotationRecord;
-      const { key, annotation } = record;
-      if (typeof annotation?.text !== "string" || key !== hash(annotation.text) || records.has(key)) {
-        throw new Error("Invalid or duplicate annotation key");
-      }
-      records.set(key, { ...record, annotation: { ...annotation, ...validate(annotation, annotation.text) } });
-    } catch (error) {
-      throw new Error(`Record line ${index + 1}: ${error instanceof Error ? error.message : error}`, { cause: error });
-    }
-  }
-  return records;
-}
+type Records = ReturnType<typeof readRecords>;
 
-export function requestedLookups({ units }: Annotation) {
+export function requestedLookups({ units }: Pick<Annotation, "units">) {
   return [...allUnits(units)].flatMap((unit) =>
     "lookup" in unit && unit.lookup ? [{ span: unit.span, forms: unit.lookup }] : []);
 }
@@ -44,7 +28,7 @@ export function readLookups(path: string, input: Input) {
   return { lookups: requests, digest: hash(bytes) };
 }
 
-export function applyLookupPass(before: Map<string, AnnotationRecord>, after: Map<string, AnnotationRecord>) {
+export function applyLookupPass(before: Records, after: Records) {
   const missing = [...before.values()].filter(({ key, annotation }) =>
     requestedLookups(annotation).length && !after.has(key)).map(({ key }) => key);
   for (const [key, { annotation }] of after) {

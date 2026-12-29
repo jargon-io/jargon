@@ -43,9 +43,9 @@ queue (`--split development`, fresh `--out "$QUEUE"`) per
 with the `output` schema from `annotate:batch schema`, keep raw replies, and
 wrap answers per `answerSchema` (`version`, `task`, `batchId` from the claim,
 full `model`, `route`, `annotations`). Probe at `B=1` until answers return
-complete, then pick fixed `B`. Repeat until `claim` returns `null` or rejected
-sentences exhaust retries, export `$FIRST`, record missing keys, and pin
-prompt, settings and exports.
+complete, then pick fixed `B`. Repeat until `claim` returns `null` (or stop
+retrying persistently rejected sentences), export `$FIRST`, record missing
+keys, and pin prompt, settings and exports.
 
 Check unlinked spans against the lexicon on `$FIRST` before comparing vendors:
 
@@ -59,9 +59,9 @@ parts), commonest first, as leads for review. Check what the saved batch sent
 the model or prompt.
 
 If the language supports lookups, rerun the queue in a fresh `--out` with
-`--lookup-from "$FIRST"` on `claim`, `check`, `import` and `records` (keeping
-`--split`) to export `$SECOND`, keeping both passes, then compare and merge
-into `$LEFT` (`merge` fails on missing retries):
+`--lookup-from "$FIRST"` (keep `--split` on `claim`, `import` and `records`,
+and omit `--out` and `--split` on `check`) to export `$SECOND`, keeping both
+passes, then compare and merge into `$LEFT` (`merge` fails on missing retries):
 
 ```sh
 pnpm --silent --filter "@jargon/$LANGUAGE" annotate:review compare --records "$FIRST" --after "$SECOND" > "$WORK/lookup.json"
@@ -117,12 +117,12 @@ For a prompt change, test on untouched random sentences (such as held-out), run
 and read every changed link in context: a fix can drop another class without
 moving a field score.
 
-Run the comparison vendor (with lookups) on the original held-out input to
+Run the comparison vendor(s) (with lookups) on the original held-out input to
 freeze eligible occurrences (or freeze on `before-a` and compare `before-b`
 with `after` if baseline-dependent), checking for missing keys. Build `GOLD` in
 the [per-field gold format](../packages/annotate/src/score.ts) (one `held-out`
-row per key, judged independently from the comparison export and source rows,
-leaving uncertain positions open). Set `partial: true` and
+row per key, judged independently of tested answers using the comparison export
+and source rows, leaving uncertain positions open). Set `partial: true` and
 `grammarAbsenceKnown: false` when only sampled positions are judged:
 
 ```sh

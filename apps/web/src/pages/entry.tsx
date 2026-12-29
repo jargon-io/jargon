@@ -28,7 +28,7 @@ export function EntryPage({ entry, url }: { entry: Entry; url: URL }) {
   // Read character by character when a kanji has a page to name it.
   const kanji = characters.length > 0 && segments.some((s) => s.ruby !== undefined);
   const zipf = entry.frequencies.find((f) => f.scheme === "zipf");
-  const headline = entry.tokenized?.find((t) => t.text === entry.headword) ?? entry.headwordParts;
+  const headline = entry.tokenized?.find((t) => t.text === entry.headword);
   // A headword set whole takes its part of speech's colour, its first sense's, as a sentence colours the word.
   const tone = standingClass(wordRole(entry.leadPartsOfSpeech ?? [], lang));
   const meanings = (entry.leadGlosses ?? entry.senses?.[0]?.glosses ?? []).map((g) => g.text);

@@ -8,6 +8,7 @@ export async function stagePackTable(db: Db, directory: string, manifest: PackMa
   await db`CREATE TEMP TABLE ${db(target)} ON COMMIT DROP AS TABLE ${db(table)} WITH NO DATA`;
   const file = table + packCopySuffix;
   const digest = manifest.files[file];
+  if (digest === undefined && manifest.rowCounts[table]) throw new Error(`Missing file for ${manifest.id}/${file}`);
   if (digest !== undefined) {
     const columns = await copyColumns(db, table);
     await readCopy(db, target, columns.map(({ sqlName }) => sqlName), join(directory, file), digest);

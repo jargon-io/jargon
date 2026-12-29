@@ -59,7 +59,6 @@ export async function writeAnnotationPack(
     throw new Error("Expected separate ja dictionary and unannotated Tatoeba sentence packs");
   }
   const records = readRecords(input, dictionary);
-  const models = new Map(records.map(({ by }) => [by.model, by]));
   const dataset = `${dictionary.id}@${dictionary.contentHash}/${corpus.id}@${corpus.contentHash}`;
   if (analyzerInput && analyzerInput.dataset !== dataset) throw new Error("Analyzer input names different dependency packs");
   const hints = new Map(analyzerInput?.samples.map((sample) => [sample.text, sample.tokens]));
@@ -105,7 +104,7 @@ export async function writeAnnotationPack(
       FROM used u LEFT JOIN senses s ON s.lexeme_id = u.id LEFT JOIN readings r ON r.lexeme_id = u.id
       LEFT JOIN forms f ON f.lexeme_id = u.id`;
     const entries = new Map(words.map((word) => [word.entry, word]));
-    for (const by of models.values()) await insertSource(db, [
+    const credit = async (by: Annotation["by"]) => insertSource(db, [
       sourceId(by.model), "Sentence annotations", "Jargon", by.prompt, `${project}/blob/main/languages/ja/ANNOTATION.md`,
       distribution, inputHash, license, licenseUrl, "A language model chose the word links, senses and dictionary readings.",
     ], { language: "ja", corpus: corpus.id }, {
@@ -119,6 +118,7 @@ export async function writeAnnotationPack(
         ...(analyzerHash ? { analyzerInput: analyzerHash } : {}),
       },
     });
+    const credited = new Set<string>();
     const linked = new Set<number>();
     const rows = new CopyRows();
     for (const { text, units: roots, grammar, by } of records) {
@@ -143,6 +143,10 @@ export async function writeAnnotationPack(
         counts.invalidReference++;
         continue;
       }
+      if (!credited.has(source)) {
+        await credit(by);
+        credited.add(source);
+      }
       const chars = [...text];
       const analyzer = hints.get(text) ?? [];
       const surfaces = new Map<string, string>();
@@ -165,6 +169,7 @@ export async function writeAnnotationPack(
         const reading = "reading" in unit ? unit.reading : undefined;
         const sense = "sense" in unit && unit.sense !== undefined ? word?.senses[unit.sense - 1] : undefined;
         if (length > 1) {
+          if (reading) counts.readingsOmitted++;
           if (word) rows.add("sentence_span", spanColumns, source, sentence, position, length, word.id);
         } else {
           // The annotator writes dictionary readings. A conjugated surface needs its own reading.

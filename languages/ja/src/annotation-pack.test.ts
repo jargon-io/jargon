@@ -60,7 +60,7 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
     const part = (start: number, end: number) => ({ span: [start, end], entry: "jmdict/1", sense: 1 });
     const storedRecords = [
       { by: { ...by, model: "test/model-2" }, text: "猫猫猫。", units: [
-        { ...part(0, 3), children: [
+        { ...part(0, 3), reading: "ねこ", children: [
           { ...part(0, 2), children: [part(0, 1), part(1, 2)] }, part(2, 3),
         ] }, { span: [3, 4], reason: "punctuation" },
       ], grammar: [] },
@@ -68,13 +68,13 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
         grammar: [{ point: "unavailable", spans: [[0, 1]] }] },
       { by, text: "犬。", units: [{ span: [0, 1], entry: "jmdict/2" }, { span: [1, 2], reason: "punctuation" }], grammar: [] },
       { by, text: "猫！", units: [{ span: [0, 1], entry: "jmdict/1", sense: 7 }, { span: [1, 2], reason: "punctuation" }], grammar: [] },
-      { by, text: "鳥。", units: [{ span: [0, 1], reason: "no-entry" }, { span: [1, 2], reason: "punctuation" }], grammar: [] },
+      { by: { ...by, model: "test/model-3" }, text: "鳥。", units: [{ span: [0, 1], reason: "no-entry" }, { span: [1, 2], reason: "punctuation" }], grammar: [] },
     ];
     const input = Buffer.from(storedRecords.map((annotation) => JSON.stringify({ key: hash(annotation.text), annotation })).join("\n"));
     await expect(writeAnnotationPack(url, annotations, ja, corpus,
       Buffer.from(input.toString().replace(by.lexicon, `ja@${"0".repeat(64)}`)))).rejects.toThrow("exact ja pack hash");
     const { manifest, counts } = await writeAnnotationPack(url, annotations, ja, corpus, input);
-    expect(counts).toEqual({ records: 5, annotated: 2, missingSentence: 1, missingEntry: 1, invalidReference: 1, grammarOmitted: 1, readingsOmitted: 0, words: 1 });
+    expect(counts).toEqual({ records: 5, annotated: 2, missingSentence: 1, missingEntry: 1, invalidReference: 1, grammarOmitted: 1, readingsOmitted: 1, words: 1 });
     expect(manifest.dependencies.map(({ contentHash }) => contentHash)).toEqual([words.contentHash, sentences.contentHash]);
     expect(manifest.rowCounts).toEqual({ source: 2, producer: 2, sentence_token: 6, sentence_span: 2, sentence_sense: 6 });
 

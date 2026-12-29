@@ -1,4 +1,4 @@
-import { wordRating, zipfOfLevels, zipfOfRating } from "../difficulty.ts";
+import { zipfOfLevels, zipfOfRating } from "../difficulty.ts";
 import { searchText } from "../search.ts";
 import { readForms } from "./bounds.ts";
 import { entryCharacters } from "./character.ts";
@@ -122,7 +122,8 @@ export async function hits(ctx: QueryContext, lexemeIds: number[]): Promise<Sear
     wordLabels(ctx, lexemeIds),
     ctx.all(
       `SELECT l.id, l.source_id, l.source_ref, l.language, ${firstSenseGloss("lead.id")} AS gloss, ${partsOfSpeech("lead.id")} AS pos,
-         (SELECT max(value) FROM lexeme_frequency lf WHERE lf.lexeme_id = l.id AND lf.scheme = 'zipf') AS zipf
+         (SELECT value FROM lexeme_frequency lf WHERE lf.lexeme_id = l.id AND lf.scheme = 'zipf'
+          ORDER BY lf.written_form_id IS NULL, lf.value DESC LIMIT 1) AS zipf
        FROM lexeme l LEFT JOIN LATERAL (${leadSenseQuery("l.id")}) lead ON true WHERE l.id = ANY($1::int[])`,
       lexemeIds,
     ),
@@ -180,7 +181,7 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
     ctx.all(
       `SELECT lf.scheme, lf.value, lf.source_id, f.text AS form FROM lexeme_frequency lf
        LEFT JOIN written_form f ON f.id = lf.written_form_id
-       WHERE lf.lexeme_id = $1 ORDER BY lf.scheme DESC, lf.source_id`,
+       WHERE lf.lexeme_id = $1 ORDER BY lf.scheme DESC, lf.written_form_id IS NULL, lf.value DESC, lf.source_id`,
       id,
     ),
     // The sources of its spellings' counts: a word's value is a rule's, divided from them.
@@ -326,16 +327,12 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
   });
   const [firstSenseId] = allSenseIds;
   const levels = levelRows.map((l) => ({ scheme: str(l.scheme), level: str(l.level), rank: Number(l.rank), sourceId: str(l.source_id) }));
-  const hasEstimate = frequencyRows.some((f) => f.scheme === "zipf-estimate");
-  const hideUnlistedZipf = hasEstimate || frequencyRows.some((f) => f.scheme === "zipf" && f.form != null);
-  const frequencies = frequencyRows
-    .filter((f) => f.scheme !== "zipf-estimate" && (!hideUnlistedZipf || f.scheme !== "zipf" || f.form != null))
-    .map((f) => ({
-      scheme: str(f.scheme),
-      value: Number(f.value),
-      sourceId: str(f.source_id),
-      ...(f.form == null ? {} : { form: str(f.form) }),
-    }));
+  const frequencies = frequencyRows.map((f) => ({
+    scheme: str(f.scheme),
+    value: Number(f.value),
+    sourceId: str(f.source_id),
+    ...(f.form == null ? {} : { form: str(f.form) }),
+  }));
 
   const lexemeSource = str(lexeme.source_id);
   const [source] = selectSources(ctx, [lexemeSource]);
@@ -351,20 +348,14 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
     ...labelSources(ctx, [...[...labelsOf.values()].map((l) => l.labels), ...dictionaries.entries.flatMap((e) => e.senses.map((sense) => sense.labels))]),
   ];
   const headword = headwords.get(id)!;
-  const [zipf] = frequencies.filter((f) => f.scheme === "zipf")
-    .sort((a, b) => b.value - a.value || Number(a.form === undefined) - Number(b.form === undefined));
+  const zipf = frequencies.find((f) => f.scheme === "zipf");
   const rating = lexeme.rating == null ? undefined : Number(lexeme.rating);
-  const storedRating = rating === undefined ? undefined : Math.fround(rating);
-  // Match the precision of the dataset's `real` rating column.
-  const ratingBasis: LevelBasis = {
-    from: zipfOfLevels(levels) !== undefined && storedRating === Math.fround(wordRating(undefined, levels)) ? "level"
-      : storedRating === Math.fround(wordRating(undefined)) ? "none" : "sentences",
-  };
+  const ratingBasis: LevelBasis = { from: zipfOfLevels(levels) === undefined ? "none" : "level" };
   const frequency = stats.wordCount === 0
     ? undefined
     : zipf !== undefined
-      ? { ...stats.word(zipf.value), ...(zipf.form === undefined ? { derived: { from: "sentences" as const } } : {}) }
-      : rating !== undefined && !hasEstimate
+      ? { ...stats.word(zipf.value), ...(zipf.form === undefined ? { derived: { from: "estimate" as const } } : {}) }
+      : rating !== undefined
         ? { ...stats.word(zipfOfRating(rating)), derived: ratingBasis }
         : undefined;
   // The headword's characters first, for its reading character by character, then the other forms', for their furigana.

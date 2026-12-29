@@ -329,9 +329,9 @@ async function rate(db: Db): Promise<void> {
   const lexemes = await db<{ id: number; zipf: number | null; levels: { scheme: string; rank: number }[] | null }[]>`
     SELECT l.id,
       (SELECT coalesce(
-         max(f.value) FILTER (WHERE f.scheme = 'zipf' AND f.written_form_id IS NOT NULL),
-         max(f.value) FILTER (WHERE f.scheme = 'zipf-estimate' AND f.written_form_id IS NULL)
-       ) FROM lexeme_frequency f WHERE f.lexeme_id = l.id AND f.scheme IN ('zipf', 'zipf-estimate')) AS zipf,
+         max(f.value) FILTER (WHERE f.written_form_id IS NOT NULL),
+         max(f.value) FILTER (WHERE f.written_form_id IS NULL)
+       ) FROM lexeme_frequency f WHERE f.lexeme_id = l.id AND f.scheme = 'zipf') AS zipf,
       (SELECT json_agg(json_build_object('scheme', v.scheme, 'rank', v.rank)) FROM lexeme_level v WHERE v.lexeme_id = l.id) AS levels
     FROM lexeme l`;
   await db.unsafe("CREATE UNLOGGED TABLE lexeme_rating (lexeme_id integer PRIMARY KEY, source_id text COLLATE \"C\" NOT NULL, rating real NOT NULL)");
@@ -360,7 +360,7 @@ async function rate(db: Db): Promise<void> {
     `CREATE UNLOGGED TABLE sentence_rating (sentence_id integer PRIMARY KEY, source_id text COLLATE "C" NOT NULL, rating real NOT NULL, words integer NOT NULL,
        grammar_points integer NOT NULL, rank integer, level smallint)`,
   );
-  // Each language's kanji ranks, from the lexeme ratings just made, for the languages whose sentences link a name.
+  // Each language's list-based kanji ranks, for the languages whose sentences link a name.
   const languages = await db<{ language: string }[]>`
     SELECT DISTINCT x.language FROM lexeme x WHERE x.kind = 'name'
      AND (EXISTS (SELECT 1 FROM sentence_token t WHERE t.lexeme_id = x.id)

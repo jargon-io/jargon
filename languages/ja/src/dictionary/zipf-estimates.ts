@@ -32,12 +32,12 @@ export async function ingestZipfEstimates(db: Db, input: Buffer): Promise<number
       entry: string; source: string; model: string; prompt: string; zipf: number;
     };
     const word = byEntry.get(record.entry);
-    if (!word || record.source !== pins.jmdict.id || record.model !== model || record.prompt !== prompt || !Number.isFinite(record.zipf)) {
-      throw new Error(`${filename}:${index + 1}: invalid, unknown or duplicate estimate for entry ${record.entry}`);
+    if (!word || word.listed || record.source !== pins.jmdict.id || record.model !== model || record.prompt !== prompt || !Number.isFinite(record.zipf)) {
+      throw new Error(`${filename}:${index + 1}: invalid, unexpected or duplicate estimate for entry ${record.entry}`);
     }
     byEntry.delete(record.entry);
     // The pinned source file also keeps register. Ratings use only the estimate.
-    rows.add("lexeme_frequency", ["source_id", "lexeme_id", "scheme", "value"], id, word.id, "zipf-estimate", record.zipf);
+    rows.add("lexeme_frequency", ["source_id", "lexeme_id", "scheme", "value"], id, word.id, "zipf", record.zipf);
   }
   for (const word of byEntry.values()) {
     if (!word.listed) throw new Error(`${filename}: no frequency for JMdict entry ${word.source_ref}`);

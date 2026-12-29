@@ -11,8 +11,7 @@ const licenseUrl = "https://creativecommons.org/licenses/by-sa/4.0/";
 const task = "sentence-annotations";
 const method = "languages/ja/src/annotation.ts";
 const project = "https://github.com/jargon-io/jargon";
-// Kana script extensions include other punctuation. Match letters and allow voicing marks, ・ and ー.
-const kanaOnly = /^(?:(?=\p{Letter})[\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}]|[\u3099\u309a・ー])+$/u;
+const kanaOnly = /^[\u3041-\u309f\u30a1-\u30ff]+$/u;
 const tokenColumns = ["source_id", "sentence_id", "position", "surface", "reading", "lexeme_id"] as const;
 const spanColumns = ["source_id", "sentence_id", "position", "length", "lexeme_id"] as const;
 const senseColumns = ["source_id", "sentence_id", "position", "length", "sense_id"] as const;

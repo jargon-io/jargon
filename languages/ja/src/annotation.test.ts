@@ -24,6 +24,21 @@ function result(prepared: ReturnType<typeof prepare>, texts: string[], units: un
     texts, prepared, "test/model-1", "local");
 }
 
+it("includes usage notes on their own sense rows", () => {
+  const lexicon = [{ ...input.lexicon[1]!, senses: [
+    { pos: ["particle"], glosses: ["first", "second", "third"], info: ["Usage one.", "Usage two."] },
+    { pos: ["noun"], glosses: ["meaning"], info: [] },
+    { pos: ["verb"], glosses: ["action"] },
+  ] }];
+  const prepared = prepare({ ...input, lexicon }, [sample("word")]);
+  const glossary = JSON.parse(prepared.prompt(prepared.items).split("\n")[1]!);
+  expect(glossary[0][3]).toEqual([
+    [["particle"], ["first", "second"], ["Usage one.", "Usage two."]],
+    [["noun"], ["meaning"]],
+    [["verb"], ["action"]],
+  ]);
+});
+
 it("adds requested dictionary forms only to the text that requested them", () => {
   const first = prepare(input, input.samples);
   const span = [0, 8];

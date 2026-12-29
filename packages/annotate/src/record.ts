@@ -84,6 +84,7 @@ const answerSchema = object({
     reading: { type: ["string", "null"] },
     reason: { enum: [...reasons, null], type: ["string", "null"] },
     lookup: array({ type: "string" }),
+    unsure: { type: "boolean" },
   })),
   grammar: array(grammarSchema),
 });

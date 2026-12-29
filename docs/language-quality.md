@@ -48,8 +48,9 @@ Run `keys` once to save the frozen key lists. Before opening any archived
 answers, filter them to `$WORK/development.keys` as in the worked example.
 Report any held-out answer you saw during development and exclude its key.
 `claim` prints the batch path and ID. Send the batch's messages and schema to
-the model. Save its answer with the batch metadata, full model ID and route.
-Start with a single claim to verify that the model can return a complete answer.
+the model and keep its raw reply. For the import file, copy `version`, `task`
+and `batchId` from the claim. Record the actual full model ID and route.
+Start with one sentence per claim until the model returns a complete answer.
 `check` and `import` list accepted, rejected and repaired answers. Repeat
 until the export covers the frozen keys or the missing keys are recorded.
 Pin the input, prompt, model settings, raw answers and exports.

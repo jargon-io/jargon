@@ -63,17 +63,23 @@ export async function readFormParts(ctx: QueryContext, id: number, language: str
   return { forms, sources };
 }
 
-/** Each word whose spelling contains a link to this word, once across all spellings and occurrences. */
-export async function builtFrom(ctx: QueryContext, id: number): Promise<Row[]> {
-  return ctx.all(
-    `SELECT b.lexeme_id, b.source_ids, l.kind, r.rating,
-       (SELECT text FROM reading WHERE lexeme_id = b.lexeme_id ORDER BY position, id LIMIT 1) AS reading
-     FROM (
-       SELECT f.lexeme_id, array_agg(DISTINCT p.source_id) AS source_ids
-       FROM form_part p JOIN written_form f ON f.id = p.written_form_id
-       WHERE p.part_lexeme_id = $1 AND f.lexeme_id <> $1 GROUP BY f.lexeme_id
-     ) b JOIN lexeme l ON l.id = b.lexeme_id LEFT JOIN lexeme_rating r ON r.lexeme_id = b.lexeme_id
-     ORDER BY r.rating NULLS LAST, b.lexeme_id`,
-    id,
+/** Words whose spellings link to any of these parts, with the link sources for each word. */
+export async function builtFrom(ctx: QueryContext, parts: number[], exclude = parts, limit: number | null = null): Promise<Row[]> {
+  if (parts.length === 0) return [];
+  const rows = await ctx.all(
+    `SELECT b.*, CASE WHEN $3::int IS NULL THEN
+       (SELECT text FROM reading WHERE lexeme_id = b.lexeme_id ORDER BY position, id LIMIT 1) END AS reading
+     FROM unnest($1::int[]) AS part(id) CROSS JOIN LATERAL (
+       SELECT w.lexeme_id, w.source_ids, l.kind, r.rating FROM (
+         SELECT f.lexeme_id, array_agg(DISTINCT p.source_id) AS source_ids
+         FROM form_part p JOIN written_form f ON f.id = p.written_form_id
+         WHERE p.part_lexeme_id = part.id AND f.lexeme_id <> ALL($2::int[]) GROUP BY f.lexeme_id
+       ) w JOIN lexeme l ON l.id = w.lexeme_id LEFT JOIN lexeme_rating r ON r.lexeme_id = w.lexeme_id
+       ORDER BY r.rating NULLS LAST, w.lexeme_id LIMIT $3::int
+     ) b ORDER BY b.rating NULLS LAST, b.lexeme_id`,
+    parts, exclude, limit,
   );
+  return [...groupBy(rows, "lexeme_id").values()].map((group) => ({
+    ...group[0], source_ids: [...new Set(group.flatMap((row) => (row.source_ids as unknown[]).map(str)))],
+  }));
 }

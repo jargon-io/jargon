@@ -1,4 +1,5 @@
 import type { QueryContext, Row } from "./context.ts";
+import { builtFrom } from "./form-parts.ts";
 import { grammarSummaries } from "./grammar.ts";
 import type { Level } from "./levels.ts";
 import { ratingLevel } from "./levels.ts";
@@ -116,7 +117,7 @@ export async function similar(
   };
 }
 
-/** The sentence's related examples and its component words, grammar points and characters. */
+/** The sentence's related examples, compounds made from its content words, and its own parts. */
 export async function sentenceRelatedList(ctx: QueryContext,
   parts: { words: SentenceWord[]; characters: EntryCharacter[]; links: Row[]; matches: Row[]; similar: Promise<SimilarSentences> },
   request: ListRequest,
@@ -141,12 +142,16 @@ export async function sentenceRelatedList(ctx: QueryContext,
     if (!byLexeme.has(lexeme) || content) byLexeme.set(lexeme, { word, content });
   }
   const listedWords = [...byLexeme].map(([lexeme, part]) => ({ lexeme, ...part }));
-  const [similar, kinds] = await Promise.all([
+  const contentWords = listedWords.filter((word) => word.content);
+  const [similar, kinds, compounds] = await Promise.all([
     parts.similar,
     ctx.all("SELECT id, kind FROM lexeme WHERE id = ANY($1::int[])", listedWords.map((word) => word.lexeme)),
+    // Take the easiest compounds per part so a prolific word cannot fill the list.
+    builtFrom(ctx, contentWords.map((word) => word.lexeme), [...new Set(lexemeOf.values())], 16),
   ]);
+  const compoundById = new Map(compounds.map((row) => [Number(row.lexeme_id), row]));
   const kindOf = new Map(kinds.map((r) => [Number(r.id), str(r.kind)]));
-  const wordTie = partTies(listedWords.filter((word) => word.content), (word) => word.word.rating);
+  const wordTie = partTies(contentWords, (word) => word.word.rating);
   const headwords = new Set(words.map((w) => w.headword));
   const kanji = characters.filter((c) => !headwords.has(c.text));
   const characterTie = partTies(kanji, (c) => c.rating);
@@ -183,6 +188,7 @@ export async function sentenceRelatedList(ctx: QueryContext,
       place: i,
       part: true,
     })),
+    ...compounds.map((row, i) => wordFeature(row, "builtFromPart", i)),
     ...similar.hits.map(({ id: sentence, score, rating, level }, i): Feature => ({
       kind: "sentence",
       key: `sentence/${sentence}`,
@@ -197,6 +203,9 @@ export async function sentenceRelatedList(ctx: QueryContext,
   ];
   return nodeList(ctx, "sentence", features, [], request, undefined, async (placed) => {
     const payloads = await listDetails(ctx, placed, { points: new Set(points.map(({ point }) => point)) }, sources);
+    for (const item of placed) {
+      if (item.relation === "builtFromPart") sources.push(...(compoundById.get(Number(item.id))!.source_ids as unknown[]).map(str));
+    }
     if (placed.some((f) => f.relation === "similar")) sources.push(...similar.sourceIds);
     return payloads;
   });

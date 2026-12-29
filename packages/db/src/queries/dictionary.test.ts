@@ -243,6 +243,22 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     }
   });
 
+  test("lists compounds of a sentence's words once and credits the displayed links", async () => {
+    const sentence = await dictionary.sentence("examples", "a", { kind: "word" });
+    expect(sentence?.list?.items.filter((item) => item.relation === "builtFromPart")).toMatchObject([
+      { kind: "word", word: { ref: "two" } },
+      { kind: "word", word: { ref: "pair" } },
+    ]);
+    expect(sentence?.sources.map((source) => source.id)).toContain("span-rule");
+    const onlySentences = await dictionary.sentence("examples", "a", { kind: "sentence" });
+    expect(onlySentences?.sources.map((source) => source.id)).not.toContain("span-rule");
+
+    const withCompound = await dictionary.sentence("examples", "b", { kind: "word" });
+    expect(withCompound?.list?.items.filter((item) => item.relation === "builtFromPart")).toMatchObject([
+      { kind: "word", word: { ref: "pair" } },
+    ]);
+  });
+
   test("rates an expression nothing counted by its hardest word, and keeps a counted one's own rating", async () => {
     const sql = connect(url, { schema: datasetSchema(dataset) });
     try {

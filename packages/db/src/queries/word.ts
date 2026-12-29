@@ -201,7 +201,7 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
     mentionedIn(ctx, `word:${str(lexeme.source_id)}/${str(lexeme.source_ref)}`),
     dictionaryEntries(ctx, id),
     readFormParts(ctx, id, language),
-    builtFrom(ctx, id),
+    builtFrom(ctx, [id]),
   ]);
   const formIds = formRows.map((f) => Number(f.id));
   const readingIds = readingRows.map((r) => Number(r.id));

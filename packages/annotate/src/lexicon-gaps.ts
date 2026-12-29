@@ -1,5 +1,5 @@
+import { type Answer } from "./disagreements.ts";
 import { allUnits, type Reason, type Span } from "./record.ts";
-import { type Answer } from "./record-files.ts";
 
 type Occurrence = { key: string; span: Span; reason: Reason; humanChecked: false };
 type Match = { surface: string; entries: readonly string[]; occurrences: Occurrence[] };

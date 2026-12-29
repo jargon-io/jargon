@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { type Answer } from "./disagreements.ts";
 import { hash, validate, type Annotation } from "./record.ts";
 import { type ScoredFields } from "./score.ts";
 
@@ -45,8 +46,6 @@ export function readRecords(bytes: Buffer, { baseline, keys }: Selection = {}, s
   }
   return records;
 }
-
-export type Answer = ScoredFields & { text: string };
 
 export function readAnnotations(file: string, { normalize, ...selection }: Selection & {
   normalize?: (text: string, fields: ScoredFields) => ScoredFields;

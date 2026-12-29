@@ -8,7 +8,7 @@ The runner reads a pinned Japanese sample and writes one annotation per sentence
 - `plan.json` holds `gold-1`, `gold-2`, `gold-3`, `annotator`, `cheap-1` and `cheap-2`. Each entry gives `model` (full ID), `provider` (endpoint slug), `rates` (`prompt` and `completion` in USD per token and `request` in USD per call), `batchSize` and `attempts`. Set `reasoning` to `{"effort":"none"}` when the endpoint supports disabling reasoning, or set an advertised effort and a per-call `outputTokens` allowance for reasoning. The completion rate must cover reasoning tokens. Set `rejectionRate` to a planning assumption between zero and one. Choose three gold models from three vendors. The first two give the strong-model agreement measure.
 - `baseline.jsonl` holds the rule-based baseline, supplied as a file. Each row has `key`, `text`, `units` and `grammar` for the same sentence. Only `--report` reads this file.
 
-Candidate lookup uses analyzer token spans, their readings and lemmas, and individual kanji. A multi-token span can end in the final token's lemma. The glossary keeps every sense in order and shows its first two glosses.
+Candidate lookup uses analyzer token spans, their readings and lemmas, and individual kanji. A multi-token span can end in the final token's lemma. The glossary keeps every sense in order and shows its first two glosses and any usage notes.
 
 The prompt asks for every applicable grammar point. `particle-points.json` also adds exact occurrences from validated JMdict entries and sense numbers when the grammar list contains the mapped point. An existing point at the same span counts once. `annotation.by.grammarRule` identifies the mapping by content hash. The gold and cheap runs record their model answers without the mapping.
 

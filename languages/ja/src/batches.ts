@@ -56,11 +56,12 @@ async function main() {
     samples = samples.filter(({ text }) => sentenceSplit(hash(text)) === split);
     if (!samples.length) throw new Error(`No sentences in the ${split} split`);
   }
+  const lookup = values["lookup-from"] === undefined ? undefined : readLookups(values["lookup-from"], input);
   if (command === "keys") {
-    for (const key of samples.map(({ text }) => hash(text)).sort()) console.log(key);
+    const selected = samples.filter(({ text }) => !lookup || lookup.lookups.has(text));
+    for (const key of selected.map(({ text }) => hash(text)).sort()) console.log(key);
     return undefined;
   }
-  const lookup = values["lookup-from"] === undefined ? undefined : readLookups(values["lookup-from"], input);
   const prepared = prepare(input, samples, lookup?.lookups);
   const items = new Map(prepared.items.map((item) => [hash(item.text), item]));
   const inputVersion = lookup ? hash(JSON.stringify([hash(bytes), lookup.digest])) : hash(bytes);

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { lexiconGaps } from "./lexicon-gaps.ts";
-import { type Answer } from "./record-files.ts";
+import { type Answer } from "./disagreements.ts";
 
 test("counts only unlinked spans and ranks matching surfaces by occurrence", () => {
   const answer: Answer = {

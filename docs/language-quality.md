@@ -96,10 +96,12 @@ the baseline calls. Keep the model and settings fixed except for the change
 under test. Save their exports as
 `$WORK/{before-a,before-b,after}.jsonl`.
 
-Run the two independent vendors on the original held-out input too. Use their
-exports and `before-a` to freeze eligible occurrences for both sides of the
-count. Record keys missing from either reference. For all three scores, use the
-same `GOLD` in the [per-field gold format](../packages/annotate/src/score.ts).
+Run the two independent vendors on the original held-out input too. Freeze
+eligible occurrences from those exports. If eligibility needs a baseline
+answer, use `before-a` to freeze it and compare `before-b` with `after` for
+the cause count. Check the frozen roster for keys missing from any required
+input. For all three scores, use the same `GOLD` in the
+[per-field gold format](../packages/annotate/src/score.ts).
 Include one `held-out` row per key in `$WORK/held-out.keys`. Record judgments
 independent of the tested answers and leave uncertain positions open.
 
@@ -146,10 +148,11 @@ LANGUAGE=ja
 sample_records() {
   node --input-type=module -e '
     import { rows, splitSentenceKeysByRank } from "./packages/annotate/src/index.ts";
-    const [roster, file, split] = process.argv.slice(1);
+    const [roster, file, split, output] = process.argv.slice(1);
     const keys = new Set(splitSentenceKeysByRank([...rows(roster)].map(row => row.key))[split]);
-    for (const row of rows(file)) if (keys.has(row.key)) console.log(JSON.stringify(row));
-  ' "$SAMPLE/gold-1.jsonl" "$1" "$2"
+    if (output === "keys") for (const key of keys) console.log(key);
+    else for (const row of rows(file)) if (keys.has(row.key)) console.log(JSON.stringify(row));
+  ' "$SAMPLE/gold-1.jsonl" "$1" "$2" "${3:-records}"
 }
 mkdir -p "$WORK/development"
 for file in gold-1 gold-3 annotator; do
@@ -166,6 +169,9 @@ that have a grammar point in [the particle map](../languages/ja/particle-points.
 Run the same predicate on before and after records. Freeze eligibility from
 the baseline. Count overlapping spans, dropped grammar and missing records
 apart from omissions. Every linguistic judgment here has `humanChecked: false`.
+This historical count conditions on baseline links to isolate omissions in
+records that already found the particle sense. The archive has no second
+baseline for an independent comparison on that cohort.
 
 Download the [pinned JMdict archive](https://github.com/scriptin/jmdict-simplified/releases/download/3.6.2%2B20261201004531/jmdict-eng-3.6.2%2B20261201004531.json.tgz)
 to `JMDICT`. Verify it against the [dictionary pin](../languages/ja/src/dictionary/pins.ts)
@@ -199,13 +205,16 @@ def result(row, point, a, b):
     if any(s < b and a < e for group in spans for s, e in group): return "overlap"
     return "omitted"
 
-left, right, baseline, answers = map(keyed, sys.argv[1:5])
-mapping, dictionary = (json.loads(Path(path).read_text()) for path in sys.argv[5:])
+keys = Path(sys.argv[1]).read_text().splitlines()
+left, right, baseline, answers = map(keyed, sys.argv[2:6])
+mapping, dictionary = (json.loads(Path(path).read_text()) for path in sys.argv[6:])
 words = {f"jmdict/{word['id']}": word for word in dictionary["words"]}
 rows = []
-missing_reference = sorted(baseline.keys() - (left.keys() & right.keys()))
-for key, before in baseline.items():
-    if key not in left or key not in right: continue
+available = baseline.keys() & left.keys() & right.keys()
+missing_reference = sorted(set(keys) - available)
+for key in keys:
+    if key not in available: continue
+    before = baseline[key]
     text = before["annotation"]["text"]
     for (a, b), entry, sense in sorted(links(before) & links(left[key]) & links(right[key])):
         point = mapping.get(entry, {}).get(sense)
@@ -227,12 +236,13 @@ printf '%s  %s\n' 7cfd77275c340adce8bd71041a6f5d36a3f27c8b459f7a650c8f74b87ce0c5
 tar -xzf "$JMDICT" -C "$WORK" jmdict-eng-3.6.2.json
 for split in development held-out; do
   mkdir -p "$WORK/$split"
+  sample_records "$SAMPLE/gold-1.jsonl" "$split" keys > "$WORK/$split.keys"
   for file in gold-1 gold-3 annotator; do
     sample_records "$SAMPLE/$file.jsonl" "$split" > "$WORK/$split/$file.jsonl"
   done
   sample_records "$SAMPLE/annotator-2/annotator.jsonl" "$split" > "$WORK/$split/after.jsonl"
   for run in annotator after; do
-    python3 "$WORK/count-particles.py" "$WORK/$split/gold-1.jsonl" \
+    python3 "$WORK/count-particles.py" "$WORK/$split.keys" "$WORK/$split/gold-1.jsonl" \
       "$WORK/$split/gold-3.jsonl" "$WORK/$split/annotator.jsonl" "$WORK/$split/$run.jsonl" \
       languages/ja/particle-points.json "$WORK/jmdict-eng-3.6.2.json" > "$WORK/$split/$run.count.json"
   done

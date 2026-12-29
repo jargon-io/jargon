@@ -216,7 +216,7 @@ const sentenceLists = [
      SELECT p.sentence_id, p.lexeme_id, t.token_index, p.length FROM sentence_span p JOIN tokens t USING (sentence_id, position)
    ), contained AS (SELECT u.lexeme_id, u.sentence_id, bool_and(p.lexeme_id IS NOT NULL) AS compound_only
      FROM (SELECT sentence_id, lexeme_id, token_index, 1 AS length FROM tokens WHERE lexeme_id IS NOT NULL
-       UNION ALL SELECT * FROM spans) u
+       UNION ALL SELECT sentence_id, lexeme_id, token_index, length FROM spans) u
      LEFT JOIN spans p ON p.sentence_id = u.sentence_id AND p.lexeme_id <> u.lexeme_id
        AND p.length > u.length AND p.token_index <= u.token_index AND p.token_index + p.length >= u.token_index + u.length
      GROUP BY u.lexeme_id, u.sentence_id)

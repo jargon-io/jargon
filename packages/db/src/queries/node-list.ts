@@ -189,6 +189,8 @@ export async function readSentenceFeatures(ctx: QueryContext, of: SentenceOwner,
     ? `(SELECT json_agg(json_build_array(t.position, t.surface, t.reading, t.lexeme_id))
         FROM sentence_token t WHERE t.sentence_id = s.sentence_id AND t.lexeme_id = $1 AND t.reading IS NOT NULL)`
     : "NULL::json";
+  const kana = "character" in of ? "s.kana" : "NULL::text";
+  const columns = "lexeme" in of ? "s.*" : "s.sentence_id, s.position, s.rating, s.level, s.words";
   // A character's tokens come as one text, a line each, and many sentences share them: each is read once.
   const tokenReading = new Map<string, string | undefined>();
   const readingsOf = new Map<string, string[]>();
@@ -215,7 +217,7 @@ export async function readSentenceFeatures(ctx: QueryContext, of: SentenceOwner,
   // Stored lists are keyed by position, so each batch starts after the last place read.
   for (let after = -1, more = true; more; ) {
     const rows = await ctx.all(
-      `SELECT s.*, ${nodeTokens} AS node_tokens
+      `SELECT ${columns}, ${nodeTokens} AS node_tokens, ${kana} AS kana
        FROM ${list} s WHERE s.${column} = $1 AND s.position > $2 ORDER BY s.position ${batched ? `LIMIT ${listBatch}` : ""}`,
       key,
       after,

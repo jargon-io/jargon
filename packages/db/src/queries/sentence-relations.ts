@@ -1,5 +1,5 @@
 import type { QueryContext, Row } from "./context.ts";
-import { builtFrom } from "./form-parts.ts";
+import { builtFromParts } from "./form-parts.ts";
 import { grammarSummaries } from "./grammar.ts";
 import type { Level } from "./levels.ts";
 import { ratingLevel } from "./levels.ts";
@@ -147,7 +147,7 @@ export async function sentenceRelatedList(ctx: QueryContext,
     parts.similar,
     ctx.all("SELECT id, kind FROM lexeme WHERE id = ANY($1::int[])", listedWords.map((word) => word.lexeme)),
     // Take the easiest compounds per part so a prolific word cannot fill the list.
-    builtFrom(ctx, contentWords.map((word) => word.lexeme), [...new Set(lexemeOf.values())], 16),
+    builtFromParts(ctx, contentWords.map((word) => word.lexeme), [...new Set(lexemeOf.values())], 16),
   ]);
   const compoundById = new Map(compounds.map((row) => [Number(row.lexeme_id), row]));
   const kindOf = new Map(kinds.map((r) => [Number(r.id), str(r.kind)]));
@@ -204,7 +204,7 @@ export async function sentenceRelatedList(ctx: QueryContext,
   return nodeList(ctx, "sentence", features, [], request, undefined, async (placed) => {
     const payloads = await listDetails(ctx, placed, { points: new Set(points.map(({ point }) => point)) }, sources);
     for (const item of placed) {
-      if (item.relation === "builtFromPart") sources.push(...(compoundById.get(Number(item.id))!.source_ids as unknown[]).map(str));
+      if (item.relation === "builtFromPart") sources.push(...compoundById.get(Number(item.id))!.source_ids);
     }
     if (placed.some((f) => f.relation === "similar")) sources.push(...similar.sourceIds);
     return payloads;

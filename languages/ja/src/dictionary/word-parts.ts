@@ -8,7 +8,7 @@ import { CopyRows, insertSource, type Db, type Producer } from "@jargon/build";
 const path = "languages/ja/word-parts/parts.jsonl.gz";
 const data = new URL("../../word-parts/parts.jsonl.gz", import.meta.url);
 const credits = new URL("../../word-parts/sources.json", import.meta.url);
-const sha256 = "85fdac1a7c5169f00ea8f40d4758ddd32bd911b9f30126f9218098a701efe172";
+const sha256 = "ad79a865bf4527ca7e9a3c67f77615fb7f5bafd9b77dc37a0d7708c53b8f9480";
 
 interface PinnedForm {
   dictionary: string;
@@ -49,7 +49,13 @@ export async function ingestWordParts(db: Db): Promise<void> {
   const input = Readable.from(compressed).pipe(createGunzip());
   let count = 0;
   for await (const line of createInterface({ input, crlfDelay: Infinity })) {
-    const { dictionary, ref, spelling, tokens, parts } = JSON.parse(line) as PinnedForm;
+    let form: PinnedForm;
+    try {
+      form = JSON.parse(line) as PinnedForm;
+    } catch (cause) {
+      throw new Error(`${path}:${count + 1}: invalid JSON`, { cause });
+    }
+    const { dictionary, ref, spelling, tokens, parts } = form;
     rows.add("pinned_word_parts", columns, dictionary, ref, spelling, JSON.stringify(tokens), JSON.stringify(parts));
     if (++count % 4_000 === 0) await rows.flush(db);
   }

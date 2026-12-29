@@ -123,7 +123,7 @@
     "version": "2",
     "license": "CC-BY-SA-4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
-    "attribution": "Jargon uses Lindera (https://github.com/lindera/lindera) and UniDic-cwj (https://clrd.ninjal.ac.jp/unidic/) to split JMdict spellings into tokens and supply readings.",
+    "attribution": "Jargon uses Lindera (MIT, https://github.com/lindera/lindera/blob/v7.3.0/LICENSE) and UniDic-cwj from the National Institute for Japanese Language and Linguistics (BSD, GPL v2.0 or LGPL v2.1, https://clrd.ninjal.ac.jp/unidic/en/) to split JMdict spellings into tokens and supply readings.",
     "language": "ja",
     "corpus": null,
     "producer": {
@@ -184,7 +184,7 @@
     "version": "2026-12-28",
     "license": "CC0-1.0",
     "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-    "attribution": "Jargon used GPT-6.2 Sol to annotate the spelling 食べ物 against the pinned JMdict entries.",
+    "attribution": "Jargon used GPT-6.2 Sol (configured model ID gpt-6.2-sol) to split and tag the spelling 食べ物 and select its part links and senses from the pinned JMdict entries.",
     "language": "ja",
     "corpus": null,
     "producer": {

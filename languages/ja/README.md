@@ -78,8 +78,8 @@ link rule, sense rule and model judgment by task, language and corpus.
 The file as a whole ships with the `ja` pack under CC BY-SA 4.0 and uses
 JMdict by the Electronic Dictionary Research and Development Group under
 the [EDRDG license](https://www.edrdg.org/edrdg/licence.html). The source
-records retain the licenses of individual annotations, including CC0
-for the compound link rule and the compound review.
+records retain the licenses of individual annotations. The compound link
+rule, compound review and `食べ物` annotation carry CC0.
 
 To contribute an annotation, decompress the file and add or edit one JSON
 line for the exact spelling. The row holds the tokens in order. Each part
@@ -90,6 +90,6 @@ sense position in that entry. An unresolved part gives its state and
 reason and omits its target. The pinned row for `食べ物` has its own credit.
 
 Name the source of each token, part and sense in the row and register any
-new source in `sources.json`. Recompress with `gzip -n`, update the
+new source in `sources.json`. Recompress with `gzip -n -9`, update the
 SHA-256 in [`word-parts.ts`](src/dictionary/word-parts.ts), then build and
 load the pack to verify the links.

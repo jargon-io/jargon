@@ -260,3 +260,57 @@ An explicit null field value leaves that judgment open. The scorer accepts a lis
 partition into its listed parts, or both. Each supplied level counts once.
 An incorrect link on a supplied part still counts as an error. Grammar recall
 measures coverage of the listed occurrences. Extra occurrences are unreviewed.
+
+### Resolve lookup requests
+
+The first pass uses the usual exact candidate search. A unit with reason
+`no-entry` can include up to three dictionary forms in `lookup`. A linked
+unit can include `unsure: true` when the model doubts the entry or sense.
+Export first-pass records before starting the second pass.
+
+```sh
+pnpm --silent --filter @jargon/ja annotate:batch records --input "$INPUT" \
+  --out "$FIRST_QUEUE" > "$FIRST_RECORDS"
+pnpm --silent --filter @jargon/ja annotate:batch claim --input "$INPUT" \
+  --out "$SECOND_QUEUE" --lookup-from "$FIRST_RECORDS"
+```
+
+Use the same `--lookup-from` for each second-pass queue command, including
+`check`, `import` and `records`. The queue is pinned to the first-pass file.
+Only texts with a lookup request enter the second queue. The prompt lists
+each requested form and its exact spelling or reading matches. The model
+annotates the whole text with the original and additional candidates.
+
+The OpenRouter `annotate --run annotator` command also accepts
+`--lookup-from "$FIRST_RECORDS"`. Give the second pass a fresh `--out`
+directory and its own budget. The estimate uses only the requested texts.
+
+```sh
+pnpm --silent --filter @jargon/ja annotate:review compare --records "$FIRST_RECORDS" \
+  --after "$SECOND_RECORDS" --gold "$GOLD"
+pnpm --silent --filter @jargon/ja annotate:review merge --records "$FIRST_RECORDS" \
+  --after "$SECOND_RECORDS" > "$MERGED_RECORDS"
+pnpm --silent --filter @jargon/ja annotate:review marks --records "$MERGED_RECORDS"
+```
+
+The comparison reports both `no-entry` totals over the same texts and
+lists every link added at a previously unlinked span. A null
+`priorReason` means the span did not exist in the first pass. Missing
+second-pass records are listed and retain their first-pass annotation in
+the comparison. The merge requires a complete second pass. With
+`--gold`, the report gives wrong, judged and unjudged link counts split
+by the unsure mark. A reviewed entry or sense mismatch counts as wrong.
+
+To try the same workflow on dictionary parts, prepare an input from a
+sampler input with the dictionary and one or more entry IDs with
+unresolved parts. Each selected spelling becomes one item. Its dictionary
+entry supplies context for the parts.
+
+```sh
+pnpm --silent --filter @jargon/ja annotate:word-parts --input "$INPUT" \
+  --out "$WORD_INPUT" --entry "$ENTRY"
+```
+
+Run both passes with `WORD_INPUT` as the input. The resulting records are
+available for review before editing the pinned
+[word parts](README.md#word-parts).

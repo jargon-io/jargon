@@ -8,6 +8,8 @@
     "annotate:sample": "node src/sample-input.ts",
     "annotate:pack": "node src/annotation-pack.ts",
     "annotate:batch": "node src/batches.ts",
+    "annotate:word-parts": "node src/word-part-input.ts",
+    "annotate:review": "node src/annotation-review.ts",
     "annotate:score": "node src/score-files.ts",
     "typecheck": "tsc --project tsconfig.json"
   },

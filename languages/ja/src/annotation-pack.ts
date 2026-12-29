@@ -26,10 +26,11 @@ type Dependency = keyof typeof annotationTables;
 
 type Record = { key: string; annotation: Annotation };
 type AnalyzerInput = Pick<Input, "dataset" | "samples">;
+const recipe = ({ prompt, route, grammarRule }: Annotation["by"]) => JSON.stringify([prompt, route, grammarRule]);
 
 function readRecords(input: Buffer): Annotation[] {
   const seen = new Set<string>();
-  let producer: string | undefined;
+  let lexicon: string | undefined;
   const records = input.toString("utf8").trimEnd().split("\n").map((line, i) => {
     const { key, annotation } = JSON.parse(line) as Record;
     if (typeof annotation?.text !== "string" || key !== hash(annotation.text) || seen.has(key)) {
@@ -40,9 +41,8 @@ function readRecords(input: Buffer): Annotation[] {
         typeof by.lexicon !== "string" || !/^ja@[0-9a-f]{64}$/u.test(by.lexicon)) {
       throw new Error(`Line ${i + 1} needs a full model ID, a prompt version and a ja pack hash`);
     }
-    const now = JSON.stringify([by.prompt, by.lexicon, by.route, by.grammarRule]);
-    producer ??= now;
-    if (producer !== now) throw new Error("Each annotation pack needs records from the same prompt and route");
+    lexicon ??= by.lexicon;
+    if (lexicon !== by.lexicon) throw new Error("Each annotation pack needs records from the same dictionary");
     seen.add(key);
     return { ...validate(annotation, annotation.text), by, text: annotation.text };
   });
@@ -98,7 +98,9 @@ export async function writeAnnotationPack(
   const inputHash = hash(input);
   const analyzerHash = analyzerInput && hash(JSON.stringify(analyzerInput.samples));
   const version = analyzerHash ? hash(JSON.stringify([inputHash, analyzerHash])) : inputHash;
-  const sourceId = (model: string) => `${task}-${version.slice(0, 16)}-${hash(model).slice(0, 12)}`;
+  const mixed = new Set(records.map(({ by }) => recipe(by))).size > 1;
+  const sourceId = (by: Annotation["by"]) =>
+    `${task}-${version.slice(0, 16)}-${hash(mixed ? JSON.stringify([by.model, recipe(by)]) : by.model).slice(0, 12)}`;
   const counts = { records: records.length, annotated: 0, missingSentence: 0, missingEntry: 0, invalidReference: 0, grammarOmitted: 0, readingsOmitted: 0, words: 0 };
   const dependencies = [dictionary, corpus].map(({ id, contentHash }) => ({ id, contentHash }));
   const manifest = await buildPack(url, output, { id: "tatoeba-annotations", version, license, dependencies }, async (db) => {
@@ -138,7 +140,7 @@ export async function writeAnnotationPack(
       LEFT JOIN forms f ON f.lexeme_id = u.id`;
     const entries = new Map(words.map((word) => [word.entry, word]));
     const credit = async (by: Annotation["by"]) => insertSource(db, [
-      sourceId(by.model), "Sentence annotations", "Jargon", by.prompt, `${project}/blob/main/languages/ja/ANNOTATION.md`,
+      sourceId(by), "Sentence annotations", "Jargon", by.prompt, `${project}/blob/main/languages/ja/ANNOTATION.md`,
       distribution, inputHash, license, licenseUrl, "A language model chose the word links, senses and dictionary readings.",
     ], { language: "ja", corpus: corpus.id }, {
       kind: "model", task, model: by.model, modelName: by.model,
@@ -155,7 +157,7 @@ export async function writeAnnotationPack(
     const linked = new Set<number>();
     const rows = new CopyRows();
     for (const { text, units: roots, grammar, by } of records) {
-      const source = sourceId(by.model);
+      const source = sourceId(by);
       const units = [...allUnits(roots)];
       const sentence = sentenceIds.get(text);
       if (sentence === undefined) {

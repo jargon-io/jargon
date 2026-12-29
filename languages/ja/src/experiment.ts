@@ -6,6 +6,7 @@ import { annotate, auditRun, compareSpans, estimate, fieldNames, goldSummary, ha
   type Fields, type Run, type ScoredFields, type Span } from "@jargon/annotate";
 import particlePoints from "../particle-points.json" with { type: "json" };
 import { prepare, type Input, type Lexeme, type Point, type Sample } from "./annotation.ts";
+import { readLookups } from "./annotation-records.ts";
 import { normalizeReadings } from "./scoring.ts";
 
 const runNames = ["gold-1", "gold-2", "gold-3", "annotator", "cheap-1", "cheap-2"] as const;
@@ -18,6 +19,7 @@ const { values } = parseArgs({ options: {
   limit: { type: "string" }, "probe-results": { type: "string" },
   estimate: { type: "boolean" }, budget: { type: "string" }, status: { type: "boolean" },
   report: { type: "boolean" }, baseline: { type: "string" }, out: { type: "string" },
+  "lookup-from": { type: "string" },
 } });
 
 function json(value: unknown): string {
@@ -50,6 +52,9 @@ async function main() {
     throw new Error("--probe-results requires --estimate and --limit");
   }
   if (values.report && values.limit !== undefined) throw new Error("--report requires the full sample");
+  if (values["lookup-from"] !== undefined && (values.run !== "annotator" || values.limit !== undefined)) {
+    throw new Error("--lookup-from requires --run annotator and all requested texts");
+  }
   const inputBytes = readFileSync(values.input);
   const input = JSON.parse(inputBytes.toString()) as Input;
   const plan = JSON.parse(readFileSync(values.plan, "utf8")) as Plan;
@@ -71,10 +76,16 @@ async function main() {
   if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > samples.size)) {
     throw new Error("--limit must be a positive integer no greater than the sample size");
   }
-  const { comparisonPrompt, ...prepared } = prepare(input, input.samples);
+  const lookup = values["lookup-from"] === undefined ? undefined : readLookups(values["lookup-from"], input);
+  const { comparisonPrompt, ...prepared } = prepare(input, input.samples, lookup?.lookups);
+  if (lookup && !prepared.items.length) {
+    if (values.budget !== undefined && values.out) writeRecords(join(values.out, "annotator.jsonl"), []);
+    console.log(json({ run: "annotator", requested: 0, records: 0, calls: 0, spentUsd: 0 }));
+    return;
+  }
   const goldTexts = new Set(goldSamples.map(({ text }) => text));
   const goldItems = prepared.items.filter(({ text }) => goldTexts.has(text));
-  const inputVersion = hash(inputBytes);
+  const inputVersion = lookup ? hash(JSON.stringify([hash(inputBytes), lookup.digest])) : hash(inputBytes);
   const asProbe = (run: Run): Run => ({ ...run, items: prepared.items.slice(0, limit), attempts: 1, rejectionRate: 0 });
   const runs = new Map<RunName, Run>(runNames.map((name) => {
     const { model, provider, rates, batchSize, attempts, cache, maxInputTokens, rejectionRate } = plan[name];

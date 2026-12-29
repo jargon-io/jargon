@@ -160,6 +160,34 @@ export function goldSummary(gold: Gold, keys: readonly string[]) {
   return counts;
 }
 
+export function scoreUnsure(gold: Gold, answers: Annotations) {
+  const marked = { wrong: 0, judged: 0, unjudged: 0 };
+  const unmarked = { wrong: 0, judged: 0, unjudged: 0 };
+  let sentences = 0;
+  for (const [key, expected] of gold) {
+    const answer = answers.get(key);
+    if (!answer) continue;
+    sentences++;
+    for (const unit of allUnits(answer.units)) {
+      if (!("entry" in unit)) continue;
+      const result = unit.unsure ? marked : unmarked;
+      const at = JSON.stringify(unit.span);
+      const entry = expected.fields.entry.get(at);
+      const sense = expected.fields.sense.get(at);
+      const knownUnlinked = expected.fields.segmentation.get(at) && !expected.fields.entry.has(at);
+      if (entry === null || (!entry && !sense && !knownUnlinked)) {
+        result.unjudged++;
+        continue;
+      }
+      result.judged++;
+      if (knownUnlinked || (entry !== undefined && entry !== unit.entry)
+          || (sense != null && sense !== JSON.stringify([unit.entry, unit.sense ?? null]))) result.wrong++;
+    }
+  }
+  const rate = (group: typeof marked) => ({ ...group, wrongRate: group.judged ? group.wrong / group.judged : null });
+  return { goldSentences: gold.size, sentences, marked: rate(marked), unmarked: rate(unmarked) };
+}
+
 // A known expression may stand alone, or its known parts may cover it.
 function alternatives(expected: GoldRecord, actual: Positions) {
   const known = [...expected.fields.segmentation].filter(([, value]) => value != null)

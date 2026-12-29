@@ -4,11 +4,11 @@ export type Span = [start: number, end: number];
 export const reasons = ["punctuation", "numeral", "name", "no-entry"] as const;
 export type Reason = typeof reasons[number];
 export type Unit = (
-  | { span: Span; entry: string; sense?: number; reading?: string }
-  | { span: Span; reason: Reason }) & { children?: Unit[] };
+  | { span: Span; entry: string; sense?: number; reading?: string; unsure?: true }
+  | { span: Span; reason: Reason; lookup?: string[] }) & { children?: Unit[] };
 export type Grammar = { point: string; spans: Span[] };
 export type DroppedField =
-  | { kind: "reading" | "sense" | "reason"; span: Span }
+  | { kind: "reading" | "sense" | "reason" | "lookup" | "unsure"; span: Span }
   | { kind: "grammar" };
 export type Fields = { units: Unit[]; grammar: Grammar[] };
 export type GrammarBySense = Readonly<Record<string, Readonly<Record<string, string>>>>;
@@ -27,6 +27,7 @@ export type Annotation = Fields & {
 export type Reference = {
   entries: ReadonlyMap<string, { senses: number; readings: readonly string[] }>;
   points: ReadonlySet<string>;
+  offered?: ReadonlyMap<string, ReadonlySet<string>>;
 };
 
 export function hash(text: string | Buffer): string {
@@ -79,6 +80,8 @@ const answerSchema = object({
     sense: { type: ["integer", "null"] },
     reading: { type: ["string", "null"] },
     reason: { enum: [...reasons, null], type: ["string", "null"] },
+    lookup: array({ type: "string" }),
+    unsure: { type: "boolean" },
   })),
   grammar: array(grammarSchema),
 });
@@ -101,24 +104,40 @@ function span(value: unknown, length: number): Span {
   return [value[0], value[1]];
 }
 
-function unit(value: unknown, length: number, ref?: Reference, dropped?: DroppedField[]): Unit {
+function unit(value: unknown, length: number, ref: Reference | undefined, offered: ReadonlySet<string> | undefined,
+  dropped?: DroppedField[]): Unit {
   const row = properties(value);
   const at = span(row.span, length);
-  const discard = (kind: "reading" | "sense" | "reason", error: string) => {
+  const discard = (kind: Exclude<DroppedField, { kind: "grammar" }>["kind"], error: string) => {
     if (!dropped) throw new Error(error);
     dropped.push({ kind, span: at });
   };
+  if (row.unsure !== undefined && typeof row.unsure !== "boolean") discard("unsure", "Expected a boolean unsure mark");
+  let lookup: string[] = [];
+  if (row.lookup !== undefined) {
+    if (!Array.isArray(row.lookup) || row.lookup.length > 3 || row.lookup.some((word) =>
+      typeof word !== "string" || !word.trim() || [...word.trim()].length > 64)) {
+      discard("lookup", "Expected up to three dictionary forms of 1 to 64 characters");
+    } else {
+      lookup = [...new Set(row.lookup.map((word: string) => word.trim()))];
+    }
+  }
   if (row.entry == null) {
     const reason = reasons.includes(row.reason as Reason) ? row.reason as Reason : undefined;
     if (!reason) discard("reason", "An unlinked unit needs a reason");
     if (row.sense != null) discard("sense", "An unlinked unit cannot have a sense");
     if (row.reading != null) discard("reading", "An unlinked unit cannot have a reading");
-    return { span: at, reason: reason ?? "no-entry" };
+    if (row.unsure === true) discard("unsure", "Only linked units can be unsure");
+    if (lookup.length && reason !== "no-entry") discard("lookup", "Only no-entry units can request lookups");
+    return { span: at, reason: reason ?? "no-entry", ...(lookup.length && reason === "no-entry" ? { lookup } : {}) };
   }
   if (typeof row.entry !== "string" || !row.entry) throw new Error("Invalid entry");
   const entry = ref?.entries.get(row.entry);
   if (ref && !entry) throw new Error("Entry does not exist");
+  if (offered && !offered.has(row.entry)) throw new Error("Entry was not offered for this text");
   const result: Unit = { span: at, entry: row.entry };
+  if (row.unsure === true) result.unsure = true;
+  if (lookup.length) discard("lookup", "A linked unit cannot request lookups");
   if (row.reason != null) discard("reason", "A linked unit cannot have a reason");
   if (row.sense != null) {
     if (typeof row.sense !== "number" || !Number.isSafeInteger(row.sense) || row.sense < 1 || (entry && row.sense > entry.senses)) {
@@ -143,11 +162,12 @@ export function validate(value: unknown, text: string, ref?: Reference, dropped?
   const row = properties(value);
   if (!Array.isArray(row.units)) throw new Error("Expected units");
   const length = [...text].length;
+  const offered = ref?.offered?.get(text);
   if (!length) throw new Error("Empty sentence");
   function tree(values: unknown[], [start, end]: Span): Unit[] {
     let cursor = start;
     const units = values.map((value) => {
-      const result = unit(value, length, ref, dropped);
+      const result = unit(value, length, ref, offered, dropped);
       if (result.span[0] !== cursor || result.span[1] > end) throw new Error("Units must tile the text in order");
       cursor = result.span[1];
       const { children = [] } = properties(value);

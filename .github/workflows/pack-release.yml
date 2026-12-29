@@ -53,6 +53,23 @@ jobs:
             console.log("tatoeba-" + release, pin.filename);
           ')
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$filename" --dir "$RUNNER_TEMP/tatoeba-source"
+      - name: Fetch the pinned Tatoeba annotations
+        id: annotations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r tag records records_sha256 sample sample_sha256 url < <(node --input-type=module -e '
+            import { annotationRelease, annotationRecords, annotationSample } from "./languages/ja/src/annotation-pin.ts";
+            console.log(annotationRelease, annotationRecords.filename, annotationRecords.sha256,
+              annotationSample.filename, annotationSample.sha256, annotationRecords.url);
+          ')
+          mkdir "$RUNNER_TEMP/annotation-source"
+          cd "$RUNNER_TEMP/annotation-source"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$records" --output records.jsonl
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$sample" --output sample.json.gz
+          printf '%s  %s\n' "$records_sha256" records.jsonl "$sample_sha256" sample.json.gz | sha256sum -c -
+          gzip -dc sample.json.gz > sample.json
+          printf 'distribution=%s\n' "$url" >> "$GITHUB_OUTPUT"
       - name: Fetch the pinned speech recordings
         env:
           GH_TOKEN: ${{ github.token }}
@@ -80,26 +97,31 @@ jobs:
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/jargon_build
           EMBEDDINGS_FILE: ${{ steps.embeddings.outputs.file }}
           EMBEDDINGS_DISTRIBUTION: ${{ steps.embeddings.outputs.distribution }}
+          ANNOTATION_DISTRIBUTION: ${{ steps.annotations.outputs.distribution }}
         run: |
           docker exec "$POSTGRES_CONTAINER" createdb -U postgres jargon_build
           pnpm pack:ja "$RUNNER_TEMP/ja"
           JARGON_SOURCE_DIR="$RUNNER_TEMP/tatoeba-source" pnpm pack:tatoeba "$RUNNER_TEMP/tatoeba" "$RUNNER_TEMP/tatoeba-explicit"
+          pnpm --filter @jargon/ja annotate:pack "$RUNNER_TEMP/tatoeba-annotations" "$RUNNER_TEMP/ja" "$RUNNER_TEMP/tatoeba" \
+            "$RUNNER_TEMP/annotation-source/records.jsonl" --input "$RUNNER_TEMP/annotation-source/sample.json" \
+            --distribution "$ANNOTATION_DISTRIBUTION"
           JARGON_SOURCE_DIR="$RUNNER_TEMP/speech-source" pnpm pack:speech "$RUNNER_TEMP/speech" "$RUNNER_TEMP/tatoeba"
           pnpm pack:embeddings "$RUNNER_TEMP/embeddings" "$RUNNER_TEMP/ja" "$RUNNER_TEMP/tatoeba" \
             "$EMBEDDINGS_FILE" --distribution "$EMBEDDINGS_DISTRIBUTION"
           node scripts/stage-pack-release.ts "$RUNNER_TEMP/pack-release" \
             "$RUNNER_TEMP/ja" "$RUNNER_TEMP/ja-kanjivg" "$RUNNER_TEMP/ja-kradfile" \
-            "$RUNNER_TEMP/tatoeba" "$RUNNER_TEMP/speech" "$RUNNER_TEMP/embeddings" "$RUNNER_TEMP/tatoeba-explicit"
+            "$RUNNER_TEMP/tatoeba" "$RUNNER_TEMP/tatoeba-annotations" "$RUNNER_TEMP/speech" \
+            "$RUNNER_TEMP/embeddings" "$RUNNER_TEMP/tatoeba-explicit"
       - name: Load released packs into an empty database and check the image
         env:
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/jargon_release
-          JARGON_PACKS: ja,kanjivg,kradfile,tatoeba,speech,embeddings
+          JARGON_PACKS: ja,kanjivg,kradfile,tatoeba,tatoeba-annotations,speech,embeddings
           JARGON_INDEX_MEMORY: 1GB
           JARGON_INDEX_WORKERS: 2
         run: |
           docker build --platform linux/amd64 --build-arg "JARGON_COMMIT=$GITHUB_SHA" --tag jargon:pack-check .
           bash scripts/check-pack-release.sh jargon:pack-check "$RUNNER_TEMP/pack-release"
-          JARGON_PACKS=ja,kanjivg,kradfile,tatoeba,tatoeba-explicit \
+          JARGON_PACKS=ja,kanjivg,kradfile,tatoeba,tatoeba-annotations,tatoeba-explicit \
             bash scripts/check-pack-release.sh jargon:pack-check "$RUNNER_TEMP/pack-release"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

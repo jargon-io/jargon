@@ -22,7 +22,7 @@ services:
     command: dataset:load --release
     environment:
       DATABASE_URL: postgres://postgres:jargon@db:5432/jargon
-      JARGON_PACKS: ja,kanjivg,kradfile,tatoeba
+      JARGON_PACKS: ja,kanjivg,kradfile,tatoeba,tatoeba-annotations
     depends_on:
       db:
         condition: service_healthy

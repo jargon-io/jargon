@@ -85,7 +85,6 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
       Buffer.from(input.toString().replace(by.lexicon, `ja@${"0".repeat(64)}`)))).rejects.toThrow("exact ja pack hash");
     const { manifest, counts } = await writeAnnotationPack(url, annotations, ja, corpus, input, "", {
       dataset: `ja@${words.contentHash}/tatoeba@${sentences.contentHash}`,
-      counts: [], sources: [], lexicon: [], grammar: [],
       samples: [{
         text: example, corpus: "tatoeba", sourceRef: "3", license, author: null, gold: false, translations: [],
         tokens: [

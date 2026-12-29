@@ -17,6 +17,7 @@ const spanColumns = ["source_id", "sentence_id", "position", "length", "lexeme_i
 const senseColumns = ["source_id", "sentence_id", "position", "length", "sense_id"] as const;
 
 type Record = { key: string; annotation: Annotation };
+type AnalyzerInput = Pick<Input, "dataset" | "samples">;
 
 function readRecords(input: Buffer, dictionary: PackManifest): Annotation[] {
   const seen = new Set<string>();
@@ -52,7 +53,7 @@ async function stageDependencies(db: Db, ja: string, dictionary: PackManifest, t
 }
 
 export async function writeAnnotationPack(
-  url: string, output: string, ja: string, tatoeba: string, input: Buffer, distribution = "", analyzerInput?: Input,
+  url: string, output: string, ja: string, tatoeba: string, input: Buffer, distribution = "", analyzerInput?: AnalyzerInput,
 ) {
   const [dictionary, corpus] = await Promise.all([readPackManifest(ja), readPackManifest(tatoeba)]);
   if (dictionary.id !== "ja" || corpus.id !== "tatoeba" || dictionary.rowCounts.sentence ||
@@ -205,7 +206,7 @@ async function main() {
   await mkdir(dirname(output), { recursive: true });
   const { counts } = await writeAnnotationPack(url, output, ja, tatoeba,
     records.endsWith(".gz") ? gunzipSync(input) : input, values.distribution,
-    values.input ? JSON.parse(await readFile(values.input, "utf8")) as Input : undefined);
+    values.input ? JSON.parse(await readFile(values.input, "utf8")) as AnalyzerInput : undefined);
   console.log(JSON.stringify(counts, null, 2));
 }
 

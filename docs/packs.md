@@ -9,6 +9,7 @@ Jargon's data ships as packs. Each pack is a directory of tables with a
 | `kanjivg` | Kanji strokes and stroke groups | [Japanese](../languages/ja/README.md) |
 | `kradfile` | Kanji parts | [Japanese](../languages/ja/README.md) |
 | `tatoeba` | Japanese sentences with English translations | [Tatoeba](../corpora/tatoeba/README.md) |
+| `tatoeba-annotations` | Word examples and sentence readings from 4,496 annotated Tatoeba sentences | [Tatoeba annotations](#tatoeba-annotations) |
 | `tatoeba-explicit` (optional) | Marked sexually explicit sentences and their translations | [Explicit sentences](#explicit-sentences) |
 | `speech` (optional) | Japanese sentence recordings by ElevenLabs voices | [Speech](#sentence-recordings) |
 | `embeddings` (optional) | Vectors for word senses and visible Japanese sentences | [Search by meaning](#search-by-meaning) |
@@ -66,7 +67,9 @@ text, ratings and node lists after merging the packs.
 
 Run [Release packs](../.github/workflows/pack-release.yml) from the Actions tab.
 It builds the packs, loads the release assets into an empty database and
-checks the word, character, sentence and search pages. The release contains one
+checks the word, character, sentence and search pages. The check verifies
+that a word page shows Tatoeba examples and a sentence page links to an
+annotated word. The release contains one
 asset per pack and lists its version, content hash, license, source credits, size,
 dependencies and schema. A run with the same pack content leaves the existing
 release in place.
@@ -76,6 +79,13 @@ which requires GNU tar.
 
 After a change to the schema version merges, run this workflow on the same
 commit. An image loads only packs built for its schema version.
+
+## Tatoeba annotations
+
+The default Compose setup loads `tatoeba-annotations` with the exact `ja`
+and `tatoeba` packs listed in its manifest. The [annotation input release](https://github.com/jargon-io/jargon/releases/tag/tatoeba-annotations-2026-12-29)
+contains the model records, the sampler input and their SHA-256s. See
+[Build a Tatoeba annotation pack](../languages/ja/ANNOTATION.md#build-a-tatoeba-annotation-pack).
 
 ## Explicit sentences
 
@@ -93,7 +103,7 @@ Add `speech` to `JARGON_PACKS` in the Compose `load` service alongside
 [Host Jargon](self-hosting.md#update). For a local release directory, run
 
 ```sh
-JARGON_PACKS=ja,kanjivg,kradfile,tatoeba,speech pnpm --filter @jargon/db dataset:load ./packs
+JARGON_PACKS=ja,kanjivg,kradfile,tatoeba,tatoeba-annotations,speech pnpm --filter @jargon/db dataset:load ./packs
 ```
 
 The pack archive is 2.6 MB. It contains 20,024 recording links and their credits.
@@ -116,7 +126,7 @@ manifest. Add it to `JARGON_PACKS` when loading a release or a local pack direct
 Set `OPENROUTER_API_KEY` on the web service to embed queries.
 
 ```sh
-JARGON_PACKS=ja,kanjivg,kradfile,tatoeba,embeddings pnpm --filter @jargon/db dataset:load --release
+JARGON_PACKS=ja,kanjivg,kradfile,tatoeba,tatoeba-annotations,embeddings pnpm --filter @jargon/db dataset:load --release
 ```
 
 The pack is a 241 MiB download. It indexes 254,738 word senses and 247,485

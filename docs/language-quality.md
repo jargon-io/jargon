@@ -10,25 +10,29 @@ A model judges the language. Code only moves rows. Pin the model's answer as a
 file. Turn a fault into a gold case. Keep specific words and sentences out of
 code. A second rule written to repair the first is a sign to stop.
 
-From the repo root ([AGENTS.md](../AGENTS.md)), set `LANGUAGE`, `INPUT` (pinned
-sample JSON) and `WORK` (outside the repo), using absolute paths.
+Install dependencies per [AGENTS.md](../AGENTS.md) and run commands from the
+repo root with absolute paths. Set `LANGUAGE`, `INPUT` (pinned sample JSON) and
+`WORK` (a directory outside the repo).
 
 For `N` sentences split evenly at batch size `B`, one full round runs seven
-half-sample passes (`3.5 * N / B` calls) when the annotator is one vendor:
-three on development (baseline, second vendor, change) and four on held-out
-(`before-a`, `before-b`, `after`, second vendor). Lookup retries run on each
-pass (10% to 50% of sentences in Japanese), plus 4 to 6 judge and review calls.
-At `B = 1`, expect 235 to 325 calls for 60 sentences and 775 to 1,060 for 200
-(at `B = 10`, 30 to 40 and 80 to 115). Add `N / B` plus lookups if both
-comparison vendors are separate from the annotator.
+half-sample passes (`3.5 * N / B` calls) when the annotator counts as one of
+the two comparison vendors: three on development (baseline, second vendor,
+change) and four on held-out (`before-a`, `before-b`, `after`, second vendor).
+For languages with lookup requests, lookup retries run on each pass (10% to 50%
+of sentences in Japanese). Add 4 to 6 judge and review calls. At `B = 1`,
+expect about 235 to 325 calls for 60 sentences and 775 to 1,060 for 200 (at
+`B = 10`, about 30 to 40 and 80 to 115). Add `N / B` plus lookup retries if
+both comparison vendors are separate from the annotator.
 
 ### 1. Find faults
 
 Use at least 200 distinct sentences for a decision (about 100 per split), or
-fewer for discovery. Pin credits, dictionary, grammar catalogue and keys. From
-an annotation export, rebuild the matching queue input per
-`languages/<LANGUAGE>/ANNOTATION.md` (join on SHA-256 of exact text), verify
-input pins separately, and rerun both vendors if pins differ.
+fewer for discovery, covering common words, contrasting senses and expressions
+with parts. Pin credits, dictionary, grammar catalogue and keys in the
+language's annotation input format. From an annotation export, rebuild the
+matching queue input per `languages/<LANGUAGE>/ANNOTATION.md` (join on SHA-256
+of exact text, keeping credits and analyzer tokens), verify input pins
+separately, and rerun both vendors if pins differ.
 
 Save the frozen split rosters first, before reading any archived answers:
 
@@ -42,21 +46,25 @@ Filter archived exports to `$WORK/development.keys` before reading so held-out
 answers stay sealed until the fix is frozen. Report and exclude any leaked key.
 
 Run the file queue on `SPLIT=development` with a fresh queue directory `QUEUE`
-and export path `RECORDS`:
+and export path `RECORDS` (rebuild `scope` whenever the queue, input or split
+changes):
 
 ```sh
 scope=(--input "$INPUT" --out "$QUEUE" --split "$SPLIT")
-batch claim "${scope[@]}" --batch-size 1
+batch claim "${scope[@]}" --batch-size "${B:-1}"
 batch check --input "$INPUT" --batch "$BATCH" --answer "$ANSWER"
 batch import "${scope[@]}" --batch-id "$ID" --answer "$ANSWER"
 batch records "${scope[@]}" > "$RECORDS"
 ```
 
-`claim` prints `{ batchId, path, sentences }` (default `--batch-size 1`), or
-`null` when done. Send each batch file's `system`, `user` and `answerSchema` to
-a model, save the raw reply, and write `$ANSWER` per `batch schema` (copying
-`version`, `task` and `batchId` from the claim, with full `model`, `route` and
-`annotations`). Repeat until `claim` returns `null` or missing keys are logged.
+`claim` prints `{ batchId, path, sentences }`, or `null` when no sentences
+remain. Send each batch file's `system`, `user` and `answerSchema` to a model,
+save the raw reply, and write `$ANSWER` per `batch schema` (copying `version`,
+`task` and `batchId` from the claim, with full `model`, `route` and
+`annotations`). Start at `B=1` until answers return complete, then raise `B`.
+`check` and `import` report accepted, rejected and repaired answers. Repeat
+until `$RECORDS` covers the split keys or missing keys are recorded, and pin
+the prompt, model settings, raw replies and exports.
 
 Run the lexicon check on the first development export before comparing vendors:
 
@@ -65,21 +73,31 @@ pnpm --silent --filter "@jargon/$LANGUAGE" annotate:lexicon-gaps \
   --input "$INPUT" --records "$RECORDS" > "$WORK/lexicon-gaps.json"
 ```
 
-It ranks `matched` out of `unlinked` units (including expression parts),
-commonest first, with entry IDs and spans. Check what the saved batch sent
-(candidate IDs and dictionary fields such as sense usage notes) before blaming
-the model or prompt.
+It ranks `matched` out of `unlinked` units present in the export (including
+expression parts), commonest first, with entry IDs and spans. A form match is
+a lead for review. Check what the saved batch sent (candidate IDs and
+dictionary fields such as sense usage notes) before blaming the model or prompt.
 
-If `languages/<LANGUAGE>/ANNOTATION.md` documents lookup requests, set
-`FIRST="$RECORDS"` and rerun the batch loop with `--out "$SECOND_QUEUE" --lookup-from "$FIRST"`
-(`--lookup-from "$FIRST"` without `--out` on `check`) to export `$SECOND`.
-Compare and merge (`review merge` fails if any requested retry is missing):
+If `languages/<LANGUAGE>/ANNOTATION.md` documents lookup requests, run the
+second pass on the same input with `FIRST="$RECORDS"`, a fresh `SECOND_QUEUE`
+and new export paths `SECOND` and `MERGED`:
 
 ```sh
 review() { pnpm --silent --filter "@jargon/$LANGUAGE" annotate:review "$@"; }
+lookup=(--lookup-from "$FIRST")
+second_scope=(--input "$INPUT" --out "$SECOND_QUEUE" --split "$SPLIT" "${lookup[@]}")
+batch claim "${second_scope[@]}" --batch-size "${B:-1}"
+batch check --input "$INPUT" "${lookup[@]}" --batch "$BATCH" --answer "$ANSWER"
+batch import "${second_scope[@]}" --batch-id "$ID" --answer "$ANSWER"
+batch records "${second_scope[@]}" > "$SECOND"
 review compare --records "$FIRST" --after "$SECOND" > "$WORK/lookup.json"
 review merge --records "$FIRST" --after "$SECOND" > "$MERGED"
 ```
+
+This pass retries only sentences with lookup requests, adding exact lexicon
+matches for requested forms. `review compare` lists missing retries and newly
+linked spans. `review merge` fails if any requested retry is missing. Keep both
+passes.
 
 Repeat with a second vendor on the same input (`LEFT` is the baseline's final
 development export, `RIGHT` the second vendor's):
@@ -105,12 +123,12 @@ candidates, wrong choices, source errors and display errors
 baseline before writing a fix. If it appears only in archived answers, pick
 another cause or stop.
 
-In an unfamiliar language, blind a fresh judge to answer origins and mix at
-least two known correct and two known wrong controls per judged field (from
-fluent review or published examples). Ask for `correct`, `wrong` or `unclear`
-with source evidence. Require every control to pass (abstentions count as
-misses). Leave failed-control fields unresolved and mark unchecked verdicts and
-provisional gold rows `humanChecked: false`.
+Blind a fresh judge to answer origins and mix at least two known correct and
+two known wrong controls per judged field (from fluent review or published
+examples). Ask for `correct`, `wrong` or `unclear` with source evidence.
+Require every control to pass (abstentions count as misses). Leave
+failed-control fields unresolved and mark every judgment no person has checked
+with `humanChecked: false`.
 
 ### 3. Fix the cause
 
@@ -135,9 +153,10 @@ Run `annotate:disagreements --left "$WORK/before-b.jsonl" --right "$WORK/after.j
 and read every changed link in context. A fix can drop another class without
 moving a field score.
 
-Run the second vendor on the original held-out input to freeze eligible
-occurrences (or freeze on `before-a` and compare `before-b` with `after` if
-baseline-dependent). Build one `GOLD` file in the
+Run the comparison vendor (or both independent vendors) on the original
+held-out input to freeze eligible occurrences, or freeze on `before-a` and
+compare `before-b` with `after` if baseline-dependent. Check the frozen roster
+for keys missing from any required input. Build one `GOLD` file in the
 [per-field gold format](../packages/annotate/src/score.ts) with one `held-out`
 row per key in `$WORK/held-out.keys`, judged independently of tested answers,
 leaving uncertain positions open:
@@ -149,23 +168,24 @@ for run in before-a before-b after; do
 done
 ```
 
-(`--gold-runs` scores against multi-vendor exports instead of `GOLD`, as in the
-worked example.) Read `heldOut` coverage, `correct/total` on `segmentation`,
-`entry`, `sense`, `reading` and `grammar`, grammar recall, and the frozen cause
-script on the same eligible occurrences. A partial gold file can count a
-correct extra link as wrong. When a rate falls, inspect extra links and raw
-correct counts before calling it a regression.
+Read `heldOut` coverage, `correct/total` on each field (`segmentation`,
+`entry`, `sense`, `reading` and `grammar`), and grammar recall, and rerun the
+frozen cause script on the same eligible occurrences. Record denominators,
+missing keys and sparse fields. A partial gold file can count a correct extra
+link as wrong. When a rate falls, inspect extra links and raw correct counts
+before calling it a regression.
 
 ### 5. Stop
 
 Each field's noise allowance is the absolute difference between the two
 baseline fractions. A field regresses only if `after` falls below their mean by
-more than that allowance. Treat zero-item, sparse, or low-count fields as
-inconclusive, and enlarge the sample if your call budget allows.
+more than that allowance. Zero reviewed items give no evidence. Treat sparse
+fields or too few occurrences of the target cause as inconclusive, and enlarge
+the sample if the call budget allows.
 
 Keep the fix when held-out cause faults drop, coverage holds on the same keys,
 and no field regresses past its allowance. Otherwise stop and record the limit.
-Stop at your call budget or when the next change needs an exception.
+Stop at the call budget or when the next change needs an exception.
 
 The PR must link pinned inputs, records and source evidence, and report the
 cause script, before and after counts with denominators, all five held-out
@@ -230,7 +250,8 @@ def count_omissions(keys, baseline, left, right, particle_links, points, grammar
 The full count normalized dictionary forms, excluded dropped senses and
 reported overlaps, dropped grammar and missing records separately.
 The same eligible baseline links supply the denominator for both runs.
-Score both archive runs against the same gold exports.
+Score both archive runs against the multi-vendor gold exports with
+`--gold-runs`.
 
 ```sh
 for file in annotator annotator-2/annotator; do

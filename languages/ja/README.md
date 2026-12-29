@@ -1,6 +1,6 @@
 # Japanese
 
-The Japanese dictionary packs: words, names, characters, frequency and JLPT levels.
+The Japanese dictionary packs: words, word parts, names, characters, frequency and JLPT levels.
 [ANNOTATION.md](ANNOTATION.md) covers sentence annotation.
 
 ## Build and load
@@ -64,3 +64,32 @@ to the base URL of an HTTP mirror that serves the original compressed files
 at `sha256/<digest>`. For an offline build, set `JARGON_SOURCE_DIR` to a directory
 with the eleven files under the filenames in the pins. The same
 hash checks apply to mirror and local files.
+
+## Word parts
+
+[`word-parts/parts.jsonl.gz`](word-parts/parts.jsonl.gz) pins the annotated
+forms for the JMdict release in [`pins.ts`](src/dictionary/pins.ts). The
+build verifies its SHA-256 and resolves each row by dictionary, entry
+reference and exact spelling. A spelling without a row has no parts.
+The build reads the finished annotations offline and makes zero model calls.
+
+[`word-parts/sources.json`](word-parts/sources.json) credits each tokenizer,
+link rule, sense rule and model judgment by task, language and corpus.
+The file as a whole ships with the `ja` pack under CC BY-SA 4.0 and uses
+JMdict by the Electronic Dictionary Research and Development Group under
+the [EDRDG license](https://www.edrdg.org/edrdg/licence.html). The source
+records retain the licenses of individual annotations. The compound link
+rule, compound review and `食べ物` annotation carry CC0.
+
+To contribute an annotation, decompress the file and add or edit one JSON
+line for the exact spelling. The row holds the tokens in order. Each part
+names its first token's zero-based position, its length in tokens and
+whether it is a primary component. A linked part gives the target
+dictionary and entry reference. A selected sense gives the zero-based
+sense position in that entry. An unresolved part gives its state and
+reason and omits its target. The pinned row for `食べ物` has its own credit.
+
+Name the source of each token, part and sense in the row and register any
+new source in `sources.json`. Recompress with `gzip -n -9`, update the
+SHA-256 in [`word-parts.ts`](src/dictionary/word-parts.ts), then build and
+load the pack to verify the links.

@@ -24,7 +24,7 @@ const adminUrl = process.env.JARGON_TEST_DATABASE_URL;
 const license = "CC0-1.0";
 const metadata = (id: string) => ({ id, version: "fixture", license, dependencies: [] });
 const source = (id: string) => [id, id, "Fixture", "fixture", "", "", "", license, "", ""];
-const example = "猫、ん、キャット、猫カ1A％。";
+const example = "猫、ん、キャット、猫カ1A％アウン・サン・ー。";
 
 test.skipIf(!adminUrl)("loads stored annotations through both dependency packs", async () => {
   const directory = await mkdtemp(join(tmpdir(), "jargon-annotation-"));
@@ -72,7 +72,8 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
         { ...part(4, 8), reading: "キャット" }, { span: [8, 9], reason: "punctuation" },
         { span: [9, 11], reason: "no-entry" }, { span: [11, 12], reason: "no-entry" },
         { span: [12, 13], reason: "no-entry" }, { span: [13, 14], reason: "punctuation" },
-        { span: [14, 15], reason: "punctuation" },
+        { span: [14, 20], reason: "no-entry" }, { span: [20, 21], reason: "punctuation" },
+        { span: [21, 22], reason: "no-entry" }, { span: [22, 23], reason: "punctuation" },
       ], grammar: [{ point: "unavailable", spans: [[0, 1]] }] },
       { by, text: "犬。", units: [{ span: [0, 1], entry: "jmdict/2" }, { span: [1, 2], reason: "punctuation" }], grammar: [] },
       { by, text: "猫！", units: [{ span: [0, 1], entry: "jmdict/1", sense: 7 }, { span: [1, 2], reason: "punctuation" }], grammar: [] },
@@ -91,13 +92,15 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
           { surface: "ん", reading: "ヌ" }, { surface: "、", reading: null },
           { surface: "キャット", reading: "キャット" }, { surface: "、", reading: null },
           { surface: "猫カ", reading: "ネコカ" }, { surface: "1", reading: "イチ" },
-          { surface: "A", reading: "エー" }, { surface: "％", reading: "パーセント" }, { surface: "。", reading: null },
+          { surface: "A", reading: "エー" }, { surface: "％", reading: "パーセント" },
+          { surface: "アウン・サン", reading: "アウン・サン" }, { surface: "・", reading: "・" },
+          { surface: "ー", reading: "ー" }, { surface: "。", reading: null },
         ].map((token, position) => ({ ...token, position, pos: null, inflection: null })),
       }],
     });
     expect(counts).toEqual({ records: 5, annotated: 2, missingSentence: 1, missingEntry: 1, invalidReference: 1, grammarOmitted: 1, readingsOmitted: 1, words: 1 });
     expect(manifest.dependencies.map(({ contentHash }) => contentHash)).toEqual([words.contentHash, sentences.contentHash]);
-    expect(manifest.rowCounts).toEqual({ source: 2, producer: 2, sentence_token: 15, sentence_span: 2, sentence_sense: 8 });
+    expect(manifest.rowCounts).toEqual({ source: 2, producer: 2, sentence_token: 18, sentence_span: 2, sentence_sense: 8 });
 
     const { id } = await loadDataset(url, [annotations, corpus, ja]);
     dictionary = await Dictionary.open(url, { dataset: id });
@@ -108,10 +111,13 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
     expect(annotated?.tokens).toMatchObject([
       { text: "猫", reading: "ねこ" }, { text: "、" }, { text: "ん" }, { text: "、" }, { text: "キャット" }, { text: "、" },
       { text: "猫カ", reading: "ねこか" }, { text: "1", reading: "いち" }, { text: "A", reading: "えー" },
-      { text: "％", reading: "ぱーせんと" }, { text: "。" },
+      { text: "％", reading: "ぱーせんと" }, { text: "アウン・サン" }, { text: "・" }, { text: "ー" }, { text: "。" },
     ]);
     expect(annotated?.tokens[2]?.reading).toBeUndefined();
     expect(annotated?.tokens[4]?.reading).toBeUndefined();
+    expect(annotated?.tokens[10]?.reading).toBeUndefined();
+    expect(annotated?.tokens[11]?.reading).toBeUndefined();
+    expect(annotated?.tokens[12]?.reading).toBeUndefined();
     expect(annotated?.sources).toEqual(expect.arrayContaining([expect.objectContaining({ producer: expect.objectContaining({ model: by.model }) })]));
     expect((await dictionary.sentence("tatoeba", "2"))?.words).toEqual([]);
     expect((await dictionary.entry("jmdict", "1"))?.senses).toMatchObject([{ usage: { sentences: 2 } }]);

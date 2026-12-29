@@ -1,4 +1,4 @@
-import { compareSpans, hash, type DroppedField, type Fields } from "./record.ts";
+import { allUnits, type Span, compareSpans, hash, type DroppedField, type Fields } from "./record.ts";
 
 export const fieldNames = ["segmentation", "entry", "sense", "reading", "grammar"] as const;
 export type Field = typeof fieldNames[number];
@@ -20,7 +20,7 @@ function count(): Count {
 function positions(annotation?: ScoredFields): Positions {
   const fields: Positions = byField(() => new Map());
   if (!annotation) return fields;
-  for (const unit of annotation.units) {
+  for (const unit of allUnits(annotation.units)) {
     const span = JSON.stringify(unit.span);
     fields.segmentation.set(span, span);
     if ("entry" in unit) {
@@ -48,18 +48,20 @@ function sameRecord(a: ScoredFields, b: ScoredFields): boolean {
   if (a.dropped?.length || b.dropped?.length) return false;
   const first = positions(a);
   const second = positions(b);
+  const others = [...allUnits(b.units)];
   return fieldNames.every((field) => first[field].size === second[field].size
     && [...first[field]].every(([at, value]) => second[field].get(at) === value))
-    && a.units.every((unit, i) => {
-      const other = b.units[i];
+    && [...allUnits(a.units)].every((unit, i) => {
+      const other = others[i];
       return !("reason" in unit) || (other && "reason" in other && unit.reason === other.reason);
     });
 }
 
-type GoldRecord = { fields: Positions; grammarAbsenceKnown: boolean };
+type GoldRecord = { partial?: boolean; fields: Positions; grammarAbsenceKnown: boolean };
 type Gold = Map<string, GoldRecord>;
 
 export type GoldRow = {
+  partial?: boolean;
   key: string;
   text: string;
   split: "development" | "held-out";
@@ -74,7 +76,7 @@ export function readGold(rows: Iterable<unknown>) {
   for (const row of rows) {
     number++;
     if (!row || typeof row !== "object") throw new Error(`Expected a gold record object at row ${number}`);
-    const { key, text, split, grammarAbsenceKnown, fields } = row as GoldRow;
+    const { key, text, split, grammarAbsenceKnown, fields, partial } = row as GoldRow;
     if (typeof text !== "string" || hash(text) !== key || gold.has(key)
         || (split !== "development" && split !== "held-out") || typeof grammarAbsenceKnown !== "boolean"
         || !fields || typeof fields !== "object") {
@@ -94,7 +96,7 @@ export function readGold(rows: Iterable<unknown>) {
         positions[field].set(at, value);
       }
     }
-    gold.set(key, { fields: positions, grammarAbsenceKnown });
+    gold.set(key, { fields: positions, grammarAbsenceKnown, partial: partial === true });
     if (split === "held-out") heldOut.push(key);
   }
   if (!gold.size) throw new Error("Expected at least one gold record");
@@ -158,6 +160,31 @@ export function goldSummary(gold: Gold, keys: readonly string[]) {
   return counts;
 }
 
+// A known expression may stand alone, or its known parts may cover it.
+function alternatives(expected: GoldRecord, actual: Positions) {
+  const known = [...expected.fields.segmentation].filter(([, value]) => value != null)
+    .map(([at]) => ({ at, span: JSON.parse(at) as Span }));
+  const matched = known.filter(({ at }) => actual.segmentation.has(at)).sort((a, b) => compareSpans(a.span, b.span));
+  const optional = new Set<string>();
+  for (const { at, span: [start, end] } of known) {
+    if (actual.segmentation.has(at)) continue;
+    let cursor = start;
+    for (const { span: [a, b] } of matched) {
+      if (a <= start && end <= b) cursor = end;
+      if (a === cursor && b <= end) cursor = b;
+    }
+    if (cursor === end) optional.add(at);
+  }
+  return (field: Field, at: string) => {
+    if (field === "grammar") return false;
+    if (optional.has(at)) return true;
+    if (!expected.partial) return false;
+    if (field === "sense" || field === "reading") return !expected.fields[field].has(at);
+    const [start, end] = JSON.parse(at) as Span;
+    return !known.some(({ span: [a, b] }) => start < b && a < end);
+  };
+}
+
 export function scoreAgainstGold(gold: Gold, keys: readonly string[], annotations: Annotations) {
   const accuracy = byField(count);
   const readingWhenEntryMatches = { ...count(), missing: 0 };
@@ -170,8 +197,10 @@ export function scoreAgainstGold(gold: Gold, keys: readonly string[], annotation
     const record = annotations.get(key);
     if (record) coverage++;
     const actual = positions(record);
+    const skip = alternatives(expected, actual);
     for (const field of fieldNames) {
       for (const at of new Set([...expected.fields[field].keys(), ...actual[field].keys()])) {
+        if (skip(field, at)) continue;
         const want = goldValue(expected, field, at);
         const got = actual[field].get(at);
         if (want === null || (want === undefined && got === undefined)) continue;
@@ -212,6 +241,7 @@ function agreement(trials: Trials, keys: readonly string[], gold?: Gold) {
     const a = positions(first);
     const b = positions(second);
     const expected = gold?.get(key);
+    const skip = expected && alternatives(expected, a);
     const agreed = sameRecord(first, second);
     if (agreed) agreedRecords++;
     if (agreed && expected) agreedRecordsOnGold++;
@@ -225,7 +255,7 @@ function agreement(trials: Trials, keys: readonly string[], gold?: Gold) {
           compared[field].total++;
           if (same) compared[field].correct++;
         }
-        if (!expected) continue;
+        if (!expected || skip?.(field, at)) continue;
         const want = goldValue(expected, field, at);
         if (want === null || (left === undefined && want === undefined)) continue;
         if (same && left !== undefined) {

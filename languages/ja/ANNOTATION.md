@@ -172,3 +172,24 @@ pnpm --silent --filter @jargon/ja annotate:score \
 ```
 
 With either gold source, add `--baseline` when `--records` is a flat baseline JSONL file.
+
+### Score nested expressions
+
+Each root covers a dictionary expression. Its `children` can partition it into
+two or more smaller units, recursively. All spans use sentence offsets. A leaf
+has an empty array in the reply. Stored leaves may omit it.
+
+The 60 sentences in [gold.jsonl](gold.jsonl) have provisional annotations.
+No person has checked them (`humanChecked: false`). Each row credits the
+[Tatoeba](https://tatoeba.org/) sentence and its author where known under
+[CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/).
+
+```sh
+pnpm --silent --filter @jargon/ja annotate:score --gold gold.jsonl --records /path/to/records.jsonl
+```
+
+A partial key scores only the marked regions and known grammar occurrences.
+One row covers grammar alone. The scorer accepts a listed expression, a complete
+partition into its listed parts, or both. Each supplied level counts once.
+An incorrect link on a supplied part still counts as an error. Grammar recall
+measures coverage of the listed occurrences. Extra occurrences are unreviewed.

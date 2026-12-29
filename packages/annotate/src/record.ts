@@ -3,9 +3,9 @@ import { createHash } from "node:crypto";
 export type Span = [start: number, end: number];
 export const reasons = ["punctuation", "numeral", "name", "no-entry"] as const;
 export type Reason = typeof reasons[number];
-export type Unit =
+export type Unit = (
   | { span: Span; entry: string; sense?: number; reading?: string }
-  | { span: Span; reason: Reason };
+  | { span: Span; reason: Reason }) & { children?: Unit[] };
 export type Grammar = { point: string; spans: Span[] };
 export type DroppedField =
   | { kind: "reading" | "sense" | "reason"; span: Span }
@@ -41,10 +41,17 @@ export function compareSpans(a: Span, b: Span): number {
   return a[0] - b[0] || a[1] - b[1];
 }
 
+export function* allUnits(units: Unit[]): Generator<Unit> {
+  for (const unit of units) {
+    yield unit;
+    if (unit.children) yield* allUnits(unit.children);
+  }
+}
+
 export function addGrammarBySense({ units, grammar }: Fields, rules: GrammarBySense, points: ReadonlySet<string>): Grammar[] {
   const result = [...grammar];
   const present = new Set(grammar.map(({ point, spans }) => JSON.stringify([point, spans])));
-  for (const unit of units) {
+  for (const unit of allUnits(units)) {
     if (!("entry" in unit) || unit.sense === undefined) continue;
     const point = rules[unit.entry]?.[unit.sense];
     if (!point || !points.has(point)) continue;
@@ -67,6 +74,7 @@ const answerSchema = object({
   number: { type: "integer" },
   units: array(object({
     span: spanSchema,
+    children: array({ $ref: "#/properties/annotations/items/properties/units/items" }),
     entry: { type: ["string", "null"] },
     sense: { type: ["integer", "null"] },
     reading: { type: ["string", "null"] },
@@ -136,13 +144,21 @@ export function validate(value: unknown, text: string, ref?: Reference, dropped?
   if (!Array.isArray(row.units)) throw new Error("Expected units");
   const length = [...text].length;
   if (!length) throw new Error("Empty sentence");
-  const units = row.units.map((value) => unit(value, length, ref, dropped));
-  let end = 0;
-  for (const unit of units) {
-    if (unit.span[0] !== end) throw new Error("Units must tile the text in order");
-    end = unit.span[1];
+  function tree(values: unknown[], [start, end]: Span): Unit[] {
+    let cursor = start;
+    const units = values.map((value) => {
+      const result = unit(value, length, ref, dropped);
+      if (result.span[0] !== cursor || result.span[1] > end) throw new Error("Units must tile the text in order");
+      cursor = result.span[1];
+      const { children = [] } = properties(value);
+      if (!Array.isArray(children) || children.length === 1) throw new Error("Expected zero or at least two children");
+      if (children.length) result.children = tree(children, result.span);
+      return result;
+    });
+    if (cursor !== end) throw new Error("Units must cover the entire text of their parent");
+    return units;
   }
-  if (end !== length) throw new Error("Units must cover the entire text");
+  const units = tree(row.units, [0, length]);
 
   const grammar = new Map<string, Grammar>();
   if (!Array.isArray(row.grammar)) {

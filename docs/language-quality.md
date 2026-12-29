@@ -139,7 +139,7 @@ Unpack it at `SAMPLE` and verify its checksums. The archive holds 90 sentences
 answered by three independent vendors, a baseline and a revised run. It
 records the model, lexicon and prompt IDs. The exact historical prompts and
 candidate lists are unavailable. The example uses the archive's ranked split
-to reproduce its 45 development and 45 held-out keys.
+on the union of the three gold exports to reproduce 45 keys per split.
 Use `sha256sum -c` if `shasum` is unavailable.
 
 ```sh
@@ -148,11 +148,13 @@ LANGUAGE=ja
 sample_records() {
   node --input-type=module -e '
     import { rows, splitSentenceKeysByRank } from "./packages/annotate/src/index.ts";
-    const [roster, file, split, output] = process.argv.slice(1);
-    const keys = new Set(splitSentenceKeysByRank([...rows(roster)].map(row => row.key))[split]);
+    const [sample, file, split, output] = process.argv.slice(1);
+    const roster = new Set([1, 2, 3].flatMap(n =>
+      [...rows(`${sample}/gold-${n}.jsonl`)].map(row => row.key)));
+    const keys = new Set(splitSentenceKeysByRank([...roster])[split]);
     if (output === "keys") for (const key of keys) console.log(key);
     else for (const row of rows(file)) if (keys.has(row.key)) console.log(JSON.stringify(row));
-  ' "$SAMPLE/gold-1.jsonl" "$1" "$2" "${3:-records}"
+  ' "$SAMPLE" "$1" "$2" "${3:-records}"
 }
 mkdir -p "$WORK/development"
 for file in gold-1 gold-3 annotator; do
@@ -166,12 +168,10 @@ pnpm --silent --filter "@jargon/$LANGUAGE" annotate:disagreements \
 The query found baseline dictionary links with the same span, entry and sense
 in both independent exports. It kept matching `prt` senses in pinned JMdict
 that have a grammar point in [the particle map](../languages/ja/particle-points.json).
-Run the same predicate on before and after records. Freeze eligibility from
-the baseline. Count overlapping spans, dropped grammar and missing records
-apart from omissions. Every linguistic judgment here has `humanChecked: false`.
-This historical count conditions on baseline links to isolate omissions in
-records that already found the particle sense. The archive has no second
-baseline for an independent comparison on that cohort.
+The archive reports overlaps, dropped grammar and missing records alongside
+omissions. Every linguistic judgment here has `humanChecked: false`. The
+counts describe a cohort selected for having confirmed baseline links. The
+archive has one baseline, so use these counts to illustrate the diagnosis.
 
 Download the [pinned JMdict archive](https://github.com/scriptin/jmdict-simplified/releases/download/3.6.2%2B20261201004531/jmdict-eng-3.6.2%2B20261201004531.json.tgz)
 to `JMDICT`. Verify it against the [dictionary pin](../languages/ja/src/dictionary/pins.ts)

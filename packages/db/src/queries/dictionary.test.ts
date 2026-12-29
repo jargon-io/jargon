@@ -29,7 +29,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
       await ensureVector(sql);
       await sql.begin(async (db) => {
         await createDatasetSchema(db, buildSchema);
-        for (const id of ["lexicon", "examples", "patterns", "characters", "counts", "records"]) {
+        for (const id of ["lexicon", "examples", "patterns", "characters", "counts", "records", "compound-fixture"]) {
           await insertSource(db, [id, id, "Fixture", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null });
         }
         await insertSource(db, ["helper", "Helper", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null }, {
@@ -51,7 +51,11 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
           ],
         });
         await db.unsafe(fixture);
+        await db.unsafe(compoundFixture);
         await finishDataset(db, {});
+        // Give the compound-only example the highest score and the lowest difficulty.
+        await db`UPDATE lexeme_sentence SET position = sentence_id, rating = sentence_id, level = CASE sentence_id WHEN 101 THEN 1 ELSE 5 END
+          WHERE lexeme_id >= 101`;
         await publishDataset(db, dataset);
         await db`INSERT INTO public.jargon_dataset (id, schema_version, finish_version, seeded_at)
           VALUES ('0000000000000000', 'other', 'fixture', '2099-01-01T00:00:00Z'),
@@ -159,6 +163,30 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
     if (item?.kind !== "sentence") throw new Error("Expected a sentence");
     expect(item.sentence.tokens[0]).toMatchObject({ text: "猫", marked: true });
     expect(item.sentence.grammar).toEqual([]);
+  });
+
+  test("ranks standalone examples before contained links without changing the other orders or facets", async () => {
+    const refs = (word: Awaited<ReturnType<Dictionary["word"]>>) =>
+      word?.list?.items.flatMap((item) => item.kind === "sentence" ? [item.sentence.ref] : []);
+    const first = await dictionary.word("compound-fixture", "neld", { kind: "sentence", size: 2 });
+    const second = await dictionary.word("compound-fixture", "neld", { kind: "sentence", size: 2, page: 2 });
+    expect(refs(first)).toEqual(["mixed", "standalone"]);
+    expect(refs(second)).toEqual(["contained"]);
+    expect(first?.list?.page.total).toBe(3);
+    expect(refs(await dictionary.word("compound-fixture", "neld"))).toEqual(["mixed", "standalone", "contained"]);
+
+    const easy = await dictionary.word("compound-fixture", "neld", { kind: "sentence", order: "easy" });
+    expect(refs(easy)).toEqual(["contained", "mixed", "standalone"]);
+    expect(refs(await dictionary.word("compound-fixture", "neld", { kind: "sentence", order: "source" }))).toEqual(["contained", "mixed", "standalone"]);
+    expect(first?.list?.facets).toEqual(easy?.list?.facets);
+    expect(first?.list?.facets.level.values).toEqual([{ value: 1, count: 1 }, { value: 5, count: 2 }]);
+    expect(first?.list?.facets.reading.values).toEqual([{ value: "neld", count: 2 }]);
+    expect(refs(await dictionary.word("compound-fixture", "neld", { kind: "sentence", reading: "neld" }))).toEqual(["mixed", "contained"]);
+
+    // A word can itself be a span. It is standalone when no longer linked span contains it.
+    expect(refs(await dictionary.word("compound-fixture", "suvneld", { kind: "sentence" }))).toEqual(["mixed", "contained"]);
+    // Both uses of this word are inside spans. They still appear in score order.
+    expect(refs(await dictionary.word("compound-fixture", "suv", { kind: "sentence" }))).toEqual(["contained", "mixed"]);
   });
 
   test("looks up a proper name and keeps word and name lookups distinct", async () => {
@@ -470,4 +498,27 @@ const fixture = `
     (4, 'vectors', array_prepend(0.10::real, array_fill(0.25::real, ARRAY[767]))::halfvec);
   INSERT INTO sentence_vector SELECT id, 'vectors', array_fill(0.25::real, ARRAY[768])::halfvec FROM sentence WHERE id <= 4;
   INSERT INTO grammar_point_vector VALUES (1, 'vectors', array_fill(0.25::real, ARRAY[768])::halfvec);
+`;
+
+const compoundFixture = `
+  INSERT INTO lexeme (id, source_id, source_ref, language) VALUES
+    (101, 'compound-fixture', 'neld', 'en'), (102, 'compound-fixture', 'suv', 'en'),
+    (103, 'compound-fixture', 'suvneld', 'en'), (104, 'compound-fixture', 'osuvneld', 'en');
+  INSERT INTO written_form (id, source_id, lexeme_id, position, text, script) VALUES
+    (101, 'compound-fixture', 101, 0, 'neld', 'Latn'), (102, 'compound-fixture', 102, 0, 'suv', 'Latn'),
+    (103, 'compound-fixture', 103, 0, 'suvneld', 'Latn'), (104, 'compound-fixture', 104, 0, 'osuvneld', 'Latn');
+  INSERT INTO reading VALUES (101, 'compound-fixture', 101, 0, 'en', 'ipa', 'neld');
+  INSERT INTO sentence (id, source_id, source_ref, language, text, license) VALUES
+    (101, 'compound-fixture', 'contained', 'en', 'Osuvneld goes here', 'CC0-1.0'),
+    (102, 'compound-fixture', 'mixed', 'en', 'Suvneld and neld', 'CC0-1.0'),
+    (103, 'compound-fixture', 'standalone', 'en', 'Neld', 'CC0-1.0');
+  INSERT INTO sentence_token (source_id, sentence_id, position, surface, reading, lexeme_id) VALUES
+    ('helper', 101, 0, 'O', NULL, NULL), ('helper', 101, 2, 'suv', NULL, 102),
+    ('helper', 101, 6, 'neld', 'neld', 101), ('helper', 101, 11, 'goes', NULL, NULL),
+    ('helper', 101, 16, 'here', NULL, NULL),
+    ('helper', 102, 0, 'Suv', NULL, 102), ('helper', 102, 3, 'neld', 'neld', 101),
+    ('helper', 102, 8, 'and', NULL, NULL), ('helper', 102, 12, 'neld', NULL, 101),
+    ('helper', 103, 0, 'Neld', NULL, 101);
+  INSERT INTO sentence_span VALUES
+    ('span-rule', 101, 0, 3, 104), ('span-rule', 101, 2, 2, 103), ('span-rule', 102, 0, 2, 103);
 `;

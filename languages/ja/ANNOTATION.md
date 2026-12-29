@@ -253,8 +253,9 @@ analyzer tokens. The `lexicon` and `grammar` come from the new queue input.
 
 Get `ja` and `tatoeba` from [pack releases](../../docs/packs.md#release-packs)
 or build them from the pinned sources in [Data packs](../../docs/packs.md).
-Check the manifest `contentHash` values against the sampler's `dataset` or
-record which pins changed. Run `annotate:sample` as above with both packs,
+Check the downloaded or built packs' manifest `contentHash` values against
+the released sampler's `dataset`. Record any changed pins. Run
+`annotate:sample` as above with both packs,
 `--size 1` and a pinned grammar catalogue. The sampler exports the dictionary
 for the whole pack. The queue selects candidates for each sentence from it.
 The released sampler omits the historical grammar catalogue. For a fresh
@@ -274,7 +275,7 @@ node --input-type=module -e '
 ' > /data/points.json
 ```
 
-For a fixed cohort, compute each released row's key from its exact text.
+For a fixed cohort, compute the SHA-256 of each released row's exact text.
 Require one match per cohort key before replacing `samples`. Keep the
 generated input's pack identifiers and update its sampled and gold counts.
 Record the selected keys and the new input checksum.

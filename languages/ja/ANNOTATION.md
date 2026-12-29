@@ -216,16 +216,16 @@ To rebuild the released sample, download the records and sampler from the
 [annotation input release](https://github.com/jargon-io/jargon/releases/tag/tatoeba-annotations-2026-12-29).
 The sampler asset keeps the dataset identifier and the original sample rows
 for the 4,496 stored annotations.
-Run `sha256sum -c SHA256SUMS` beside the downloaded files. Pass the
-compressed sampler with `--release-sampler` to verify it against
-[the release pin](src/annotation-pin.ts) and preserve the provenance of
-the full sampler run. Use the records' download URL as `--distribution`.
+Run `sha256sum -c SHA256SUMS` beside the downloaded files and decompress
+the sampler with `gzip -d tatoeba-sampler-2026-12-29.json.gz`. Use the
+records' download URL as `--distribution`. Pass
+`annotationSample.originalSamplesSha256` from [the release pin](src/annotation-pin.ts)
+as `--original-samples-sha256` to preserve the provenance of the full
+sampler run when building with the shipped rows.
 
 ```sh
 pnpm --filter @jargon/ja annotate:pack /packs/tatoeba-annotations /packs/ja \
-  /packs/tatoeba /data/tatoeba-annotations-2026-12-29.jsonl \
-  --input /data/tatoeba-sampler-2026-12-29.json.gz --release-sampler \
-  --distribution https://github.com/jargon-io/jargon/releases/download/tatoeba-annotations-2026-12-29/tatoeba-annotations-2026-12-29.jsonl
+  /packs/tatoeba /data/annotator.jsonl --input /data/input.json
 JARGON_PACKS=ja,tatoeba,tatoeba-annotations pnpm --filter @jargon/db dataset:load /packs
 ```
 

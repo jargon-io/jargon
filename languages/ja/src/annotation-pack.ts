@@ -4,7 +4,6 @@ import { parseArgs } from "node:util";
 import { gunzipSync } from "node:zlib";
 import { allUnits, hash, isFullModelId, validate, type Annotation } from "@jargon/annotate";
 import { buildPack, CopyRows, insertSource, readPackManifest, stagePackTable, tatoebaExcludedRefs, type Db, type PackManifest } from "@jargon/build";
-import { annotationSample } from "./annotation-pin.ts";
 import { kanaKey, type Input } from "./annotation.ts";
 
 const license = "CC-BY-SA-4.0";
@@ -203,32 +202,23 @@ export async function writeAnnotationPack(
 async function main() {
   const { positionals: [output, ja, tatoeba, records], values } = parseArgs({
     allowPositionals: true, options: {
-      distribution: { type: "string" }, input: { type: "string" }, "release-sampler": { type: "boolean", default: false },
+      distribution: { type: "string" }, input: { type: "string" }, "original-samples-sha256": { type: "string" },
     },
   });
   const url = process.env.DATABASE_URL;
   if (!url || !output || !ja || !tatoeba || !records) {
     throw new Error("Set DATABASE_URL and pass OUTPUT JA_PACK TATOEBA_PACK ANNOTATIONS.jsonl[.gz]");
   }
-  const releaseSampler = values["release-sampler"];
-  if (releaseSampler && !values.input) {
-    throw new Error("--release-sampler requires --input");
+  if (values["original-samples-sha256"] !== undefined && !values.input) {
+    throw new Error("--original-samples-sha256 requires --input");
   }
   const input = await readFile(records);
-  const analyzerInput = values.input ? await readAnalyzerInput(values.input, releaseSampler) : undefined;
+  const analyzerInput = values.input ? JSON.parse(await readFile(values.input, "utf8")) as AnalyzerInput : undefined;
   await mkdir(dirname(output), { recursive: true });
   const { counts } = await writeAnnotationPack(url, output, ja, tatoeba,
-    records.endsWith(".gz") ? gunzipSync(input) : input, values.distribution, analyzerInput);
+    records.endsWith(".gz") ? gunzipSync(input) : input, values.distribution,
+    analyzerInput && { ...analyzerInput, originalSamplesSha256: values["original-samples-sha256"] });
   console.log(JSON.stringify(counts, null, 2));
-}
-
-async function readAnalyzerInput(path: string, releaseSampler: boolean): Promise<AnalyzerInput> {
-  const input = await readFile(path);
-  if (releaseSampler && hash(input) !== annotationSample.sha256) {
-    throw new Error("Analyzer input does not match the pinned release sampler");
-  }
-  const { dataset, samples } = JSON.parse((releaseSampler ? gunzipSync(input) : input).toString("utf8")) as Input;
-  return { dataset, samples, originalSamplesSha256: releaseSampler ? annotationSample.originalSamplesSha256 : undefined };
 }
 
 if (import.meta.main) await main();

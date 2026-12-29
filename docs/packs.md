@@ -86,9 +86,14 @@ The default Compose setup loads `tatoeba-annotations` with the exact `ja`
 and `tatoeba` packs listed in its manifest. The [annotation input release](https://github.com/jargon-io/jargon/releases/tag/tatoeba-annotations-2026-12-29)
 contains the model records, the sampler input and their SHA-256s. See
 [Build a Tatoeba annotation pack](../languages/ja/ANNOTATION.md#build-a-tatoeba-annotation-pack).
-When either dependency's content hash changes, prepare matching records
-and sampler input and update the [annotation pin](../languages/ja/src/annotation-pin.ts)
-before running Release packs.
+Release packs fetches `ja`, `kanjivg` and `kradfile` from the pinned
+dictionary release. For a new dictionary, build it with `pnpm pack:ja`,
+prepare matching annotation records and sampler input, and set
+`annotationDictionaryRelease` to `undefined` in the
+[annotation pin](../languages/ja/src/annotation-pin.ts). Release packs then
+builds the dictionary from source. After it publishes, set
+`annotationDictionaryRelease` to the new pack release tag. A new Tatoeba
+snapshot also needs matching records and sampler input before running Release packs.
 
 ## Explicit sentences
 

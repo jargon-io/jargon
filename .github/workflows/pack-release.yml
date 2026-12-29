@@ -44,6 +44,20 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Fetch the annotation dictionary packs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module -e '
+            import { annotationDictionaryRelease } from "./languages/ja/src/annotation-pin.ts";
+            import { downloadPacks } from "./packages/db/src/pack-release.ts";
+            if (annotationDictionaryRelease) {
+              await downloadPacks(process.env.RUNNER_TEMP, ["ja", "kanjivg", "kradfile"], {
+                tag: annotationDictionaryRelease,
+                token: process.env.GH_TOKEN,
+              });
+            }
+          '
       - name: Fetch the pinned Tatoeba snapshot
         env:
           GH_TOKEN: ${{ github.token }}
@@ -100,7 +114,11 @@ jobs:
           ANNOTATION_DISTRIBUTION: ${{ steps.annotations.outputs.distribution }}
         run: |
           docker exec "$POSTGRES_CONTAINER" createdb -U postgres jargon_build
-          pnpm pack:ja "$RUNNER_TEMP/ja"
+          if [[ ! -d "$RUNNER_TEMP/ja" ]]; then
+            pnpm pack:ja "$RUNNER_TEMP/ja"
+            mv "$RUNNER_TEMP/ja-kanjivg" "$RUNNER_TEMP/kanjivg"
+            mv "$RUNNER_TEMP/ja-kradfile" "$RUNNER_TEMP/kradfile"
+          fi
           JARGON_SOURCE_DIR="$RUNNER_TEMP/tatoeba-source" pnpm pack:tatoeba "$RUNNER_TEMP/tatoeba" "$RUNNER_TEMP/tatoeba-explicit"
           pnpm --filter @jargon/ja annotate:pack "$RUNNER_TEMP/tatoeba-annotations" "$RUNNER_TEMP/ja" "$RUNNER_TEMP/tatoeba" \
             "$RUNNER_TEMP/annotation-source/records.jsonl" --input "$RUNNER_TEMP/annotation-source/sample.json" \
@@ -109,7 +127,7 @@ jobs:
           pnpm pack:embeddings "$RUNNER_TEMP/embeddings" "$RUNNER_TEMP/ja" "$RUNNER_TEMP/tatoeba" \
             "$EMBEDDINGS_FILE" --distribution "$EMBEDDINGS_DISTRIBUTION"
           node scripts/stage-pack-release.ts "$RUNNER_TEMP/pack-release" \
-            "$RUNNER_TEMP/ja" "$RUNNER_TEMP/ja-kanjivg" "$RUNNER_TEMP/ja-kradfile" \
+            "$RUNNER_TEMP/ja" "$RUNNER_TEMP/kanjivg" "$RUNNER_TEMP/kradfile" \
             "$RUNNER_TEMP/tatoeba" "$RUNNER_TEMP/tatoeba-annotations" "$RUNNER_TEMP/speech" \
             "$RUNNER_TEMP/embeddings" "$RUNNER_TEMP/tatoeba-explicit"
       - name: Load released packs into an empty database and check the image

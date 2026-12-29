@@ -7,6 +7,14 @@ import { normalizeReadings } from "./scoring.ts";
 const { values } = parseArgs({ options: { left: { type: "string" }, right: { type: "string" } } });
 if (!values.left || !values.right) throw new Error("Pass --left and --right annotation JSONL files");
 
-const read = (file: string) => new Map([...readRecords(readFileSync(file))].map(([key, { annotation, dropped }]) =>
+const left = readRecords(readFileSync(values.left));
+const right = readRecords(readFileSync(values.right));
+for (const [key, { annotation }] of left) {
+  const other = right.get(key);
+  if (other && annotation.by?.lexicon !== other.annotation.by?.lexicon) {
+    throw new Error(`Annotations use different dictionaries for ${key}`);
+  }
+}
+const scoring = (records: typeof left) => new Map([...records].map(([key, { annotation, dropped }]) =>
   [key, { ...normalizeReadings(annotation.text, { ...annotation, dropped }), text: annotation.text }]));
-console.log(JSON.stringify(disagreements(read(values.left), read(values.right)), null, 2));
+console.log(JSON.stringify(disagreements(scoring(left), scoring(right)), null, 2));

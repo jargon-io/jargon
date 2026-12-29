@@ -276,6 +276,7 @@ pnpm --silent --filter @jargon/ja annotate:batch claim --input "$INPUT" \
 
 Use the same `--lookup-from` for each second-pass queue command, including
 `check`, `import` and `records`. The queue is pinned to the first-pass file.
+Start both passes with the same checkout and input.
 Only texts with a lookup request enter the second queue. The prompt lists
 each requested form and its exact spelling or reading matches. The model
 annotates the whole text with the original and additional candidates.
@@ -297,9 +298,10 @@ lists every link added at a previously unlinked span. A null
 second-pass records are listed and retain their first-pass annotation in
 the comparison. The merge requires a complete second pass.
 
-To find doubtful choices, annotate the same texts with a second model
-and compare the exports. The report lists unpaired texts and the spans
-where the models differ.
+To find doubtful choices, run both passes on the same input with a second
+model and compare the merged exports. The report lists unpaired texts and
+the spans where the models differ. Paired annotations must use the same
+dictionary.
 
 ```sh
 pnpm --silent --filter @jargon/ja annotate:disagreements \

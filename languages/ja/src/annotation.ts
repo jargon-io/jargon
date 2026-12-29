@@ -110,7 +110,8 @@ List each grammar occurrence using the exact slug from the point list and the mi
 
 type Lookup = { span: Span; forms: string[] };
 export type LookupRequests = ReadonlyMap<string, Lookup[]>;
-export const lookupDigest = (requests: readonly Lookup[]) => hash(JSON.stringify(requests));
+export const lookupDigest = (requests: readonly Lookup[]) =>
+  hash(JSON.stringify(requests.map(({ span, forms }) => [span, forms])));
 
 export function lexiconVersion(input: Input) {
   if (input.lexiconContentHash !== undefined && !/^[0-9a-f]{64}$/u.test(input.lexiconContentHash)) {

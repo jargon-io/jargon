@@ -32,8 +32,8 @@ export const listBatch = 200;
 /** What a list of sentences is of: a word, a character, or a grammar point. */
 export type SentenceOwner = { lexeme: number } | { character: number; text: string } | { point: number };
 
-/** Whose list a page's items are read for: an owner of sentences, or a sentence, whose sentences like it mark the tokens of the points they share (`marked`). */
-export type ListOwner = SentenceOwner | { sentence: number; marked: Set<string> };
+/** Whose list a page's items are read for, including a sentence's grammar points. */
+export type ListOwner = SentenceOwner | { points: ReadonlySet<number> };
 
 /** What a node's list is asked for: its filter, as its URL gives it, and its page. */
 export interface ListRequest extends NodeListFilter {
@@ -190,6 +190,7 @@ export async function readSentenceFeatures(ctx: QueryContext, of: SentenceOwner,
         FROM sentence_token t WHERE t.sentence_id = s.sentence_id AND t.lexeme_id = $1 AND t.reading IS NOT NULL)`
     : "NULL::json";
   const kana = "character" in of ? "s.kana" : "NULL::text";
+  const columns = "lexeme" in of ? "s.*" : "s.sentence_id, s.position, s.rating, s.level, s.words";
   // A character's tokens come as one text, a line each, and many sentences share them: each is read once.
   const tokenReading = new Map<string, string | undefined>();
   const readingsOf = new Map<string, string[]>();
@@ -216,7 +217,7 @@ export async function readSentenceFeatures(ctx: QueryContext, of: SentenceOwner,
   // Stored lists are keyed by position, so each batch starts after the last place read.
   for (let after = -1, more = true; more; ) {
     const rows = await ctx.all(
-      `SELECT s.sentence_id, s.position, s.rating, s.level, ${nodeTokens} AS node_tokens, ${kana} AS kana, s.words AS tokens
+      `SELECT ${columns}, ${nodeTokens} AS node_tokens, ${kana} AS kana
        FROM ${list} s WHERE s.${column} = $1 AND s.position > $2 ORDER BY s.position ${batched ? `LIMIT ${listBatch}` : ""}`,
       key,
       after,
@@ -251,7 +252,8 @@ export async function readSentenceFeatures(ctx: QueryContext, of: SentenceOwner,
         id: Number(r.sentence_id),
         ...(rating === undefined ? {} : { rating }),
         ...(r.level == null ? {} : { level: Number(r.level) as Level }),
-        tie: tokenTie(Number(r.tokens)),
+        tie: tokenTie(Number(r.words)),
+        compoundOnly: r.compound_only === true,
         readings: named(r, i),
         place: Number(r.position),
       });
@@ -302,7 +304,7 @@ export async function listDetails(ctx: QueryContext, placed: Feature[], of: List
 /** Read the selected sentences and mark any linked word or matching character. */
 export async function markedSentences(ctx: QueryContext, of: ListOwner, ids: number[]): Promise<EntrySentence[]> {
   if ("character" in of) return linkedSentences(ctx, ids, (_sentence, _position, _lexeme, text) => text.includes(of.text));
-  if ("sentence" in of) return linkedSentences(ctx, ids, (sentenceId, position) => of.marked.has(`${sentenceId}:${position}`));
-  if ("point" in of) return linkedSentences(ctx, ids, () => false, true, of.point);
+  if ("points" in of) return linkedSentences(ctx, ids, () => false, true, of.points);
+  if ("point" in of) return linkedSentences(ctx, ids, () => false, true, new Set([of.point]));
   return linkedSentences(ctx, ids, (_sentence, _position, lexeme) => lexeme === of.lexeme);
 }

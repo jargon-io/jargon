@@ -373,8 +373,6 @@ export interface Entry {
    * headword by them.
    */
   tokenized?: EntryParts[];
-  /** The kana headword's outline when its attested split forms agree on boundaries, links and grammar marks. */
-  headwordParts?: EntryParts;
   builtFrom?: (SearchHit & { rating?: number })[];
   builtFromPage?: Page;
   /**

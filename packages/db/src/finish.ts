@@ -106,6 +106,8 @@ const stemVerb = [
    ON CONFLICT DO NOTHING`,
 ];
 
+const chosenSenses = `FROM lexeme_sentence ls JOIN sense s ON s.lexeme_id = ls.lexeme_id
+   JOIN sentence_sense ss ON ss.sentence_id = ls.sentence_id AND ss.sense_id = s.id`;
 // Counts and sources for the deduplicated sentence lists, including the sources of their translations.
 const summaries = [
   `CREATE UNLOGGED TABLE lexeme_sentence_summary AS
@@ -125,9 +127,15 @@ const summaries = [
    WHERE NOT EXISTS (SELECT 1 FROM sentence_hidden h WHERE h.sentence_id = m.sentence_id)
    GROUP BY m.grammar_point_id`,
   `ALTER TABLE grammar_point_match_summary ADD PRIMARY KEY (grammar_point_id)`,
-  `CREATE UNLOGGED TABLE sense_sentence_summary (sense_id integer PRIMARY KEY, sentences integer NOT NULL)`,
-  `CREATE UNLOGGED TABLE lexeme_sense_summary
-     (lexeme_id integer PRIMARY KEY, sentences integer NOT NULL, source_ids text[] NOT NULL)`,
+  // Count each listed sentence once for every sense chosen in it, and once for its word.
+  `CREATE UNLOGGED TABLE sense_sentence_summary AS
+   SELECT ss.sense_id, count(DISTINCT ss.sentence_id)::integer AS sentences
+   ${chosenSenses} GROUP BY ss.sense_id`,
+  `ALTER TABLE sense_sentence_summary ADD PRIMARY KEY (sense_id)`,
+  `CREATE UNLOGGED TABLE lexeme_sense_summary AS
+   SELECT ls.lexeme_id, count(DISTINCT ss.sentence_id)::integer AS sentences, array_agg(DISTINCT ss.source_id ORDER BY ss.source_id) AS source_ids
+   ${chosenSenses} GROUP BY ls.lexeme_id`,
+  `ALTER TABLE lexeme_sense_summary ADD PRIMARY KEY (lexeme_id)`,
 ];
 
 // Rank each counted spelling by common status, use, part of speech and level.
@@ -208,7 +216,20 @@ const lexemeLinks = (where = "true") =>
    UNION SELECT lexeme_id, sentence_id FROM sentence_span WHERE ${where}`;
 const sentenceLists = [
   laterCopies(lexemeLinks, "lexeme_id", "lexeme_copy"),
-  `CREATE UNLOGGED TABLE lexeme_sentence AS ${deduplicated(lexemeLinks(), "lexeme_id", "lexeme_copy")}`,
+  `CREATE UNLOGGED TABLE lexeme_sentence AS
+   WITH tokens AS (SELECT sentence_id, position, lexeme_id,
+     row_number() OVER (PARTITION BY sentence_id ORDER BY position) AS token_index
+     FROM sentence_token WHERE sentence_id IN (SELECT sentence_id FROM sentence_span)
+   ), spans AS (
+     SELECT p.sentence_id, p.lexeme_id, t.token_index, p.length FROM sentence_span p JOIN tokens t USING (sentence_id, position)
+   ), contained AS (SELECT u.lexeme_id, u.sentence_id, bool_and(p.lexeme_id IS NOT NULL) AS compound_only
+     FROM (SELECT sentence_id, lexeme_id, token_index, 1 AS length FROM tokens WHERE lexeme_id IS NOT NULL
+       UNION ALL SELECT sentence_id, lexeme_id, token_index, length FROM spans) u
+     LEFT JOIN spans p ON p.sentence_id = u.sentence_id AND p.lexeme_id <> u.lexeme_id
+       AND p.length > u.length AND p.token_index <= u.token_index AND p.token_index + p.length >= u.token_index + u.length
+     GROUP BY u.lexeme_id, u.sentence_id)
+   SELECT l.*, coalesce(c.compound_only, false) AS compound_only
+   FROM (${deduplicated(lexemeLinks(), "lexeme_id", "lexeme_copy")}) l LEFT JOIN contained c USING (lexeme_id, sentence_id)`,
   `ALTER TABLE lexeme_sentence ADD PRIMARY KEY (lexeme_id, position)`,
   `CREATE UNLOGGED TABLE grammar_point_match_sentence AS ${listedGrammarExamples}`,
   `ALTER TABLE grammar_point_match_sentence ADD PRIMARY KEY (grammar_point_id, position)`,
@@ -524,6 +545,25 @@ export async function finishDataset(db: TransactionSql, options: Pick<FinishOpti
   };
   // The sentence lists and ratings sort and hash token links. Set work_mem for this finishing transaction.
   await db.unsafe("SET LOCAL work_mem = '512MB'");
+
+  // The foreign keys check a span's start and referenced IDs. Check their relationships across rows.
+  const [invalid] = await db`
+    SELECT 'sense does not belong to its linked part' AS problem, p.written_form_id, p.position
+    FROM form_sense f JOIN form_part p USING (written_form_id, position, length)
+    JOIN sense s ON s.id = f.sense_id WHERE p.part_lexeme_id IS DISTINCT FROM s.lexeme_id
+    UNION ALL
+    SELECT 'part links to its own word', p.written_form_id, p.position
+    FROM form_part p JOIN written_form f ON f.id = p.written_form_id WHERE p.part_lexeme_id = f.lexeme_id
+    UNION ALL
+    SELECT 'span ends beyond its tokens', p.written_form_id, p.position
+    FROM (
+      SELECT written_form_id, position, length FROM form_part
+      UNION ALL SELECT written_form_id, position, length FROM form_grammar_match
+    ) p WHERE p.length > 1 AND NOT EXISTS (
+      SELECT 1 FROM form_token t WHERE t.written_form_id = p.written_form_id AND t.position = p.position + p.length - 1
+    )
+    LIMIT 1`;
+  if (invalid) throw new Error(`Form ${invalid.written_form_id} at token ${invalid.position}: ${invalid.problem}`);
 
   await step("search", async () => {
     // The text full-text search indexes: see `searchText`.

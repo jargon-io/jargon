@@ -1,0 +1,203 @@
+[
+  {
+    "id": "compound-part-links",
+    "name": "Compound part links",
+    "publisher": "Jargon",
+    "version": "2",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "attribution": "Jargon uses a compound's glosses and its parts' spelling and reading to select the dictionary entries they mean.",
+    "language": "ja",
+    "corpus": null,
+    "producer": {
+      "kind": "rule",
+      "method": "Rule",
+      "methodVersion": "2",
+      "given": "a compound's glosses and token spans and the homographs' written forms, readings, usage tags and glosses",
+      "task": "compound-parts"
+    }
+  },
+  {
+    "id": "part-review-opus",
+    "name": "Claude Opus 5.5: compound part reviews",
+    "publisher": "Jargon",
+    "version": "part-review-1, 2026-12-17T13:12:00Z",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "attribution": "Which word a compound's part means, where the compound part rule can't tell, is decided by Claude Opus 5.5 for Jargon (https://github.com/jargon-io/jargon), reading the compound beside every word that spells the part. A model can be wrong.",
+    "language": "ja",
+    "corpus": null,
+    "producer": {
+      "kind": "model",
+      "model": "claude-opus-5-5",
+      "modelName": "Claude Opus 5.5",
+      "provider": "Anthropic",
+      "method": "Prompt",
+      "methodVersion": "part-review-1",
+      "ranAt": "2026-12-17T13:12:00Z",
+      "given": "a compound's written forms and glosses, the part's tokens, and each word spelled like the part: its written forms, readings, sense tags and glosses",
+      "prompt": "System:\nJargon lists the words a compound is made of. Each part links to one dictionary word. Where a part's spelling belongs to several words, decide which word the part means inside this compound, reading the compound's own senses. Judge the word, not the sense: a word is right when one of its senses is what the part means. A proper noun is right only when the compound names that thing. Name a word that spells the part in another written form too. When no word is what the part means, say none.\n\nUser:\nCompound: {{written_form.text}}, {{gloss.text}} …\nPart: {{form_token.surface}} at {{form_part.position}}, {{form_part.length}} tokens\nWords: for each word with a written form or reading spelled like the part, its {{lexeme.source_ref}}, {{written_form.text}} …, {{reading.text}} …, and each sense's {{sense_tag.tag}} … and {{gloss.text}} …",
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "word",
+          "reason"
+        ],
+        "properties": {
+          "word": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The word the part means, as `<source>/<ref>`, or null for none."
+          },
+          "reason": {
+            "type": "string",
+            "description": "At most 25 words: the senses that decide it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "task": "compound-parts",
+      "harness": "Claude Code"
+    }
+  },
+  {
+    "id": "part-sense-opus",
+    "name": "Claude Opus 5.5: compound part senses",
+    "publisher": "Jargon",
+    "version": "part-sense-1, 2026-12-23",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "attribution": "The sense a compound's part has, where Jargon's rules can't tell, is chosen by Claude Opus 5.5 for Jargon (https://github.com/jargon-io/jargon), reading the compound's glosses beside the part's senses, under CC BY-SA 4.0. A model can be wrong.",
+    "language": "ja",
+    "corpus": null,
+    "producer": {
+      "kind": "model",
+      "model": "claude-opus-5-5",
+      "modelName": "Claude Opus 5.5",
+      "provider": "Anthropic",
+      "method": "Prompt",
+      "methodVersion": "part-sense-1",
+      "ranAt": "2026-12-23",
+      "given": "a compound's written form and English glosses, and the linked word of one of its parts: its headword and its senses by part of speech, field, glosses and notes on use",
+      "prompt": "System:\nYou choose the sense a word has as a part of a Japanese compound.\nEach item names a compound, with its written form and its senses' English glosses, and one of its parts, linked to a dictionary entry whose senses are numbered. Pick the sense the part has inside that compound: the meaning it contributes to the compound's meaning. A sense in square brackets names the field it is used in. Answer 0 when no sense fits, as when the part is a different word from the entry.\nReply with JSON only, keyed by item number: {\"1\": 2, \"2\": 1, ...}.\nJudge each item by the compound's glosses: 短 in 短音階 \"minor scale\" is \"minor\", and in 車高短 \"lowered car\" it is \"short\". A part that only sounds or is spelled like the entry, inside a transliteration or a name whose meaning doesn't use it, takes 0.\n\nYou are given a batch's prompt file, `batch-NNNN.prompt.txt`. Read the whole file and decide every item in it, in order, with no tool or script choosing for you. Write your answer to `batch-NNNN.out.json` beside it: one JSON object with a key for every item number in the file, `{\"1\": 2, \"2\": 0, ...}`, and nothing else in the file. Write no other file.\n\nUser:\nEntry E1: {{written_form.text}}【{{reading.text}}】\n  1. {{sense_tag.tag}}: {{gloss.text}}; … [{{sense_tag.tag}}]\n  2. …\n\nItem 1: {{written_form.text}} \"(1) {{gloss.text}}; … (2) …\", part {{form_token.surface}} → E1\n",
+      "outputSchema": {
+        "type": "object",
+        "title": "Compound part senses",
+        "description": "For each item number, the number of the sense the part has in its compound, or 0 for none of them.",
+        "patternProperties": {
+          "^[1-9][0-9]*$": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "task": "compound-part-senses",
+      "harness": "Claude Code subagents"
+    }
+  },
+  {
+    "id": "part-sense-rules",
+    "name": "Compound part senses by rule",
+    "publisher": "Jargon",
+    "version": "1",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "attribution": "The sense a compound's part has is chosen by Jargon's rules (https://github.com/jargon-io/jargon) when the compound's field of use or English glosses leave one, under CC BY-SA 4.0. A rule can be wrong.",
+    "language": "ja",
+    "corpus": null,
+    "producer": {
+      "kind": "rule",
+      "method": "Rule",
+      "methodVersion": "1",
+      "given": "a compound's part's linked word's senses, by field, reading and form restrictions and English glosses, and the compound's fields and English glosses",
+      "task": "compound-part-senses"
+    }
+  },
+  {
+    "id": "word-form-unidic",
+    "name": "UniDic-cwj: word form tokens",
+    "publisher": "Jargon",
+    "version": "2",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "attribution": "Jargon uses Lindera (MIT, https://github.com/lindera/lindera/blob/v7.3.0/LICENSE) and UniDic-cwj from the National Institute for Japanese Language and Linguistics (BSD, GPL v2.0 or LGPL v2.1, https://clrd.ninjal.ac.jp/unidic/en/) to split JMdict spellings into tokens and supply readings.",
+    "language": "ja",
+    "corpus": null,
+    "producer": {
+      "kind": "model",
+      "model": "lindera-unidic-cwj (UniDic-cwj 2025.12, Lindera 7.3.0 build)",
+      "modelName": "UniDic-cwj",
+      "method": "Tokenizer",
+      "methodVersion": "2",
+      "ranAt": "2026-12-23T20:31:20.931Z",
+      "given": "the spelling of a JMdict word",
+      "parameters": {
+        "keepWhitespace": true
+      },
+      "task": "word-form-tokens",
+      "harness": "Lindera 7.3.0"
+    }
+  },
+  {
+    "id": "word-part-links",
+    "name": "Word part links by rule",
+    "publisher": "Jargon",
+    "version": "22",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "attribution": "Jargon links tokens in JMdict spellings to dictionary words using their spelling, reading and part of speech.",
+    "language": "ja",
+    "corpus": null,
+    "producer": {
+      "kind": "rule",
+      "method": "Rule",
+      "methodVersion": "22",
+      "given": "a JMdict spelling split into tokens, with readings, parts of speech and dictionary entries",
+      "task": "compound-parts"
+    }
+  },
+  {
+    "id": "word-part-sense-rules",
+    "name": "Word part senses by rule",
+    "publisher": "Jargon",
+    "version": "4",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "attribution": "Jargon uses dictionary forms, readings, parts of speech and glosses to identify the sense of a word in a compound.",
+    "language": "ja",
+    "corpus": null,
+    "producer": {
+      "kind": "rule",
+      "method": "Rule",
+      "methodVersion": "4",
+      "given": "a linked word's senses, the spelling and reading of the part, and the compound's English glosses",
+      "task": "compound-part-senses"
+    }
+  },
+  {
+    "id": "word-parts-food",
+    "name": "Food compound annotation",
+    "publisher": "Jargon",
+    "version": "2026-12-28",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "attribution": "Jargon used GPT-6.2 Sol (configured model ID gpt-6.2-sol) to split and tag the spelling 食べ物 and select its part links and senses from the pinned JMdict entries.",
+    "language": "ja",
+    "corpus": null,
+    "producer": {
+      "kind": "model",
+      "model": "gpt-6.2-sol",
+      "modelName": "GPT-6.2 Sol",
+      "provider": "OpenAI",
+      "harness": "Codex",
+      "method": "Dictionary comparison",
+      "methodVersion": "1",
+      "ranAt": "2026-12-28",
+      "task": "compound-parts",
+      "given": "the spelling 食べ物, its reading, and the pinned JMdict entries for 食べ物, 食べる and 物"
+    }
+  }
+]

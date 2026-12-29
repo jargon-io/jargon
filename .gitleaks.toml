@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "SHA-256 sentence keys in the Japanese annotation sample"
+condition = "AND"
+paths = ['''^languages/ja/gold\.jsonl$''']
+regexTarget = "match"
+regexes = ['''^key":"[0-9a-f]{64}"?$''']

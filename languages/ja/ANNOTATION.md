@@ -10,7 +10,7 @@ The runner reads a pinned Japanese sample and writes one annotation per sentence
 
 Candidate lookup uses analyzer token spans, their readings and lemmas, and individual kanji. A multi-token span can end in the final token's lemma. The glossary keeps every sense in order and shows its first two glosses.
 
-The `annotator` prompt asks for every applicable grammar point, including basic particles. `particle-points.json` also adds exact occurrences from validated JMdict entries and sense numbers when the grammar list contains the mapped point. An existing point at the same span counts once. `annotation.by.grammarRule` identifies the mapping by content hash. The gold and cheap runs use the comparison prompt and record their model answers without the mapping.
+The prompt asks for every applicable grammar point. `particle-points.json` also adds exact occurrences from validated JMdict entries and sense numbers when the grammar list contains the mapped point. An existing point at the same span counts once. `annotation.by.grammarRule` identifies the mapping by content hash. The gold and cheap runs record their model answers without the mapping.
 
 ## Work from files
 
@@ -217,3 +217,25 @@ readings where the text matches a dictionary form or an analyzer token. It resol
 `ja`, and skips and counts records for missing sentences, entries, senses or readings. The
 JSONL retains grammar occurrences for a pack with grammar points. The output
 prints record and coverage counts.
+
+### Score nested expressions
+
+Each root covers a dictionary expression. Its `children` can partition it into
+two or more smaller units, recursively. All spans use sentence offsets. A leaf
+has an empty array in the reply. Stored leaves may omit it.
+
+The 60 sentences in [gold.jsonl](gold.jsonl) have provisional annotations.
+No person has checked them (`humanChecked: false`). Each row credits the
+[Tatoeba](https://tatoeba.org/) sentence and its author where known under
+[CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/).
+
+```sh
+pnpm --silent --filter @jargon/ja annotate:score --gold gold.jsonl --records /path/to/records.jsonl
+```
+
+A partial key scores only the marked regions and known grammar occurrences.
+One row covers grammar alone. A marked span with no entry means the unit is unlinked.
+An explicit null field value leaves that judgment open. The scorer accepts a listed expression, a complete
+partition into its listed parts, or both. Each supplied level counts once.
+An incorrect link on a supplied part still counts as an error. Grammar recall
+measures coverage of the listed occurrences. Extra occurrences are unreviewed.

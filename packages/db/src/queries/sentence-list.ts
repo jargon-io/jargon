@@ -18,6 +18,7 @@ export interface ListedSentence {
   level?: Level;
   tie: number;
   readings: string[];
+  compoundOnly?: boolean;
 }
 
 /** How many of a list's sentences each facet's values leave, to add to the counts of its other items (`addFacets`). */
@@ -63,7 +64,9 @@ export class SentenceListBuilder {
       const i = this.#bit.get(r);
       if (i !== undefined) this.named[at + (i >> 5)]! |= 1 << (i & 31);
     }
-    this.scores.push(score({ kind: "sentence", tie: s.tie, ...(s.level === undefined ? {} : { level: s.level }) }, this.#page));
+    const points = score({ kind: "sentence", tie: s.tie, ...(s.level === undefined ? {} : { level: s.level }) }, this.#page);
+    // Scores range from 0 to 1000. Give compound-only examples their own runs below that range.
+    this.scores.push(points - (s.compoundOnly ? 1001 : 0));
   }
 }
 
@@ -85,6 +88,7 @@ export class SentenceList {
   readonly #words: number;
   // The sentences best first: by score, then by place (`byScore`).
   readonly #best: Int32Array;
+  readonly #compoundOnly: Uint8Array;
   // The sentences easiest first, by rating and then by place, when that isn't the order they're in.
   readonly #easiest: Int32Array | undefined;
   // The sentences by place, when that isn't the order they're in.
@@ -105,6 +109,7 @@ export class SentenceList {
     this.#ties = few ? Uint8Array.from(ties, (tie) => tieAt.get(tie)!) : Float64Array.from(ties);
     this.#named = Uint32Array.from(named, (bits) => bits >>> 0);
     this.#words = words;
+    this.#compoundOnly = Uint8Array.from(scores, (s) => Number(s < 0));
     const ease = (i: number) => (ratings[i] === noRating ? Infinity : ratings[i]!);
     const sorted = (before: (a: number, b: number) => boolean) => ids.every((_, i) => i === 0 || !before(i, i - 1));
     const order = (compare: (a: number, b: number) => number) => Int32Array.from(ids.keys()).sort((a, b) => compare(a, b) || a - b);
@@ -190,6 +195,7 @@ export class SentenceList {
       key: `sentence/${id}`,
       id,
       relation: "sentence",
+      compoundOnly: this.#compoundOnly[i] === 1,
       ...(rating === noRating ? {} : { rating }),
       ...(level === 0 ? {} : { level: level as Level }),
       tie: this.#tieValues.length > 0 ? this.#tieValues[this.#ties[i]!]! : this.#ties[i]!,

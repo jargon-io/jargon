@@ -35,7 +35,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
         await insertSource(db, ["helper", "Helper", "Fixture", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null }, {
           kind: "rule", task: "fixture-task", method: "fixture", methodVersion: "1", given: "fixture rows",
         });
-        for (const id of ["match-rule", "span-rule", "sense-rule"]) {
+        for (const id of ["match-rule", "span-rule", "sense-rule", "compound-rule"]) {
           await insertSource(db, [id, id, "Fixture", "1", "", "", "", "CC0-1.0", "", ""], { language: null, corpus: null }, {
             kind: "rule", task: "fixture-task", method: "fixture", methodVersion: "1", given: "fixture rows",
           });
@@ -249,9 +249,9 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
       { kind: "word", word: { ref: "two" } },
       { kind: "word", word: { ref: "pair" } },
     ]);
-    expect(sentence?.sources.map((source) => source.id)).toContain("span-rule");
+    expect(sentence?.sources.map((source) => source.id)).toContain("compound-rule");
     const onlySentences = await dictionary.sentence("examples", "a", { kind: "sentence" });
-    expect(onlySentences?.sources.map((source) => source.id)).not.toContain("span-rule");
+    expect(onlySentences?.sources.map((source) => source.id)).not.toContain("compound-rule");
 
     const withCompound = await dictionary.sentence("examples", "b", { kind: "word" });
     expect(withCompound?.list?.items.filter((item) => item.relation === "builtFromPart")).toMatchObject([
@@ -432,7 +432,7 @@ const fixture = `
     ('helper', 7, 0, '猫', 'ねこ'), ('helper', 7, 1, '達', 'たち');
   INSERT INTO form_part (source_id, written_form_id, position, length, part_lexeme_id, state, reason) VALUES
     ('span-rule', 3, 0, 1, 1, 'linked', NULL), ('span-rule', 3, 1, 1, NULL, 'ambiguous', 'The suffix has multiple entries'),
-    ('span-rule', 6, 0, 1, 1, 'linked', NULL), ('span-rule', 7, 0, 1, 1, 'linked', NULL);
+    ('compound-rule', 6, 0, 1, 1, 'linked', NULL), ('compound-rule', 7, 0, 1, 1, 'linked', NULL);
   INSERT INTO form_sense VALUES ('sense-rule', 3, 0, 1, 1);
 
   INSERT INTO character VALUES (29483, 'characters', '猫'), (33495, 'characters', '苗'), (35987, 'characters', '貓');

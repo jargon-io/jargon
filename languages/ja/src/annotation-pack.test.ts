@@ -52,9 +52,10 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
       await db`INSERT INTO sentence (id, source_id, source_ref, language, text, license) VALUES
         (2, 'tatoeba', '2', 'ja', '猫。', ${license}), (3, 'tatoeba', '3', 'ja', '猫。', ${license}),
         (4, 'tatoeba', '4', 'ja', '犬。', ${license}), (5, 'tatoeba', '5', 'en', 'An animal.', ${license}),
+        (8, 'tatoeba', '8', 'en', 'Three cats.', ${license}),
         (7, 'tatoeba', '7', 'ja', '猫猫猫。', ${license}), (6, 'tatoeba', '6', 'ja', '猫！', ${license})`;
       await db`INSERT INTO translation (source_id, sentence_id, translation_id) VALUES
-        ('tatoeba', 3, 5), ('tatoeba', 4, 5), ('tatoeba', 6, 5), ('tatoeba', 7, 5)`;
+        ('tatoeba', 3, 5), ('tatoeba', 4, 5), ('tatoeba', 6, 5), ('tatoeba', 7, 8)`;
     });
     const by = { model: "test/model-1", prompt: "fixture", lexicon: `ja@${words.contentHash}` };
     const part = (start: number, end: number) => ({ span: [start, end], entry: "jmdict/1", sense: 1 });

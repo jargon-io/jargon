@@ -11,6 +11,8 @@ const licenseUrl = "https://creativecommons.org/licenses/by-sa/4.0/";
 const task = "sentence-annotations";
 const method = "languages/ja/src/annotation.ts";
 const project = "https://github.com/jargon-io/jargon";
+// Kana script extensions also include punctuation. Match letters and combining voicing marks.
+const kanaOnly = /^(?:(?=\p{Letter})[\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}]|[\u3099\u309a])+$/u;
 const tokenColumns = ["source_id", "sentence_id", "position", "surface", "reading", "lexeme_id"] as const;
 const spanColumns = ["source_id", "sentence_id", "position", "length", "lexeme_id"] as const;
 const senseColumns = ["source_id", "sentence_id", "position", "length", "sense_id"] as const;
@@ -176,7 +178,7 @@ export async function writeAnnotationPack(
           const shown = reading && (surface === reading || word?.forms.includes(surface))
             ? reading : surfaces.get(unit.span.join(":"));
           if (reading && !shown) counts.readingsOmitted++;
-          const storedReading = shown && kanaKey(surface) === kanaKey(shown) ? undefined : shown;
+          const storedReading = kanaOnly.test(surface) ? undefined : shown;
           rows.add("sentence_token", tokenColumns, source, sentence, position, surface, storedReading, word?.id);
         }
         if (sense !== undefined) rows.add("sentence_sense", senseColumns, source, sentence, position, length, sense);

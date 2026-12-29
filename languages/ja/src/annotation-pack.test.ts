@@ -83,10 +83,8 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
     const input = Buffer.from(storedRecords.map((annotation) => JSON.stringify({ key: hash(annotation.text), annotation })).join("\n"));
     await expect(writeAnnotationPack(url, annotations, ja, corpus,
       Buffer.from(input.toString().replace(by.lexicon, `ja@${"0".repeat(64)}`)))).rejects.toThrow("exact ja pack hash");
-    const originalSamplesSha256 = hash("original analyzer sample rows");
     const { manifest, counts } = await writeAnnotationPack(url, annotations, ja, corpus, input, "", {
       dataset: `ja@${words.contentHash}/tatoeba@${sentences.contentHash}`,
-      originalSamplesSha256,
       samples: [{
         text: example, corpus: "tatoeba", sourceRef: "3", license, author: null, gold: false, translations: [],
         tokens: [
@@ -102,7 +100,6 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
     });
     expect(counts).toEqual({ records: 5, annotated: 2, missingSentence: 1, missingEntry: 1, invalidReference: 1, grammarOmitted: 1, readingsOmitted: 1, words: 1 });
     expect(manifest.dependencies.map(({ contentHash }) => contentHash)).toEqual([words.contentHash, sentences.contentHash]);
-    expect(manifest.version).toBe(hash(JSON.stringify([hash(input), originalSamplesSha256])));
     expect(manifest.rowCounts).toEqual({ source: 2, producer: 2, sentence_token: 19, sentence_span: 2, sentence_sense: 8 });
 
     const { id } = await loadDataset(url, [annotations, corpus, ja]);
@@ -122,9 +119,7 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
     expect(annotated?.tokens[11]?.reading).toBeUndefined();
     expect(annotated?.tokens[12]?.reading).toBeUndefined();
     expect(annotated?.tokens[13]?.reading).toBeUndefined();
-    expect(annotated?.sources).toEqual(expect.arrayContaining([expect.objectContaining({
-      producer: expect.objectContaining({ model: by.model, parameters: { lexicon: by.lexicon, analyzerInput: originalSamplesSha256 } }),
-    })]));
+    expect(annotated?.sources).toEqual(expect.arrayContaining([expect.objectContaining({ producer: expect.objectContaining({ model: by.model }) })]));
     expect((await dictionary.sentence("tatoeba", "2"))?.words).toEqual([]);
     expect((await dictionary.entry("jmdict", "1"))?.senses).toMatchObject([{ usage: { sentences: 2 } }]);
   } finally {

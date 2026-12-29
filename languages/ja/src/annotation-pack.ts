@@ -17,7 +17,7 @@ const spanColumns = ["source_id", "sentence_id", "position", "length", "lexeme_i
 const senseColumns = ["source_id", "sentence_id", "position", "length", "sense_id"] as const;
 
 type Record = { key: string; annotation: Annotation };
-type AnalyzerInput = Pick<Input, "dataset" | "samples"> & { originalSamplesSha256?: string };
+type AnalyzerInput = Pick<Input, "dataset" | "samples">;
 
 function readRecords(input: Buffer, dictionary: PackManifest): Annotation[] {
   const seen = new Set<string>();
@@ -65,12 +65,7 @@ export async function writeAnnotationPack(
   if (analyzerInput && analyzerInput.dataset !== dataset) throw new Error("Analyzer input names different dependency packs");
   const hints = new Map(analyzerInput?.samples.map((sample) => [sample.text, sample.tokens]));
   const inputHash = hash(input);
-  const originalSamplesSha256 = analyzerInput?.originalSamplesSha256;
-  if (originalSamplesSha256 !== undefined && !/^[a-f0-9]{64}$/.test(originalSamplesSha256)) {
-    throw new Error("Expected the SHA-256 of the original analyzer sample rows");
-  }
-  // A release can ship only the analyzer rows used by its annotations.
-  const analyzerHash = analyzerInput && (originalSamplesSha256 ?? hash(JSON.stringify(analyzerInput.samples)));
+  const analyzerHash = analyzerInput && hash(JSON.stringify(analyzerInput.samples));
   const version = analyzerHash ? hash(JSON.stringify([inputHash, analyzerHash])) : inputHash;
   const sourceId = (model: string) => `${task}-${version.slice(0, 16)}-${hash(model).slice(0, 12)}`;
   const counts = { records: records.length, annotated: 0, missingSentence: 0, missingEntry: 0, invalidReference: 0, grammarOmitted: 0, readingsOmitted: 0, words: 0 };
@@ -201,23 +196,17 @@ export async function writeAnnotationPack(
 
 async function main() {
   const { positionals: [output, ja, tatoeba, records], values } = parseArgs({
-    allowPositionals: true, options: {
-      distribution: { type: "string" }, input: { type: "string" }, "original-samples-sha256": { type: "string" },
-    },
+    allowPositionals: true, options: { distribution: { type: "string" }, input: { type: "string" } },
   });
   const url = process.env.DATABASE_URL;
   if (!url || !output || !ja || !tatoeba || !records) {
     throw new Error("Set DATABASE_URL and pass OUTPUT JA_PACK TATOEBA_PACK ANNOTATIONS.jsonl[.gz]");
   }
-  if (values["original-samples-sha256"] !== undefined && !values.input) {
-    throw new Error("--original-samples-sha256 requires --input");
-  }
   const input = await readFile(records);
-  const analyzerInput = values.input ? JSON.parse(await readFile(values.input, "utf8")) as AnalyzerInput : undefined;
   await mkdir(dirname(output), { recursive: true });
   const { counts } = await writeAnnotationPack(url, output, ja, tatoeba,
     records.endsWith(".gz") ? gunzipSync(input) : input, values.distribution,
-    analyzerInput && { ...analyzerInput, originalSamplesSha256: values["original-samples-sha256"] });
+    values.input ? JSON.parse(await readFile(values.input, "utf8")) as AnalyzerInput : undefined);
   console.log(JSON.stringify(counts, null, 2));
 }
 

@@ -12,5 +12,4 @@ export const annotationRecords = {
 export const annotationSample = {
   filename: "tatoeba-sampler-2026-12-29.json.gz",
   sha256: "69a921596cf6e9f6e23e5bc3799d8c50a301ab2a70c72438b10ef278732b8885",
-  originalSamplesSha256: "eea64851b659f60dc9528b33d8505a3cac21a829662844a3ad5c96f8d30e7b8c",
 };

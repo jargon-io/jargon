@@ -218,10 +218,8 @@ The sampler asset keeps the dataset identifier and the original sample rows
 for the 4,496 stored annotations.
 Run `sha256sum -c SHA256SUMS` beside the downloaded files and decompress
 the sampler with `gzip -d tatoeba-sampler-2026-12-29.json.gz`. Use the
-records' download URL as `--distribution`. Pass
-`annotationSample.originalSamplesSha256` from [the release pin](src/annotation-pin.ts)
-as `--original-samples-sha256` to preserve the provenance of the full
-sampler run when building with the shipped rows.
+records' download URL as `--distribution` to reproduce the released
+pack's source row and content hash.
 
 ```sh
 pnpm --filter @jargon/ja annotate:pack /packs/tatoeba-annotations /packs/ja \

@@ -11,6 +11,7 @@ import { ingestKanjivg, kanjivg } from "./kanjivg.ts";
 import { ingestKradfile, kradfile, type KradfileFile } from "./kradfile.ts";
 import { LexiconRows } from "./lexicon.ts";
 import { license, pins, release } from "./pins.ts";
+import { ingestWordParts } from "./word-parts.ts";
 import { decodeWordfreq, ingestWordfreq, shareWordfreq, wordfreq } from "./wordfreq.ts";
 
 export async function ingestDictionary(db: Db, read: {
@@ -57,6 +58,7 @@ export async function buildJapanesePacks(
       jmdict: () => readArchiveJson(words, pins.jmdict.member) as JmdictFile,
       jmnedict: () => readArchiveJson(names, pins.jmnedict.member) as JmnedictFile,
     });
+    await ingestWordParts(db);
     await ingestJoyo(db, joyo, known);
     const jlptReport = await ingestJlpt(db, levels);
     console.log(

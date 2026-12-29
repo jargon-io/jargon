@@ -221,7 +221,12 @@ model's dictionary reading differs from the inflected surface.
 To rebuild the released sample, download the records, sampler and original pack manifests from the
 [annotation input release](https://github.com/jargon-io/jargon/releases/tag/tatoeba-annotations-2026-12-29).
 The sampler asset keeps the dataset identifier and the original sample rows
-for the 4,496 stored annotations.
+for the 4,496 stored annotations. It preserves credits and analyzer tokens.
+To use these rows in a new annotation queue, use `annotate:sample` with the
+matching packs and a pinned grammar catalogue to produce the full input.
+For a fixed cohort, join the released sample rows to its keys by SHA-256 of
+the exact sentence text and replace the new input's `samples` with those
+rows. Record the selected counts and input checksum.
 Run `sha256sum -c SHA256SUMS SHA256SUMS.manifests` beside the downloaded
 files and decompress the sampler with `gzip -d tatoeba-sampler-2026-12-29.json.gz`. Use the
 records' download URL as `--distribution` to reproduce the released

@@ -23,6 +23,12 @@ and expressions with parts. Pin source and translation credits, candidate
 dictionary, grammar catalogue and sample keys in the language's annotation
 input format. Keep held-out judgments sealed until the fix is frozen.
 
+When starting from an annotation export, get the matching queue input too.
+Use `languages/<LANGUAGE>/ANNOTATION.md` to assemble it from pinned public
+sources if needed. Match sentence rows by the SHA-256 of the exact text and
+keep their credits and analyzer tokens. Use fresh answers from the rebuilt
+input for both vendors if its pins differ from the archive.
+
 Run the file queue on development. Set `SPLIT=development`, `QUEUE` to the
 queue directory and `RECORDS` to the export's JSONL path.
 Build `scope` again when changing the queue, input or split.
@@ -41,6 +47,7 @@ batch records "${scope[@]}" > "$RECORDS"
 Run `keys` once before opening answers. It prints the frozen key lists.
 `claim` prints the batch path and ID. Send the batch's messages and schema to
 the model. Save its answer with the batch metadata, full model ID and route.
+Start with a single claim to verify that the model can return a complete answer.
 `check` and `import` list accepted, rejected and repaired answers. Repeat
 until the export covers the frozen keys or the missing keys are recorded.
 Pin the input, prompt, model settings, raw answers and exports.

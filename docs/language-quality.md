@@ -14,15 +14,15 @@ Install dependencies per [AGENTS.md](../AGENTS.md) and run commands from the
 repo root with absolute paths. Set `LANGUAGE`, `INPUT` (pinned sample JSON) and
 `WORK` (a directory outside the repo).
 
-For `N` sentences split evenly at batch size `B`, one full round runs seven
-half-sample passes (`3.5 * N / B` calls) when the annotator counts as one of
-the two comparison vendors: three on development (baseline, second vendor,
+For `N` sentences split evenly at a fixed batch size `B`, one full round runs
+seven half-sample passes (`3.5 * N / B` calls) when the annotator counts as one
+of the two comparison vendors: three on development (baseline, second vendor,
 change) and four on held-out (`before-a`, `before-b`, `after`, second vendor).
 For languages with lookup requests, lookup retries run on each pass (10% to 50%
-of sentences in Japanese). Add 4 to 6 judge and review calls. At `B = 1`,
-expect about 235 to 325 calls for 60 sentences and 775 to 1,060 for 200 (at
-`B = 10`, about 30 to 40 and 80 to 115). Add `N / B` plus lookup retries if
-both comparison vendors are separate from the annotator.
+of sentences in Japanese). Add 4 to 6 judge and review calls. At `B=1`, expect
+about 235 to 325 calls for 60 sentences and 775 to 1,060 for 200 (at `B=10`,
+about 30 to 40 and 80 to 115). Add `N / B` plus lookup retries if both
+comparison vendors are separate from the annotator.
 
 ### 1. Find faults
 
@@ -38,6 +38,7 @@ Save the frozen split rosters first, before reading any archived answers:
 
 ```sh
 batch() { pnpm --silent --filter "@jargon/$LANGUAGE" annotate:batch "$@"; }
+review() { pnpm --silent --filter "@jargon/$LANGUAGE" annotate:review "$@"; }
 batch keys --input "$INPUT" --split development > "$WORK/development.keys"
 batch keys --input "$INPUT" --split held-out > "$WORK/held-out.keys"
 ```
@@ -57,14 +58,15 @@ batch import "${scope[@]}" --batch-id "$ID" --answer "$ANSWER"
 batch records "${scope[@]}" > "$RECORDS"
 ```
 
-`claim` prints `{ batchId, path, sentences }`, or `null` when no sentences
-remain. Send each batch file's `system`, `user` and `answerSchema` to a model,
-save the raw reply, and write `$ANSWER` per `batch schema` (copying `version`,
-`task` and `batchId` from the claim, with full `model`, `route` and
-`annotations`). Start at `B=1` until answers return complete, then raise `B`.
-`check` and `import` report accepted, rejected and repaired answers. Repeat
-until `$RECORDS` covers the split keys or missing keys are recorded, and pin
-the prompt, model settings, raw replies and exports.
+`claim` prints `{ batchId, path, sentences }` (`ID` and `BATCH`), or `null` when
+no sentences remain. Send each batch file's `system`, `user` and `answerSchema`
+to a model, save the raw reply, and write `$ANSWER` per `batch schema` (copying
+`version`, `task` and `batchId` from the claim, with full `model`, `route` and
+`annotations`). Start at `B=1` until answers return complete, then raise `B` on
+later passes. `check` and `import` report accepted, rejected and repaired
+answers. Repeat `claim`, `check` and `import` until `claim` returns `null`,
+then export `$RECORDS`, record any missing keys, and pin the prompt, model
+settings, raw replies and exports.
 
 Run the lexicon check on the first development export before comparing vendors:
 
@@ -83,7 +85,6 @@ second pass on the same input with `FIRST="$RECORDS"`, a fresh `SECOND_QUEUE`
 and new export paths `SECOND` and `MERGED`:
 
 ```sh
-review() { pnpm --silent --filter "@jargon/$LANGUAGE" annotate:review "$@"; }
 lookup=(--lookup-from "$FIRST")
 second_scope=(--input "$INPUT" --out "$SECOND_QUEUE" --split "$SPLIT" "${lookup[@]}")
 batch claim "${second_scope[@]}" --batch-size "${B:-1}"
@@ -99,8 +100,9 @@ matches for requested forms. `review compare` lists missing retries and newly
 linked spans. `review merge` fails if any requested retry is missing. Keep both
 passes.
 
-Repeat with a second vendor on the same input (`LEFT` is the baseline's final
-development export, `RIGHT` the second vendor's):
+Repeat the full workflow (including the lookup pass, if supported) with a
+second vendor on the same input (`LEFT` is the baseline's final development
+export, `RIGHT` the second vendor's):
 
 ```sh
 review marks --records "$LEFT" > "$WORK/marks.jsonl"
@@ -127,8 +129,8 @@ Blind a fresh judge to answer origins and mix at least two known correct and
 two known wrong controls per judged field (from fluent review or published
 examples). Ask for `correct`, `wrong` or `unclear` with source evidence.
 Require every control to pass (abstentions count as misses). Leave
-failed-control fields unresolved and mark every judgment no person has checked
-with `humanChecked: false`.
+failed-control fields unresolved and mark every verdict and provisional gold
+row no person has checked with `humanChecked: false`.
 
 ### 3. Fix the cause
 
@@ -169,11 +171,12 @@ done
 ```
 
 Read `heldOut` coverage, `correct/total` on each field (`segmentation`,
-`entry`, `sense`, `reading` and `grammar`), and grammar recall, and rerun the
-frozen cause script on the same eligible occurrences. Record denominators,
-missing keys and sparse fields. A partial gold file can count a correct extra
-link as wrong. When a rate falls, inspect extra links and raw correct counts
-before calling it a regression.
+`entry`, `sense`, `reading` and `grammar`), grammar recall, and rerun the
+frozen cause script on the same eligible occurrences (`--gold-runs <dir>`
+substitutes multi-vendor exports for `GOLD`, as in the worked example). Record
+denominators, missing keys and sparse fields. A partial gold file can count a
+correct extra link as wrong. When a rate falls, inspect extra links and raw
+correct counts before calling it a regression.
 
 ### 5. Stop
 

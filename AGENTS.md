@@ -12,6 +12,8 @@ The first learning path is from English to Japanese.
 - `languages/ja/` holds Japanese lexicon sources, grammar points, frequency and level lists, and the gold set.
 - `corpora/` holds one directory per corpus pack.
 
+Use the [language quality runbook](docs/language-quality.md) to find, count and fix annotation faults.
+
 ## Commands
 
 Run from the repository root. Use the Node version in `.nvmrc` and the pnpm

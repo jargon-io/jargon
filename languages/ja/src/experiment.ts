@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { annotate, auditRun, compareSpans, estimate, fieldNames, goldSummary, hash, passesBaseline, scoreAgainstGold,
-  scoreExperiment, validate, verifyRoute, writeRecords,
+  scoreExperiment, splitSentenceKeysByRank, validate, verifyRoute, writeRecords,
   type Fields, type Run, type ScoredFields, type Span } from "@jargon/annotate";
 import particlePoints from "../particle-points.json" with { type: "json" };
 import { prepare, type Input, type Lexeme, type Point, type Sample } from "./annotation.ts";
@@ -161,8 +161,7 @@ async function main() {
       unanimousReviewers: [...reviewers],
       baseline: answers.baseline, annotator: answers.annotator, cheap: [answers.cheap1, answers.cheap2],
     });
-    const split = Math.ceil(goldKeys.length / 2);
-    const developmentKeys = goldKeys.slice(0, split);
+    const { development: developmentKeys, "held-out": heldOutKeys } = splitSentenceKeysByRank(goldKeys);
     const development = new Set(developmentKeys);
     const scoreSplit = (keys: string[]) => {
       const goldFields = goldSummary(gold, keys);
@@ -183,7 +182,7 @@ async function main() {
       goldScope: "Two of three models per field position. Chosen after observing the initial results.",
       goldCandidates: goldSamples.length, gold: gold.size, unanimousRecords: unanimous.length,
       disputes: disputes.length, ...scores, allGold: scoreSplit(goldKeys), development: scoreSplit(developmentKeys),
-      heldOut: scoreSplit(goldKeys.slice(split)), runs: evidence,
+      heldOut: scoreSplit(heldOutKeys), runs: evidence,
       spentUsd: evidence.reduce((sum, run) => sum + run.spentUsd, 0) };
     writeRecords(join(out, "attribution.jsonl"), input.samples.map(({ text, corpus, sourceRef, license, author, translations }) =>
       ({ key: hash(text), corpus, sourceRef, license, author, translations })));

@@ -8,7 +8,7 @@ The runner reads a pinned Japanese sample and writes one annotation per sentence
 - `plan.json` holds `gold-1`, `gold-2`, `gold-3`, `annotator`, `cheap-1` and `cheap-2`. Each entry gives `model` (full ID), `provider` (endpoint slug), `rates` (`prompt` and `completion` in USD per token and `request` in USD per call), `batchSize` and `attempts`. Set `reasoning` to `{"effort":"none"}` when the endpoint supports disabling reasoning, or set an advertised effort and a per-call `outputTokens` allowance for reasoning. The completion rate must cover reasoning tokens. Set `rejectionRate` to a planning assumption between zero and one. Choose three gold models from three vendors. The first two give the strong-model agreement measure.
 - `baseline.jsonl` holds the rule-based baseline, supplied as a file. Each row has `key`, `text`, `units` and `grammar` for the same sentence. Only `--report` reads this file.
 
-Candidate lookup uses analyzer token spans, their readings and lemmas, and individual kanji. A multi-token span can end in the final token's lemma. The glossary keeps every sense in order and shows its first two glosses.
+Candidate lookup uses analyzer token spans, their readings and lemmas, and individual kanji. A multi-token span can end in the final token's lemma. The glossary keeps every sense in order and shows its first two glosses and any usage notes.
 
 The prompt asks for every applicable grammar point. `particle-points.json` also adds exact occurrences from validated JMdict entries and sense numbers when the grammar list contains the mapped point. An existing point at the same span counts once. `annotation.by.grammarRule` identifies the mapping by content hash. The gold and cheap runs record their model answers without the mapping.
 
@@ -66,6 +66,10 @@ position in `sentences`. The answer may omit sentences a worker could not finish
 The queue commands take `--input` and `--out`. Use the same pinned input file
 and queue directory across invocations. Add `--gold-only` to each command when
 the queue is scoped to the gold rows.
+Use `--split development` or `--split held-out` with a separate queue for each
+split. After applying `--gold-only`, the command assigns SHA-256 sentence keys
+beginning with `0` through `7` to development and `8` through `f` to held-out.
+`check` uses the batch's keys directly.
 
 - `claim [--batch-size N]` writes one batch file and prints its path and ID.
   Workers can claim concurrently from the same queue on a shared filesystem.
@@ -81,6 +85,8 @@ the queue is scoped to the gold rows.
   worker stops. Completed sentences stay out of new batches.
 - `records` writes the stored records as JSONL to stdout. Pass `--silent`
   to pnpm when redirecting stdout to a file.
+- `keys` prints the selected sentence keys in sorted order, one per line.
+  It takes `--input` and the same selection flags as the queue.
 
 Run `check --input INPUT --batch BATCH_FILE --answer ANSWER_FILE` on its own to
 validate before sending the answer file back for import. Use the pinned input
@@ -214,8 +220,6 @@ model's dictionary reading differs from the inflected surface.
 
 To rebuild the released sample, download the records, sampler and original pack manifests from the
 [annotation input release](https://github.com/jargon-io/jargon/releases/tag/tatoeba-annotations-2026-12-29).
-The sampler asset keeps the dataset identifier and the original sample rows
-for the 4,496 stored annotations.
 Run `sha256sum -c SHA256SUMS SHA256SUMS.manifests` beside the downloaded
 files and decompress the sampler with `gzip -d tatoeba-sampler-2026-12-29.json.gz`. Use the
 records' download URL as `--distribution` to reproduce the released
@@ -238,6 +242,32 @@ readings where the text matches a dictionary form or an analyzer token. It resol
 `ja`, and skips and counts records for missing sentences, entries, senses or readings. The
 JSONL retains grammar occurrences for a pack with grammar points. The output
 prints record and coverage counts.
+
+### Reuse released sentence rows
+
+For a fresh queue, download the sampler and manifests from the
+[annotation input release](https://github.com/jargon-io/jargon/releases/tag/tatoeba-annotations-2026-12-29).
+Keep archived answers sealed. Verify the sampler against `SHA256SUMS` before
+decompressing it. It holds `dataset` and `samples`, including credits and
+analyzer tokens. The `lexicon` and `grammar` come from the new queue input.
+
+Get `ja` and `tatoeba` from [pack releases](../../docs/packs.md#release-packs)
+or build them from the pinned sources in [Data packs](../../docs/packs.md).
+Check the downloaded or built packs' manifest `contentHash` values against
+the released sampler's `dataset`. Record any changed pins. Run
+`annotate:sample` as above with both packs,
+`--size 1` and a pinned grammar catalogue. The sampler exports the dictionary
+for the whole pack. The queue selects candidates for each sentence from it.
+The released sampler omits the historical grammar catalogue. For a fresh
+round, you can build `POINTS.json` from the 24 rows of
+`fixtures/tables/grammar_point.copy` ([fixture grammar](../../fixtures/README.md#sources-and-licenses)),
+mapping tab-separated column 3 to `slug`, column 5 to `pattern`, and `summary`
+to `null`. Report that scope when scoring grammar.
+
+For a fixed cohort, compute the SHA-256 of each released row's exact text.
+Require one match per cohort key before replacing `samples`. Keep the
+generated input's pack identifiers and update its sampled and gold counts.
+Record the selected keys and the new input checksum.
 
 ### Score nested expressions
 

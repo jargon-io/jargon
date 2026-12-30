@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 import { createGunzip, gunzipSync } from "node:zlib";
 import { lfLines, buildPack, CopyRows, fetchPinned, insertSource, type Db, type PackManifest, type SourcePin } from "@jargon/build";
 import review from "../moderation/review.json" with { type: "json" };
-import { cc0, checkPin, checkRelease, license, pin, release, tagsPin, tagsRelease } from "./pin.ts";
+import { cc0, checkPin, checkRelease, license, pin, release, sources, tagsPin, tagsRelease } from "./pin.ts";
 
 const sourceId = "tatoeba";
 const classification = "tatoeba-explicit-review";
@@ -302,8 +302,8 @@ export async function buildTatoebaPack(
     throw new Error("A sentence review for the pinned Tatoeba snapshot is required");
   }
   const pinned = (source: SourcePin) => fetchPinned(options.mirror ? { ...source, url: undefined } : source, options);
-  const snapshot = await pinned(pin);
-  const labels = readLabels(await pinned(tagsPin), await pinned(checkPin));
+  const [snapshot, tagsFile, checkFile] = await Promise.all(sources.map(pinned)) as [Buffer, Buffer, Buffer];
+  const labels = readLabels(tagsFile, checkFile);
   const partition = await partitionTatoeba(snapshot, new Set(review.explicit));
   const base = await buildPack(url, output, { id: sourceId, version: release, license, dependencies: [] }, (db) =>
     ingestTatoeba(db, snapshot, partition, labels),

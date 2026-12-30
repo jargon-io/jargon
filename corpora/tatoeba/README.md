@@ -12,7 +12,8 @@ sentences' tags and the usage label check from GitHub Releases, and verifies
 each SHA-256. Set `JARGON_SOURCE_DIR` to a directory containing the three
 gzips under their pinned filenames, or set `JARGON_SOURCE_MIRROR` to an HTTP
 mirror that serves each at `sha256/<digest>`. Both overrides use the pins'
-SHA-256.
+SHA-256. `sources` in [`pin.ts`](src/pin.ts) lists the three files, and the
+release workflow downloads that list.
 
 ```sh
 pnpm pack:tatoeba ./pack-tatoeba

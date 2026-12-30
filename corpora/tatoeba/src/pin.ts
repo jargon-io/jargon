@@ -37,3 +37,10 @@ export const checkPin = {
   url: `https://github.com/jargon-io/jargon/releases/download/tatoeba-usage-check-${checkRelease}/${checkFilename}`,
   sha256: "d05826d17f59067a789899fa48966fb0a7ef0c3853cfa43c534daf6dc4856ed7",
 } as const satisfies SourcePin;
+
+/** Every file the build reads, with the release it's an asset of. Release packs downloads this list. */
+export const sources = [
+  { tag: `tatoeba-${release}`, ...pin },
+  { tag: `tatoeba-tags-${tagsRelease}`, ...tagsPin },
+  { tag: `tatoeba-usage-check-${checkRelease}`, ...checkPin },
+] as const;

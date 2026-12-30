@@ -59,6 +59,10 @@ test("hides a label only when every judge answered it and found it doesn't fit",
   const lines = gunzipSync(noJudges).toString().trimEnd().split("\n");
   const meta = { ...JSON.parse(lines[0]!), judges: [] };
   expect(() => readLabels(tags, jsonl([meta]))).toThrow(/no judges/);
+  expect(() => readLabels(tags, jsonl([{ ...meta, judges: ["judge-a", "judge-a"] }]))).toThrow(/one twice/);
+  const [, answeredTwice] = labelFiles(sentences, [twice]);
+  const [checkMeta, row] = gunzipSync(answeredTwice).toString().trimEnd().split("\n").map((line) => JSON.parse(line));
+  expect(() => readLabels(tags, jsonl([checkMeta, { ...row, answers: [...row.answers, row.answers[0]] }]))).toThrow(/twice/);
 });
 
 test.skipIf(!url)("keeps licensed sentences and direct links from a snapshot excerpt", async () => {
@@ -151,11 +155,11 @@ test.skipIf(!url)("moves marked sentences and exclusive translations together", 
       expect(await after`SELECT s.source_ref, t.source_id FROM sentence_tag t JOIN sentence s ON s.id = t.sentence_id
         WHERE t.source_id = 'tatoeba-explicit-review' ORDER BY s.source_ref`)
         .toEqual([...marked].map(String).sort().map((source_ref) => ({ source_ref, source_id: "tatoeba-explicit-review" })));
-      expect(await after`SELECT s.source_ref, t.source_id, u.register FROM sentence_tag t JOIN sentence s ON s.id = t.sentence_id
+      expect(await after`SELECT s.source_ref, t.source_id, t.tag, u.register FROM sentence_tag t JOIN sentence s ON s.id = t.sentence_id
         LEFT JOIN tag_usage u ON u.tag_source_id = t.source_id AND u.tag = t.tag
         WHERE t.source_id <> 'tatoeba-explicit-review' ORDER BY s.source_ref`).toEqual([
-        { source_ref: String(japanese.id), source_id: "tatoeba-tags", register: "informal" },
-        { source_ref: String(other.id), source_id: "tatoeba-usage-check", register: null },
+        { source_ref: String(japanese.id), source_id: "tatoeba-tags", tag: "colloquial", register: "informal" },
+        { source_ref: String(other.id), source_id: "tatoeba-usage-check", tag: "formal", register: null },
       ].sort((a, b) => a.source_ref.localeCompare(b.source_ref)));
       expect(await after`SELECT e.source_ref FROM translation t JOIN sentence s ON s.id = t.sentence_id
         JOIN sentence e ON e.id = t.translation_id WHERE s.source_ref = ${String(japanese.id)} ORDER BY e.source_ref`)

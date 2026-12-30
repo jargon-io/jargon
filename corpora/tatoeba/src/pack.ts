@@ -113,7 +113,9 @@ export function readLabels(tagsFile: Buffer, checkFile: Buffer): Labels {
     throw new Error("The usage check was made from another snapshot");
   }
   const judges = checkMeta.judges;
-  if (!Array.isArray(judges) || judges.length === 0) throw new Error("Usage check: the meta line names no judges");
+  if (!Array.isArray(judges) || judges.length === 0 || new Set(judges).size !== judges.length || judges.some((j) => typeof j !== "string")) {
+    throw new Error("Usage check: the meta line names no judges, or one twice");
+  }
   const hidden = new Map<number, Set<string>>();
   const seen = new Set<string>();
   for (const row of answered) {
@@ -158,6 +160,7 @@ async function ingestLabelSources(db: Db, { tags, hidden }: Labels): Promise<voi
   if (new Set(mappings.map((m) => m.tag)).size !== mappings.length) throw new Error("usage/tags.jsonl lists a tag twice");
   for (const m of mappings) {
     for (const v of m.varieties ?? []) if (!varietyIds.has(v)) throw new Error(`${m.tag}: no variety ${v}`);
+    if (new Set(m.varieties).size !== (m.varieties?.length ?? 0)) throw new Error(`${m.tag}: a variety listed twice`);
   }
   const mapUrl = "https://github.com/jargon-io/jargon/tree/main/corpora/tatoeba/usage";
   const mapDigest = sha256(Buffer.concat(["tags.jsonl", "varieties.jsonl"].map((name) => readFileSync(usageFile(name)))));

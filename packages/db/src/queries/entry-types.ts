@@ -65,6 +65,8 @@ export interface EntrySense {
   forms: string[];
   /** The readings the sense is restricted to. Empty means every reading. */
   readings: string[];
+  /** Its usage notes, in the source's order: "used in addresses after the name of a company". Absent when it has none. */
+  notes?: string[];
   /**
    * How often it's the sense used: the word's listed sentences whose chosen sense it is (`sentence_sense`), and their
    * share of those with any sense chosen. A word of one sense has it in every sentence. None when no sentence has it.
@@ -238,6 +240,8 @@ export interface SentenceWord extends SentenceWordUse {
    * more than one sense and none was chosen: then `glosses` lists them.
    */
   gloss?: string;
+  /** The usage notes of the sense `gloss` is from. Absent when it has none. */
+  notes?: string[];
   /** How many senses the word has. */
   senses?: number;
   /** The sense chosen for it here, of more than one: its index in the entry's senses, from 0, and what chose it. */

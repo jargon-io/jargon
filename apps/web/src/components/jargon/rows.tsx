@@ -535,8 +535,9 @@ function senseText(sense: EntrySense, lead = false): RowText {
   );
   const restricted = [...sense.forms, ...sense.readings];
   const only = restricted.length > 0 ? textWidth(`Only as ${restricted.join("、")}`, 12) + 4 : 0;
-  // Its number takes 1.5rem and a gap from the line.
-  return { blocks: [{ text: glosses, size, extra: heavier + tags + only }], inset: 32 };
+  // Its usage notes are a line of their own under it. Its number takes 1.5rem and a gap from the line.
+  const notes = sense.notes ? [{ text: sense.notes.join("; "), size: 14 }] : [];
+  return { blocks: [{ text: glosses, size, extra: heavier + tags + only }, ...notes], inset: 32 };
 }
 
 function sentenceText(sentence: EntrySentence): RowText {
@@ -761,6 +762,7 @@ export function SenseRow({ sense, n, lang = "ja", lead = false, level = false }:
           <Glosses sense={sense} lead={lead} />
           <SenseTags sense={sense} lang={lang} />
         </p>
+        {sense.notes && <p className="col-start-2 text-sm text-muted-foreground">{sense.notes.join("; ")}</p>}
       </span>
     </RowFrame>
   );

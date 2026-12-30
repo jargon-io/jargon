@@ -104,6 +104,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
       dictionaryEntries: [{ sourceId: "records", ref: "entry", senses: [{ glosses: [{ text: "a small feline" }] }] }],
     });
     expect(word?.senses?.[0]?.labels).toEqual({ register: ["informal"] });
+    expect(word?.senses?.map((sense) => sense.notes)).toEqual([["of a house cat", "orig. meaning"], undefined]);
     expect(word?.sources.map((source) => source.id)).toContain("helper");
     // Sentence 2 has each sense chosen on a different span, so it counts once for both.
     expect(word?.senses?.map((sense) => sense.usage)).toEqual([{ sentences: 1, share: 1 }, { sentences: 1, share: 1 }]);
@@ -132,6 +133,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
       tokens: [{ text: "猫", entry: { sourceId: "lexicon", ref: "one" } }, { text: "達" }],
       words: [{ sourceId: "lexicon", ref: "one", gloss: "cat", pos: ["n"], runs: [{ position: 0, length: 1 }], sense: { index: 0, by: "rule" } }],
     }]);
+    expect(compound?.tokenized?.[0]?.words[0]?.notes).toEqual(["of a house cat", "orig. meaning"]);
     expect(compound?.tokenized?.[0]?.tokens[1]?.entry).toBeUndefined();
     expect(compound?.sources.map((source) => source.id)).toEqual(expect.arrayContaining(["span-rule", "sense-rule"]));
   });
@@ -211,6 +213,7 @@ describe.skipIf(!adminUrl)("published dataset queries", () => {
       speech: [{ mime: "audio/ogg", url: "https://example.org/cat.ogg", durationMs: 300 }],
       pictures: [{ mime: "image/png", url: "https://example.org/cat.png", width: 16 }],
     });
+    expect(sentence?.words[0]?.notes).toBeUndefined();
     expect(sentence?.words[0]?.sense).toBeUndefined();
     const named = await dictionary.sentence("examples", "named");
     expect(named?.words[0]).toMatchObject({ ref: "name", rating: wordRating(undefined) });
@@ -432,8 +435,9 @@ const fixture = `
     (3, 'lexicon', 3, 0, 'ja', 'kana', 'ねこ'), (4, 'lexicon', 4, 0, 'ja', 'kana', 'ねこたち');
   INSERT INTO reading_form (source_id, lexeme_id, reading_id, written_form_id) VALUES
     ('lexicon', 1, 1, 1), ('lexicon', 2, 2, 3), ('lexicon', 3, 3, 4), ('lexicon', 3, 3, 5), ('lexicon', 4, 4, 7);
-  INSERT INTO sense (id, source_id, lexeme_id, position) VALUES
-    (1, 'lexicon', 1, 0), (2, 'lexicon', 1, 1), (3, 'lexicon', 2, 0), (4, 'lexicon', 3, 0);
+  INSERT INTO sense (id, source_id, lexeme_id, position, source_data) VALUES
+    (1, 'lexicon', 1, 0, '{"info":["of a house cat","orig. meaning"]}'), (2, 'lexicon', 1, 1, NULL),
+    (3, 'lexicon', 2, 0, '{"related":[["猫"]]}'), (4, 'lexicon', 3, 0, NULL);
   INSERT INTO gloss (source_id, sense_id, position, language, text) VALUES
     ('lexicon', 1, 0, 'en', 'cat'), ('lexicon', 2, 0, 'en', 'feline'),
     ('lexicon', 3, 0, 'en', 'a group of cat companions'), ('lexicon', 4, 0, 'en', 'Neko');

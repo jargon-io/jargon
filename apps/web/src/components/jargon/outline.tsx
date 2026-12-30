@@ -41,6 +41,8 @@ export interface SpanNode {
   gloss?: string;
   /** The gloss lists a word's senses, none chosen for the sentence: it's cut to one line. */
   open?: boolean;
+  /** The usage notes of the word's sense in the sentence. */
+  notes?: string[];
   href: string;
   rating?: number;
   /**
@@ -96,6 +98,7 @@ export function sentenceSpans(words: SentenceWord[], grammar: SentenceGrammar[],
       text: w.headword,
       ...(w.reading !== undefined && { reading: w.reading }),
       ...(w.gloss !== undefined ? { gloss: w.gloss } : w.glosses?.length ? { gloss: senseList(w), open: true } : {}),
+      ...(w.notes !== undefined && { notes: w.notes }),
       href: entryPath(w),
       rating: w.rating,
       ...((wordRole(w.pos, lang) === "particle" || (lang === "ja" && own !== undefined && auxiliaryStem.test(tokens[own.position]?.pos ?? ""))) && { functional: true }),
@@ -626,6 +629,11 @@ function OutlineRows({
                           {node.gloss}
                         </span>
                       )
+                    )}
+                    {node.kind === "word" && node.notes && (
+                      <span lang="en" className="text-xs text-muted-foreground">
+                        {node.notes.join("; ")}
+                      </span>
                     )}
                   </span>
                 )}

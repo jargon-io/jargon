@@ -15,7 +15,7 @@ import { groupBy, str } from "./shared.ts";
 import { selectSources } from "./source.ts";
 import type { Distribution, EntrySentence, Sentence, SentenceDetail, SentenceGrammar, SentencePicture, SentenceSpeech, SentenceToken, SentenceWord } from "./types.ts";
 import { sentenceLabels, sentenceSources } from "./usage.ts";
-import { firstSenseGloss, leadSense, partsOfSpeech, readHeadwords } from "./word.ts";
+import { firstSenseGloss, leadSense, partsOfSpeech, readHeadwords, senseNotes } from "./word.ts";
 
 // Collect the runs of each lexeme in each sense, in sentence order.
 function wordUses(rows: Row[]): { lexemeId: number; row: Row; positions: number[]; runs: { position: number; length: number }[] }[] {
@@ -349,7 +349,7 @@ export async function wordOutline(ctx: QueryContext,
     readHeadwords(ctx, lexemeIds),
     lexemeIds.length === 0 ? [] : ctx.all(
       `WITH lead AS MATERIALIZED (SELECT ids.value AS lexeme_id, ${leadSense("ids.value")} AS id FROM unnest($1::int[]) AS ids(value))
-       SELECT s.lexeme_id, s.id, ${firstSenseGloss("s.id")} AS gloss, ${partsOfSpeech("s.id")} AS pos, s.id = lead.id AS lead
+       SELECT s.lexeme_id, s.id, ${firstSenseGloss("s.id")} AS gloss, ${partsOfSpeech("s.id")} AS pos, ${senseNotes("s")} AS notes, s.id = lead.id AS lead
        FROM sense s JOIN lead ON lead.lexeme_id = s.lexeme_id WHERE s.lexeme_id = ANY($1::int[]) ORDER BY s.lexeme_id, s.position, s.id`,
       lexemeIds,
     ),
@@ -366,6 +366,7 @@ export async function wordOutline(ctx: QueryContext,
       headword: headword.text,
       ...(headword.reading === undefined ? {} : { reading: headword.reading }),
       ...(sense?.gloss == null ? {} : { gloss: str(sense.gloss) }),
+      ...(((sense?.notes ?? []) as unknown[]).length > 0 ? { notes: (sense!.notes as unknown[]).map(str) } : {}),
       pos: ((((sense ?? senses.find((s) => s.lead))?.pos) as string[] | null | undefined) ?? []).map(str),
       senses: senses.length,
       ...(index >= 0 ? { sense: { index, by: w.sense_by === "model" ? "model" : "rule" } } : {}),

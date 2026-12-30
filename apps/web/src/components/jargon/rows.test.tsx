@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { NodeStack } from "./rows.tsx";
+import { NodeStack, rowLines, SenseRow } from "./rows.tsx";
 
 function renderedRows(count: number, span?: readonly boolean[], spanTrailingSingleton = true) {
   const html = renderToStaticMarkup(
@@ -46,4 +46,14 @@ test.each([[true, "1 / -1"], [false, "1"]])("preserves odd-run spans with spanTr
     ["4", "3", "1 / -1"],
     ["5", "4", lastColumn],
   ]);
+});
+
+test("shows a sense's usage notes under its glosses and counts their lines", () => {
+  const sense = { partsOfSpeech: [], tags: [], glosses: [{ text: "Inc.", language: "en" }], forms: [], readings: [] };
+  const noted = { ...sense, notes: ["used in addresses after the name of a company", "orig. meaning"] };
+  const plain = renderToStaticMarkup(<SenseRow sense={sense} n={1} />);
+  expect(plain).not.toContain("orig. meaning");
+  expect(renderToStaticMarkup(<SenseRow sense={noted} n={1} />)).toContain("used in addresses after the name of a company; orig. meaning");
+  expect(rowLines(<SenseRow sense={{ ...sense, notes: ["orig. meaning"] }} n={1} />)).toBe(rowLines(<SenseRow sense={sense} n={1} />) + 1);
+  expect(rowLines(<SenseRow sense={{ ...sense, notes: ["x ".repeat(90)] }} n={1} />, 300)).toBeGreaterThan(3);
 });

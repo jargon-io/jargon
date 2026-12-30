@@ -57,6 +57,9 @@ export const partsOfSpeech = (sense: string) => `(SELECT array_agg(t.tag ORDER B
 // A sense's first gloss.
 export const firstSenseGloss = (sense: string) => `(SELECT g.text FROM gloss g WHERE g.sense_id = ${sense} ORDER BY g.position LIMIT 1)`;
 
+/** A sense row's usage notes as text[], in the source's order: the `info` list the ingest kept in `source_data`. */
+export const senseNotes = (sense: string) => `ARRAY(SELECT jsonb_array_elements_text(${sense}.source_data::jsonb -> 'info'))`;
+
 /**
  * The spelling each lexeme is shown by, and its first reading when that
  * differs. That's the first written form the source doesn't mark rare,
@@ -173,7 +176,7 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
     // How many of the word's listed sentences each sense is the chosen one in (`sentence_sense`), for its level: the
     // senses are listed by it, so every sense's count comes before the page.
     ctx.all(
-      `SELECT s.id, coalesce(ss.sentences, 0) AS sentences FROM sense s LEFT JOIN sense_sentence_summary ss ON ss.sense_id = s.id
+      `SELECT s.id, coalesce(ss.sentences, 0) AS sentences, ${senseNotes("s")} AS notes FROM sense s LEFT JOIN sense_sentence_summary ss ON ss.sense_id = s.id
        WHERE s.lexeme_id = $1 ORDER BY s.position, s.id`,
       id,
     ),
@@ -212,6 +215,7 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
   const oneSense = allSenseIds.length === 1;
   const chosen = oneSense ? listed : Number(summary?.chosen ?? 0);
   const usesOf = new Map(senseRows.map((s) => [Number(s.id), oneSense ? listed : Number(s.sentences)]));
+  const notesOf = new Map(senseRows.map((s) => [Number(s.id), ((s.notes ?? []) as unknown[]).map(str)]));
   const numberOf = new Map(allSenseIds.map((senseId, i) => [senseId, i + 1]));
   // Each list's rows for every form, reading or sense at once, then split by its ID.
   const [formTags, formCharacters, formZipfs, readingForms, readingTags, senseTags, glosses, senseForms, senseReadings] = (
@@ -321,6 +325,7 @@ export async function readEntry(ctx: QueryContext, sourceId: string, ref: string
       glosses: glossesOf(senseId),
       forms: texts(senseForms!.get(senseId)),
       readings: texts(senseReadings!.get(senseId)),
+      ...(notesOf.get(senseId)!.length > 0 ? { notes: notesOf.get(senseId)! } : {}),
       ...(sentences > 0 && chosen > 0 ? { usage: { sentences, share: sentences / chosen } } : {}),
       ...(labelsOf.has(senseId) ? { labels: labelsOf.get(senseId)!.labels } : {}),
     };

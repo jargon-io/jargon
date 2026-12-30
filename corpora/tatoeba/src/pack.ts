@@ -54,6 +54,8 @@ interface Partition {
 /** Each Japanese sentence's Tatoeba tags, and the tags whose label every judge of the check found not to fit. */
 export interface Labels {
   tags: ReadonlyMap<number, readonly string[]>;
+  /** Each tagged sentence's text as the tag list has it. */
+  texts: ReadonlyMap<number, string>;
   hidden: ReadonlyMap<number, ReadonlySet<string>>;
 }
 
@@ -110,19 +112,28 @@ export function readLabels(tagsFile: Buffer, checkFile: Buffer): Labels {
   if ((checkMeta.snapshot as { sha256?: string } | undefined)?.sha256 !== pin.sha256) {
     throw new Error("The usage check was made from another snapshot");
   }
-  const judges = checkMeta.judges as string[];
+  const judges = checkMeta.judges;
+  if (!Array.isArray(judges) || judges.length === 0) throw new Error("Usage check: the meta line names no judges");
   const hidden = new Map<number, Set<string>>();
+  const seen = new Set<string>();
   for (const row of answered) {
     const text = texts.get(row.sentence);
     if (text === undefined || sha256(text) !== row.textSha256 || !tags.get(row.sentence)!.includes(row.tag)) {
       throw new Error(`Usage check: sentence ${row.sentence} doesn't read or carry ${row.tag} as the tag list has it`);
     }
-    const doesNotFit = new Set(row.answers.filter((a) => a.verdict === "does not fit").map((a) => a.model));
-    if (judges.every((judge) => doesNotFit.has(judge))) {
+    const key = JSON.stringify([row.sentence, row.tag]);
+    if (seen.has(key)) throw new Error(`Usage check: sentence ${row.sentence} has ${row.tag} twice`);
+    seen.add(key);
+    const verdicts = new Map<string, string>();
+    for (const { model, verdict } of row.answers) {
+      if (verdicts.has(model)) throw new Error(`Usage check: ${model} answers sentence ${row.sentence}'s ${row.tag} twice`);
+      verdicts.set(model, verdict);
+    }
+    if (judges.every((judge) => verdicts.get(judge) === "does not fit")) {
       hidden.set(row.sentence, (hidden.get(row.sentence) ?? new Set()).add(row.tag));
     }
   }
-  return { tags, hidden };
+  return { tags, texts, hidden };
 }
 
 const usageFile = (name: string) => new URL(`../usage/${name}`, import.meta.url);
@@ -142,6 +153,12 @@ async function ingestLabelSources(db: Db, { tags, hidden }: Labels): Promise<voi
 
   const mappings = readJsonLines<TagMapping>("tags.jsonl");
   const varieties = readJsonLines<Variety>("varieties.jsonl");
+  const varietyIds = new Map(varieties.map((v, i) => [v.code, i + 1]));
+  if (varietyIds.size !== varieties.length) throw new Error("usage/varieties.jsonl lists a variety twice");
+  if (new Set(mappings.map((m) => m.tag)).size !== mappings.length) throw new Error("usage/tags.jsonl lists a tag twice");
+  for (const m of mappings) {
+    for (const v of m.varieties ?? []) if (!varietyIds.has(v)) throw new Error(`${m.tag}: no variety ${v}`);
+  }
   const mapUrl = "https://github.com/jargon-io/jargon/tree/main/corpora/tatoeba/usage";
   const mapDigest = sha256(Buffer.concat(["tags.jsonl", "varieties.jsonl"].map((name) => readFileSync(usageFile(name)))));
   await insertSource(db, [
@@ -173,7 +190,6 @@ async function ingestLabelSources(db: Db, { tags, hidden }: Labels): Promise<voi
   for (const code of [...checked].sort()) {
     rows.add("tag", ["source_id", "code", "description"], checkId, code, `${code}, a label every judge found not to fit its sentence`);
   }
-  const varietyIds = new Map(varieties.map((v, i) => [v.code, i + 1]));
   for (const [i, v] of varieties.entries()) {
     rows.add("variety", ["id", "source_id", "language", "code", "kind", "place", "parent_id"], i + 1, mapId, "ja", v.code, v.kind, v.place ?? null, null);
     rows.add("variety_name", ["source_id", "variety_id", "language", "name"], mapId, i + 1, "en", v.name);
@@ -182,8 +198,7 @@ async function ingestLabelSources(db: Db, { tags, hidden }: Labels): Promise<voi
   for (const m of mappings) {
     if (!present.has(m.tag)) continue;
     for (const variety of m.varieties?.length ? m.varieties : [null]) {
-      const varietyId = variety === null ? null : varietyIds.get(variety);
-      if (varietyId === undefined) throw new Error(`${m.tag}: no variety ${variety}`);
+      const varietyId = variety === null ? null : varietyIds.get(variety)!;
       rows.add("tag_usage", ["id", "source_id", "tag_source_id", "tag", "variety_id", "register", "currency", "attitude"],
         ++usageId, mapId, tagsId, m.tag, varietyId, m.register ?? null, m.currency ?? null, m.attitude ?? null);
     }
@@ -245,7 +260,8 @@ export async function ingestTatoeba(
     rows.add("sentence", sentenceColumns, sentence.id, sourceId, String(sentence.id), language,
       sentence.text, contributor(sentence), sentence.license);
     if (marked.has(sentence.id)) rows.add("sentence_tag", tagColumns, classification, sentence.id, explicitTag);
-    if (language !== "ja") return;
+    if (language !== "ja" || !labels.tags.has(sentence.id)) return;
+    if (labels.texts.get(sentence.id) !== sentence.text) throw new Error(`Tatoeba tags: sentence ${sentence.id} reads otherwise in the snapshot`);
     const hidden = labels.hidden.get(sentence.id);
     for (const tag of labels.tags.get(sentence.id) ?? []) {
       rows.add("sentence_tag", tagColumns, hidden?.has(tag) ? checkId : tagsId, sentence.id, tag);

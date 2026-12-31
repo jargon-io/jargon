@@ -106,7 +106,7 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
     const extendedJa = join(directory, "extended-ja");
     const changedJa = join(directory, "changed-ja");
     const extendedWords = await buildWords(extendedJa, "added table");
-    await buildWords(changedJa, "changed sense");
+    const changedWords = await buildWords(changedJa, "changed sense");
     await expect(writeAnnotationPack(url, annotations, changedJa, corpus, input, "", analyzerInput, { ja: words }))
       .rejects.toThrow("ja differs in the sense table");
     const { manifest, counts } = await writeAnnotationPack(url, annotations, extendedJa, corpus, input, "", analyzerInput, { ja: words });
@@ -115,6 +115,16 @@ test.skipIf(!adminUrl)("loads stored annotations through both dependency packs",
     expect(extendedWords.rowCounts.lexeme_frequency).toBe(1);
     expect(manifest.dependencies.map(({ contentHash }) => contentHash)).toEqual([extendedWords.contentHash, sentences.contentHash]);
     expect(manifest.rowCounts).toEqual({ source: 2, producer: 2, sentence_token: 19, sentence_span: 2, sentence_sense: 8 });
+
+    const mixedRecords = storedRecords.map((record, i) =>
+      i === 0 ? { ...record, by: { ...record.by, lexicon: `ja@${extendedWords.contentHash}` } } : record);
+    const mixedInput = Buffer.from(mixedRecords.map((annotation) => JSON.stringify({ key: hash(annotation.text), annotation })).join("\n"));
+    const mixedAnnotations = join(directory, "mixed-annotations");
+    const mixed = await writeAnnotationPack(url, mixedAnnotations, extendedJa, corpus, mixedInput, "", analyzerInput, { ja: [words] });
+    expect(mixed.counts).toEqual(counts);
+    await expect(writeAnnotationPack(url, annotations, changedJa, corpus, mixedInput, "", analyzerInput, { ja: [words, extendedWords] }))
+      .rejects.toThrow("ja differs in the sense table");
+    expect(changedWords.contentHash).not.toBe(words.contentHash);
 
     const { id } = await loadDataset(url, [annotations, corpus, extendedJa]);
     dictionary = await Dictionary.open(url, { dataset: id });

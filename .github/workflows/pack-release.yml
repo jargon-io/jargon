@@ -69,12 +69,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          read -r tag records records_sha256 sample sample_sha256 ja ja_sha256 tatoeba tatoeba_sha256 url < <(node --input-type=module -e '
+          read -r tag records records_sha256 sample sample_sha256 ja ja_sha256 prior_ja prior_ja_sha256 tatoeba tatoeba_sha256 url < <(node --input-type=module -e '
             import {
-              annotationRelease, annotationRecords, annotationSample, annotationJaManifest, annotationTatoebaManifest,
+              annotationRelease, annotationRecords, annotationSample, annotationJaManifest, annotationPriorJaManifest,
+              annotationTatoebaManifest,
             } from "./languages/ja/src/annotation-pin.ts";
             console.log(annotationRelease, annotationRecords.filename, annotationRecords.sha256,
               annotationSample.filename, annotationSample.sha256, annotationJaManifest.filename, annotationJaManifest.sha256,
+              annotationPriorJaManifest.filename, annotationPriorJaManifest.sha256,
               annotationTatoebaManifest.filename, annotationTatoebaManifest.sha256, annotationRecords.url);
           ')
           mkdir "$RUNNER_TEMP/annotation-source"
@@ -82,9 +84,11 @@ jobs:
           gh release download "$tag" --repo jargon-io/jargon --pattern "$records" --output records.jsonl
           gh release download "$tag" --repo jargon-io/jargon --pattern "$sample" --output sample.json.gz
           gh release download "$tag" --repo jargon-io/jargon --pattern "$ja" --output ja-manifest.json
+          gh release download "$tag" --repo jargon-io/jargon --pattern "$prior_ja" --output ja-manifest-2026-12-29.json
           gh release download "$tag" --repo jargon-io/jargon --pattern "$tatoeba" --output tatoeba-manifest.json
           printf '%s  %s\n' "$records_sha256" records.jsonl "$sample_sha256" sample.json.gz \
-            "$ja_sha256" ja-manifest.json "$tatoeba_sha256" tatoeba-manifest.json | sha256sum -c -
+            "$ja_sha256" ja-manifest.json "$prior_ja_sha256" ja-manifest-2026-12-29.json \
+            "$tatoeba_sha256" tatoeba-manifest.json | sha256sum -c -
           gzip -dc sample.json.gz > sample.json
           printf 'distribution=%s\n' "$url" >> "$GITHUB_OUTPUT"
       - name: Fetch the pinned speech recordings
@@ -122,6 +126,7 @@ jobs:
           pnpm --filter @jargon/ja annotate:pack "$RUNNER_TEMP/tatoeba-annotations" "$RUNNER_TEMP/ja" "$RUNNER_TEMP/tatoeba" \
             "$RUNNER_TEMP/annotation-source/records.jsonl" --input "$RUNNER_TEMP/annotation-source/sample.json" \
             --original-ja-manifest "$RUNNER_TEMP/annotation-source/ja-manifest.json" \
+            --original-ja-manifest "$RUNNER_TEMP/annotation-source/ja-manifest-2026-12-29.json" \
             --original-tatoeba-manifest "$RUNNER_TEMP/annotation-source/tatoeba-manifest.json" \
             --distribution "$ANNOTATION_DISTRIBUTION"
           JARGON_SOURCE_DIR="$RUNNER_TEMP/speech-source" pnpm pack:speech "$RUNNER_TEMP/speech" "$RUNNER_TEMP/tatoeba"

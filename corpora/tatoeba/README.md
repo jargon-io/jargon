@@ -7,11 +7,13 @@ Japanese sentences and their English translations from [Tatoeba](https://tatoeba
 First [build the Japanese dictionary packs](../../languages/ja/README.md).
 Then run these commands from the repository root with the same `DATABASE_URL`.
 They build the Japanese sentences and their direct English translations.
-The build downloads the [pinned snapshot](src/pin.ts)
-from GitHub Releases and verifies its SHA-256. Set `JARGON_SOURCE_DIR` to a directory
-containing the original gzip under its pinned filename, or set
-`JARGON_SOURCE_MIRROR` to an HTTP mirror that serves it at `sha256/<digest>`.
-Both overrides use the pin's SHA-256.
+The build downloads the [pinned snapshot](src/pin.ts), its Japanese
+sentences' tags and the usage label check from GitHub Releases, and verifies
+each SHA-256. Set `JARGON_SOURCE_DIR` to a directory containing the three
+gzips under their pinned filenames, or set `JARGON_SOURCE_MIRROR` to an HTTP
+mirror that serves each at `sha256/<digest>`. Both overrides use the pins'
+SHA-256. `sources` in [`pin.ts`](src/pin.ts) lists the three files, and the
+release workflow downloads that list.
 
 ```sh
 pnpm pack:tatoeba ./pack-tatoeba
@@ -32,6 +34,28 @@ linked only to a marked sentence. To build the opt-in pack as well, run
 `pnpm pack:tatoeba ./pack-tatoeba ./pack-tatoeba-explicit` and load both.
 See [the review process](moderation/README.md) and
 [pack options](../../docs/packs.md#explicit-sentences).
+
+## Usage labels
+
+Tatoeba's contributors tag sentences: `colloquial`, `formal`, `old-fashioned`,
+`Kansai dialect`. The build writes each Japanese sentence's tags as
+`sentence_tag` rows of the `tatoeba-tags` source. [`usage/tags.jsonl`](usage/tags.jsonl)
+maps a tag to a register, a currency, an attitude or a variety of
+[`usage/varieties.jsonl`](usage/varieties.jsonl), and the build writes those as
+`tag_usage` rows. A sentence's labels are a join from its tags. A tag with no
+mapping labels nothing.
+
+Some tags don't fit their sentence. The pinned check holds language models'
+answers to whether each mapped tag's label fits its sentence, with the prompt
+and every answer. No person has checked them. When every judge the check names
+answered a label and each said it does not fit, the build writes that tag as a
+`sentence_tag` row of the `tatoeba-usage-check` source in place of
+`tatoeba-tags`. The tag stays on the sentence, and no mapping reads it.
+
+The tag list and the check are made from the pinned snapshot. The build
+refuses a list or a check from another snapshot, and a check row whose
+sentence text or tag differs from the list's. Moving the snapshot pin needs a
+new tag list, and labels added after the check are shown unjudged.
 
 ## Refresh the snapshot
 

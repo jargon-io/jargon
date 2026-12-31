@@ -1,14 +1,69 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { buildPack } from "@jargon/build";
 import { connect, loadDataset } from "@jargon/db";
 import { expect, test } from "vitest";
-import { ingestTatoeba, partitionTatoeba } from "./pack.ts";
-import { license, release } from "./pin.ts";
+import { ingestTatoeba, partitionTatoeba, readLabels, type Labels } from "./pack.ts";
+import { license, pin, release } from "./pin.ts";
 
 const url = process.env.JARGON_TEST_DATABASE_URL;
+const noLabels: Labels = { tags: new Map(), texts: new Map(), hidden: new Map() };
+const judges = ["judge-a", "judge-b", "judge-c"];
+const all = (verdict: string, of = judges) => Object.fromEntries(of.map((judge) => [judge, verdict]));
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+const jsonl = (lines: unknown[]) => gzipSync(lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
+
+/** A tag list, and a check of `checked` labels with each judge's verdict, `does not fit` or `fits`, in `verdicts`. */
+function labelFiles(
+  sentences: { sentence: number; text: string; tags: string[] }[],
+  checked: { sentence: number; tag: string; verdicts: Record<string, string> }[],
+  snapshot: string = pin.sha256,
+): [Buffer, Buffer] {
+  const text = new Map(sentences.map((s) => [s.sentence, s.text]));
+  return [
+    jsonl([{ kind: "meta", snapshot: { sha256: snapshot } }, ...sentences.map((s) => ({ ...s, language: "ja" })),
+      { sentence: 1, language: "en", text: "An English sentence.", tags: ["colloquial"] }]),
+    jsonl([{ kind: "meta", snapshot: { sha256: snapshot }, judges }, ...checked.map((c) => ({
+      sentence: c.sentence, textSha256: sha256(text.get(c.sentence) ?? ""), tag: c.tag,
+      answers: Object.entries(c.verdicts).map(([model, verdict]) => ({ model, verdict })),
+    }))]),
+  ];
+}
+
+test("hides a label only when every judge answered it and found it doesn't fit", () => {
+  const sentences = [
+    { sentence: 10, text: "一", tags: ["colloquial", "OK"] },
+    { sentence: 11, text: "二", tags: ["colloquial"] },
+    { sentence: 12, text: "三", tags: ["formal"] },
+    { sentence: 13, text: "四", tags: ["formal"] },
+  ];
+  const labels = readLabels(...labelFiles(sentences, [
+    { sentence: 10, tag: "colloquial", verdicts: all("does not fit") },
+    { sentence: 11, tag: "colloquial", verdicts: { ...all("does not fit"), "judge-c": "fits" } },
+    { sentence: 12, tag: "formal", verdicts: all("fits") },
+    { sentence: 13, tag: "formal", verdicts: all("does not fit", judges.slice(0, 2)) },
+  ]));
+  expect([...labels.tags]).toEqual([[10, ["colloquial", "OK"]], [11, ["colloquial"]], [12, ["formal"]], [13, ["formal"]]]);
+  expect([...labels.hidden]).toEqual([[10, new Set(["colloquial"])]]);
+
+  const [tags, check] = labelFiles(sentences, []);
+  const [, otherCheck] = labelFiles([{ ...sentences[0]!, text: "別" }], [{ sentence: 10, tag: "colloquial", verdicts: all("does not fit") }]);
+  expect(() => readLabels(tags, otherCheck)).toThrow(/sentence 10/);
+  expect(() => readLabels(labelFiles(sentences, [], "0".repeat(64))[0], check)).toThrow(/another snapshot/);
+  const twice = { sentence: 10, tag: "colloquial", verdicts: all("does not fit") };
+  expect(() => readLabels(...labelFiles(sentences, [twice, twice]))).toThrow(/twice/);
+  const [, noJudges] = labelFiles(sentences, []);
+  const lines = gunzipSync(noJudges).toString().trimEnd().split("\n");
+  const meta = { ...JSON.parse(lines[0]!), judges: [] };
+  expect(() => readLabels(tags, jsonl([meta]))).toThrow(/no judges/);
+  expect(() => readLabels(tags, jsonl([{ ...meta, judges: ["judge-a", "judge-a"] }]))).toThrow(/one twice/);
+  const [, answeredTwice] = labelFiles(sentences, [twice]);
+  const [checkMeta, row] = gunzipSync(answeredTwice).toString().trimEnd().split("\n").map((line) => JSON.parse(line));
+  expect(() => readLabels(tags, jsonl([checkMeta, { ...row, answers: [...row.answers, row.answers[0]] }]))).toThrow(/twice/);
+});
 
 test.skipIf(!url)("keeps licensed sentences and direct links from a snapshot excerpt", async () => {
   const directory = await mkdtemp(join(tmpdir(), "jargon-tatoeba-test-"));
@@ -25,7 +80,7 @@ test.skipIf(!url)("keeps licensed sentences and direct links from a snapshot exc
       translations: [{ ...cc0.translations[0], id: 13 }] }));
     const snapshot = gzipSync(lines.join("\n") + "\n");
     const pack = await buildPack(url!, join(directory, "tatoeba"), { id: "tatoeba", version: release, license, dependencies: [] }, async (db) => {
-      await ingestTatoeba(db, snapshot, await partitionTatoeba(snapshot, new Set()));
+      await ingestTatoeba(db, snapshot, await partitionTatoeba(snapshot, new Set()), noLabels);
       expect(await db`SELECT id, source_ref, language, author, license FROM sentence ORDER BY id`).toEqual([
         { id: 1297, source_ref: "1297", language: "ja", author: "xtofu80", license },
         { id: 1401, source_ref: "1401", language: "en", author: "chanchan", license },
@@ -54,7 +109,7 @@ test.skipIf(!url)("keeps licensed sentences and direct links from a snapshot exc
         { sentence_id: 10359138, translation_id: 10359127 },
       ]);
     });
-    expect(pack.rowCounts).toEqual({ source: 1, sentence: 10, translation: 10 });
+    expect(pack.rowCounts).toEqual({ source: 4, producer: 2, sentence: 10, translation: 10, variety: 3, variety_name: 3 });
     expect(pack.dependencies).toEqual([]);
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -75,15 +130,19 @@ test.skipIf(!url)("moves marked sentences and exclusive translations together", 
     const snapshot = gzipSync([meta, JSON.stringify(japanese), JSON.stringify(other)].join("\n") + "\n");
     const marked = new Set<number>([japanese.id, other.translations[0].id]);
     const partition = await partitionTatoeba(snapshot, marked);
+    const labels = readLabels(...labelFiles([
+      { sentence: japanese.id, text: japanese.text, tags: ["colloquial"] },
+      { sentence: other.id, text: other.text, tags: ["formal"] },
+    ], [{ sentence: other.id, tag: "formal", verdicts: all("does not fit") }]));
     const baseDir = join(directory, "tatoeba");
     const explicitDir = join(directory, "tatoeba-explicit");
     const base = await buildPack(url!, baseDir, { id: "tatoeba", version: release, license, dependencies: [] },
-      (db) => ingestTatoeba(db, snapshot, partition));
+      (db) => ingestTatoeba(db, snapshot, partition, labels));
     const explicit = await buildPack(url!, explicitDir, {
       id: "tatoeba-explicit", version: release, license, dependencies: [{ id: base.id, contentHash: base.contentHash }],
-    }, (db) => ingestTatoeba(db, snapshot, partition, true));
+    }, (db) => ingestTatoeba(db, snapshot, partition, labels, true));
 
-    expect(explicit.rowCounts.sentence_tag).toBe(2);
+    expect(explicit.rowCounts.sentence_tag).toBe(3);
     const baseDataset = await loadDataset(url!, baseDir, { vectorIndexes: false, keep: false });
     const mergedDataset = await loadDataset(url!, [baseDir, explicitDir], { vectorIndexes: false, keep: false });
     const before = connect(url!, { schema: baseDataset.schema });
@@ -93,14 +152,51 @@ test.skipIf(!url)("moves marked sentences and exclusive translations together", 
         [String(other.id), String(shared.id), ...other.translations.slice(1, -1).map(({ id }: { id: number }) => String(id))]
           .sort().map((source_ref) => ({ source_ref })),
       );
-      expect(await after`SELECT s.source_ref, t.source_id FROM sentence_tag t JOIN sentence s ON s.id = t.sentence_id ORDER BY s.source_ref`)
+      expect(await after`SELECT s.source_ref, t.source_id FROM sentence_tag t JOIN sentence s ON s.id = t.sentence_id
+        WHERE t.source_id = 'tatoeba-explicit-review' ORDER BY s.source_ref`)
         .toEqual([...marked].map(String).sort().map((source_ref) => ({ source_ref, source_id: "tatoeba-explicit-review" })));
+      expect(await after`SELECT s.source_ref, t.source_id, t.tag, u.register FROM sentence_tag t JOIN sentence s ON s.id = t.sentence_id
+        LEFT JOIN tag_usage u ON u.tag_source_id = t.source_id AND u.tag = t.tag
+        WHERE t.source_id <> 'tatoeba-explicit-review' ORDER BY s.source_ref`).toEqual([
+        { source_ref: String(japanese.id), source_id: "tatoeba-tags", tag: "colloquial", register: "informal" },
+        { source_ref: String(other.id), source_id: "tatoeba-usage-check", tag: "formal", register: null },
+      ].sort((a, b) => a.source_ref.localeCompare(b.source_ref)));
       expect(await after`SELECT e.source_ref FROM translation t JOIN sentence s ON s.id = t.sentence_id
         JOIN sentence e ON e.id = t.translation_id WHERE s.source_ref = ${String(japanese.id)} ORDER BY e.source_ref`)
         .toEqual([String(exclusive.id), String(shared.id)].sort().map((source_ref) => ({ source_ref })));
     } finally {
       await Promise.all([before.end(), after.end()]);
     }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test.skipIf(!url)("labels Japanese sentences through their tags, but for the labels the check hides", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "jargon-tatoeba-labels-"));
+  try {
+    const excerpt = await readFile(new URL("../samples/sentences.jsonl", import.meta.url), "utf8");
+    const lines = excerpt.trimEnd().split("\n");
+    const [first, second] = lines.slice(1, 3).map((line) => JSON.parse(line) as { id: number; text: string });
+    const snapshot = gzipSync(lines.join("\n") + "\n");
+    const labels = readLabels(...labelFiles([
+      { sentence: first!.id, text: first!.text, tags: ["colloquial", "Kansai dialect", "Tanaka Corpus"] },
+      { sentence: second!.id, text: second!.text, tags: ["colloquial"] },
+    ], [
+      { sentence: first!.id, tag: "colloquial", verdicts: { ...all("does not fit"), "judge-a": "fits" } },
+      { sentence: second!.id, tag: "colloquial", verdicts: all("does not fit") },
+    ]));
+    await buildPack(url!, join(directory, "tatoeba"), { id: "tatoeba", version: release, license, dependencies: [] }, async (db) => {
+      await ingestTatoeba(db, snapshot, await partitionTatoeba(snapshot, new Set()), labels);
+      expect(await db`SELECT st.sentence_id, st.source_id, st.tag, v.code AS variety, u.register
+        FROM sentence_tag st LEFT JOIN tag_usage u ON u.tag_source_id = st.source_id AND u.tag = st.tag
+        LEFT JOIN variety v ON v.id = u.variety_id ORDER BY st.sentence_id, st.tag`).toEqual([
+        { sentence_id: first!.id, source_id: "tatoeba-tags", tag: "Kansai dialect", variety: "kansai", register: null },
+        { sentence_id: first!.id, source_id: "tatoeba-tags", tag: "Tanaka Corpus", variety: null, register: null },
+        { sentence_id: first!.id, source_id: "tatoeba-tags", tag: "colloquial", variety: null, register: "informal" },
+        { sentence_id: second!.id, source_id: "tatoeba-usage-check", tag: "colloquial", variety: null, register: null },
+      ]);
+    });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

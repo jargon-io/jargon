@@ -44,15 +44,26 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Fetch the pinned Tatoeba snapshot
+      - name: Fetch the pinned Tatoeba sources
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          read -r tag filename < <(node --input-type=module -e '
-            import { pin, release } from "./corpora/tatoeba/src/pin.ts";
-            console.log("tatoeba-" + release, pin.filename);
-          ')
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$filename" --dir "$RUNNER_TEMP/tatoeba-source"
+          # The Tatoeba build reads every file in `sources`, and nothing else.
+          node --input-type=module -e '
+            import { sources } from "./corpora/tatoeba/src/pin.ts";
+            for (const { tag, filename, sha256 } of sources) console.log(tag, filename, sha256);
+          ' > "$RUNNER_TEMP/tatoeba-sources.txt"
+          mkdir "$RUNNER_TEMP/tatoeba-source"
+          while read -r tag filename digest; do
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$filename" --dir "$RUNNER_TEMP/tatoeba-source" < /dev/null
+            printf '%s  %s\n' "$digest" "$RUNNER_TEMP/tatoeba-source/$filename" | sha256sum -c -
+          done < "$RUNNER_TEMP/tatoeba-sources.txt"
+          expected=$(grep -c . "$RUNNER_TEMP/tatoeba-sources.txt" || true)
+          fetched=$(find "$RUNNER_TEMP/tatoeba-source" -type f | wc -l)
+          if [ "$expected" -eq 0 ] || [ "$fetched" -ne "$expected" ]; then
+            echo "Fetched $fetched of $expected Tatoeba sources" >&2
+            exit 1
+          fi
       - name: Fetch the pinned Tatoeba annotations
         id: annotations
         env:

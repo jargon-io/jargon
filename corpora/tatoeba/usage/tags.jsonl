@@ -1,0 +1,24 @@
+{"tag": "Kansai dialect", "varieties": ["kansai"]}
+{"tag": "Nagoya dialect", "varieties": ["nagoya"]}
+{"tag": "Internet slang", "varieties": ["internet"], "register": "slang"}
+{"tag": "internet meme", "varieties": ["internet"]}
+{"tag": "colloquial", "register": "informal"}
+{"tag": "informal", "register": "informal"}
+{"tag": "casual", "register": "informal"}
+{"tag": "colloquial spelling", "register": "informal"}
+{"tag": "formal", "register": "formal"}
+{"tag": "formal sounding", "register": "formal"}
+{"tag": "literary", "register": "formal"}
+{"tag": "literary style", "register": "formal"}
+{"tag": "slang", "register": "slang"}
+{"tag": "vulgar", "register": "vulgar"}
+{"tag": "outdated slang", "register": "slang", "currency": "dated"}
+{"tag": "old-fashioned", "currency": "dated"}
+{"tag": "dated", "currency": "dated"}
+{"tag": "archaic", "currency": "archaic"}
+{"tag": "obsolete", "currency": "obsolete"}
+{"tag": "humorous", "attitude": "humorous"}
+{"tag": "joke", "attitude": "humorous"}
+{"tag": "euphemism", "attitude": "euphemistic"}
+{"tag": "offensive", "attitude": "offensive"}
+{"tag": "pejorative", "attitude": "derogatory"}

@@ -6,6 +6,7 @@ test("each source is an asset of the release it names", () => {
   for (const { tag, filename, url } of sources) {
     expect(url).toBe(`https://github.com/jargon-io/jargon/releases/download/${tag}/${filename}`);
   }
+  expect(new Set(sources.map((s) => s.filename)).size).toBe(sources.length);
   // The build reads them in this order: the snapshot, the tag list, the check.
   expect(sources.map(({ filename, url, sha256 }) => ({ filename, url, sha256 }))).toEqual([pin, tagsPin, checkPin]);
   for (const { tag, filename, sha256 } of sources) {
